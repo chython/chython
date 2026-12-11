@@ -1035,6 +1035,7 @@ is no ``oxidize()``, ``reduce()`` or ``transform()``, and ``~mol`` raises ``Type
     alcohol_to_aldehyde reactions:35 C(C)O>>C(C)=O
     appel_iodide reactions:400 C(C)O>>C(C)I
     deoxyfluorination reactions:1197 C(C)O>>C(C)F
+    alcohol_to_acid reactions:1626 C(C)O>>C(C)(=O)O
 
 The oxidation/reduction taxonomy is not a column and never was computed: that ``aldehyde_to_acid``
 oxidizes something was a filing decision, and the corpus's multi-component rows never had a class at
@@ -1525,7 +1526,7 @@ there is to carry:
 
 .. testoutput::
 
-    433 89
+    445 89
     functional:22
     [O;D1;z1;x0:3][C;z2;x2;D3:1]=[O:2]
     ['aryl_chloride', 'aryl_bromide', 'aryl_iodide']

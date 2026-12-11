@@ -1740,3 +1740,326 @@ id	name	groups	product	ring_sizes	probe	description
 1623	snar_activated	activated_azole_sulfone,pyrrole	[A:1]-[A:101]		CS(=O)(=O)c1nnc(C)o1.c1cn[nH]c1>>c1cnn(-c9nnc(C)o9)c1	2-sulfonyl azole displaced by an azole N-H
 1624	buchwald_hartwig	imidoyl_halide,pyrrole	[A:1]-[A:101]		ClC1=NOCC1.c1cc[nH]n1>>C1CON=C1n1cccn1	Imidoyl halide and an azole N-H
 1625	amidation	carboxylic_acid,pyrrole	[A:1](=[A:2])-[A:101]		CC(=O)O.c1cc[nH]n1>>CC(=O)n1cccn1	Carboxylic acid and an azole N-H, giving the N-acyl azole
+1626	alcohol_to_acid	primary_alcohol	[A:2](=[A:1])-[O;D1]		C(CC)O>>C(CC)(=O)O	RCH2OH -> RCOOH (TEMPO/NaClO2, Jones, KMnO4)
+1627	alkyne_to_alkane	alkyne	[A:1]-[A:2]		C(#CC)C>>C(C)CC	C#C -> CH2-CH2 (H2/Pd)
+1628	alkyne_to_alkane	terminal_alkyne	[A:1]-[A:2]		C#CCC>>C(C)CC	terminal C#C -> CH2-CH3 (H2/Pd)
+1629	epoxide_o_alkylation	oriented_epoxide,primary_alcohol	[A:1]-[A:2]-[A@~:3]-[A:101]-[A:102]		C[C@@H]1O[C@@H]1C.OCC>>C(C)O[C@@H](C)[C@H](C)O	Epoxide opened by a primary alcohol at one ring carbon
+1630	epoxide_o_alkylation	oriented_epoxide,secondary_alcohol	[A:1]-[A:2]-[A@~:3]-[A:101]-[A:102]		C[C@@H]1O[C@@H]1C.OC(C)C>>C[C@@H]([C@@H](O)C)OC(C)C	Epoxide opened by a secondary alcohol at one ring carbon
+1631	epoxide_o_alkylation	oriented_epoxide,methanol	[A:1]-[A:2]-[A@~:3]-[A:101]-[A:102]		C[C@@H]1O[C@@H]1C.CO>>C[C@@H]([C@@H](O)C)OC	Epoxide opened by a methanol at one ring carbon
+1632	epoxide_o_alkylation	oriented_epoxide,phenol	[A:1]-[A:2]-[A@~:3]-[A:101]-[A:102]		C[C@@H]1O[C@@H]1C.Oc1ccccc1>>[C@@H]([C@@H](Oc1ccccc1)C)(C)O	Epoxide opened by a phenol at one ring carbon
+1633	epoxide_o_alkylation	oriented_epoxide,alkoxide	[A:1]-[A:2]-[A@~:3]-[A:101]-[A:102]		C[C@@H]1O[C@@H]1C.CC[O-].[Na+]>>C(C)O[C@@H](C)[C@H](C)O	Epoxide opened by an alkoxide at one ring carbon
+1634	epoxide_o_alkylation	oriented_epoxide,phenoxide	[A:1]-[A:2]-[A@~:3]-[A:101]-[A:102]		C[C@@H]1O[C@@H]1C.[O-]c1ccccc1.[Na+]>>[C@@H]([C@@H](Oc1ccccc1)C)(C)O	Epoxide opened by a phenoxide at one ring carbon
+1635	amide_n_alkylation	alkyl_halide,nh_sulfinamide	[A@~:1]-[A:101]-[A:102]=[A:103]		C[C@H](Br)CC.CC(N[S@@](=O)C(C)(C)C)c1ccccc1>>CC(c1ccccc1)N([S@](C(C)(C)C)=O)[C@@H](CC)C	Alkyl halide and a sulfinamide N-H
+1636	amide_n_alkylation	alkyl_sulfonate,nh_sulfinamide	[A@~:1]-[A:101]-[A:102]=[A:103]		C[C@@H](CC)OS(C)(=O)=O.CC(N[S@@](=O)C(C)(C)C)c1ccccc1>>CC(c1ccccc1)N([S@](C(C)(C)C)=O)[C@@H](CC)C	Alkyl sulfonate and a sulfinamide N-H
+1637	tetrazole_formation	nitrile,metalloid_azide	[A:2]1:[A:1]:[A:103]:[A:102]:[A:101]:1		CC#N.C[Si](C)(C)N=[N+]=[N-]>>Cc1n[nH]nn1	Nitrile and TMSN3 or Bu3SnN3, giving the 5-substituted 1H-tetrazole
+1638	tetrazole_formation	nitrile,azide_anion	[A:2]1:[A:1]:[A:103]:[A:102]:[A:101]:1		CC#N.[N-]=[N+]=[N-].[Na+]>>Cc1n[nH]nn1	Nitrile and an azide salt, giving the 5-substituted 1H-tetrazole
+1639	reductive_amination	aldehyde,NO_dialkylhydroxylamine	[A:2]-[A:101](-[A:102])-[A:103]-[A:104]		C(CC)=O.CNOC>>C(N(C)OC)CC	Aldehyde and an N,O-dialkylhydroxylamine, reduced
+1640	reductive_amination	ketone,NO_dialkylhydroxylamine	[A;&1:2]-[A:101](-[A:102])-[A:103]-[A:104]		C(C)(=O)CC.CNOC>>O(C)N(C)[C@H](CC)C |&1:4|	Ketone and an N,O-dialkylhydroxylamine, reduced
+1641	amidation	carboxylic_acid,primary_amidine_amine	[A:1](=[A:2])-[A:101]-[A:102]=[A:103]		C(C)(=O)O.NC1=NC(=O)N(C)C=C1>>N=1C(=O)N(C=CC=1NC(C)=O)C	Carboxylic acid and the NH2 of an amidine, guanidine or cytosine
+1642	acyl_halide_amidation	acyl_chloride,primary_amidine_amine	[A:1](=[A:2])-[A:101]-[A:102]=[A:103]		C(C)(=O)Cl.NC1=NC(=O)N(C)C=C1>>N=1C(=O)N(C=CC=1NC(C)=O)C	Acyl chloride and the NH2 of an amidine, guanidine or cytosine
+1643	acyl_halide_amidation	acyl_fluoride,primary_amidine_amine	[A:1](=[A:2])-[A:101]-[A:102]=[A:103]		C(C)(=O)F.NC1=NC(=O)N(C)C=C1>>N=1C(=O)N(C=CC=1NC(C)=O)C	Acyl fluoride and the NH2 of an amidine, guanidine or cytosine
+1644	activated_ester_amidation	activated_ester,primary_amidine_amine	[A:2](=[A:1])-[A:101]-[A:102]=[A:103]		CC(=O)ON1C(=O)CCC1=O.NC1=NC(=O)N(C)C=C1>>N=1C(=O)N(C=CC=1NC(C)=O)C	Activated ester and the NH2 of an amidine, guanidine or cytosine
+1645	anhydride_amidation	anhydride,primary_amidine_amine	[A:1](=[A:2])-[A:101]-[A:102]=[A:103].[A:3](=[A:4])-[O]		O=C1CCC(=O)O1.NC1=NC(=O)N(C)C=C1>>C1(=O)N(C=CC(NC(CCC(O)=O)=O)=N1)C	Anhydride and the NH2 of an amidine, guanidine or cytosine
+1646	thionocarbonylation	chlorothionoformate,primary_alcohol	[A:1](=[A:2])(-[A:3])-[A:101]-[A:102]		ClC(=S)Oc1ccccc1.OCC>>c1c(OC(OCC)=S)cccc1	Chlorothionoformate and a primary alcohol, giving the thionocarbonate
+1647	thionocarbonylation	chlorothionoformate,secondary_alcohol	[A:1](=[A:2])(-[A:3])-[A:101]-[A:102]		ClC(=S)Oc1ccccc1.OC(C)C>>c1c(cccc1)OC(=S)OC(C)C	Chlorothionoformate and a secondary alcohol, giving the thionocarbonate
+1648	thionocarbonylation	chlorothionoformate,tertiary_alcohol	[A:1](=[A:2])(-[A:3])-[A:101]-[A:102]		ClC(=S)Oc1ccccc1.OC(C)(C)C>>CC(OC(Oc1ccccc1)=S)(C)C	Chlorothionoformate and a tertiary alcohol, giving the thionocarbonate
+1649	thionocarbonylation	chlorothionoformate,methanol	[A:1](=[A:2])(-[A:3])-[A:101]-[A:102]		ClC(=S)Oc1ccccc1.CO>>c1ccc(cc1)OC(=S)OC	Chlorothionoformate and a methanol, giving the thionocarbonate
+1650	thionocarbonylation	chlorothionoformate,phenol	[A:1](=[A:2])(-[A:3])-[A:101]-[A:102]		ClC(=S)Oc1ccccc1.Oc1ccccc1>>C(Oc1ccccc1)(Oc1ccccc1)=S	Chlorothionoformate and a phenol, giving the thionocarbonate
+1651	esterification	carboxylic_acid,lactol	[A:1](=[A:2])-[A:101]-[A:102]		C(C)(=O)O.OC1CCCCO1>>O(C1CCCCO1)C(C)=O	Carboxylic acid and a lactol, giving the anomeric ester
+1652	acylation	acyl_chloride,lactol	[A:1](=[A:2])-[A:101]-[A:102]		C(C)(=O)Cl.OC1CCCCO1>>O(C1CCCCO1)C(C)=O	Acyl chloride esterifying a lactol
+1653	anhydride_esterification	anhydride,lactol	[A:1](=[A:2])-[A:101]-[A:102].[A:3](=[A:4])-[O]		O=C1CCC(=O)O1.OC1CCCCO1>>C(CC(OC1OCCCC1)=O)C(O)=O	Anhydride esterifying a lactol
+1654	chan_lam	aryl_boronic_acid,nh_hydrazine	[A:1]-[A:101]-[A:102]		OB(O)c1ccccc1.O=C1C=CC=NN1>>C1(=O)N(c2ccccc2)N=CC=C1	An aryl boronic acid and a hydrazine, hydrazide or pyridazinone N-H (Chan-Lam)
+1655	chan_lam	aryl_boronic_ester,nh_hydrazine	[A:1]-[A:101]-[A:102]		CC1(C)OB(OC1(C)C)c1ccccc1.O=C1C=CC=NN1>>C1(=O)N(c2ccccc2)N=CC=C1	An aryl boronic ester and a hydrazine, hydrazide or pyridazinone N-H (Chan-Lam)
+1656	chan_lam	alkyl_boronic_acid,nh_hydrazine	[A:1]-[A:101]-[A:102]		OB(O)C1CC1.O=C1C=CC=NN1>>N=1N(C(=O)C=CC=1)C1CC1	An alkyl boronic acid and a hydrazine, hydrazide or pyridazinone N-H (Chan-Lam)
+1657	mitsunobu	primary_alcohol,enol	[A:2]-[A:101]-[A:102]=[A:103]		C(C)O.OC1=CC(=O)N(C)C=C1>>O=C1C=C(OCC)C=CN1C	Primary alcohol inverted onto an enol, giving the enol ether (Mitsunobu)
+1658	mitsunobu	secondary_alcohol,enol	[A@~:2]-[A:101]-[A:102]=[A:103]		C[C@H](O)CC.OC1=CC(=O)N(C)C=C1>>O(C=1C=CN(C)C(=O)C=1)[C@@H](CC)C	Secondary alcohol inverted onto an enol, giving the enol ether (Mitsunobu)
+1659	mitsunobu	methanol,enol	[A:2]-[A:101]-[A:102]=[A:103]		CO.OC1=CC(=O)N(C)C=C1>>O(C)C1=CC(=O)N(C)C=C1	Methanol inverted onto an enol, giving the enol ether (Mitsunobu)
+1660	deoxygenative_coupling	primary_alcohol,alkenyl_halide	[A:2]-[A@=:101]=[A:102]		C(C)O.C/C=C/Br>>C(C)/C=C/C	Primary alcohol and an alkenyl or keto-drawn heteroaryl halide (NHC activation, Ni/photoredox)
+1661	deoxygenative_coupling	secondary_alcohol,alkenyl_halide	[A;&1:2]-[A@=:101]=[A:102]		C(C)(O)C.C/C=C/Br>>C(=C\C(C)C)/C	Secondary alcohol and an alkenyl or keto-drawn heteroaryl halide (NHC activation, Ni/photoredox)
+1662	deoxygenative_coupling	tertiary_alcohol,alkenyl_halide	[A;&1:2]-[A@=:101]=[A:102]		CC(C)(O)CC.C/C=C/Br>>CCC(C)(/C=C/C)C	Tertiary alcohol and an alkenyl or keto-drawn heteroaryl halide (NHC activation, Ni/photoredox)
+1663	ruaac	azide,terminal_alkyne	[A:1]:1:[A:2]:[A:3]:[A:101]:[A:102]:1		C(C)N=[N+]=[N-].C(#C)CC>>n1nn(c(CC)c1)CC	Azide and a terminal alkyne, giving the 1,5-triazole (RuAAC)
+1664	huisgen_cycloaddition	azide,alkyne	[A:1]:1:[A:2]:[A:3]:[A:102]:[A:101]:1		C(C)N=[N+]=[N-].CC#CC(=O)OC>>O=C(c1n(nnc1C)CC)OC	Azide and an internal alkyne, giving the 1,4,5-triazole (heat or Ru)
+1665	chan_lam	aryl_boronic_acid,azinone_aza	[A:1]-[A:104]-[A:102](=[A:101])-[A:103]		OB(O)c1ccccc1.O=C1N=CC=CN1>>c1c(N2C=CC=NC2=O)cccc1	An aryl boronic acid and the N-H of a 2-pyrimidinone (Chan-Lam)
+1666	chan_lam	aryl_boronic_ester,azinone_aza	[A:1]-[A:104]-[A:102](=[A:101])-[A:103]		CC1(C)OB(OC1(C)C)c1ccccc1.O=C1N=CC=CN1>>c1c(N2C=CC=NC2=O)cccc1	An aryl boronic ester and the N-H of a 2-pyrimidinone (Chan-Lam)
+1667	chan_lam	aryl_boronic_acid,hydrazide	[A:1]-[A:101]-[A:102]-[A:103]=[A:104]		OB(O)c1ccccc1.CC(=O)NN>>c1(ccccc1)NNC(C)=O	An aryl boronic acid and the NH2 of a hydrazide (Chan-Lam)
+1668	chan_lam	aryl_boronic_ester,hydrazide	[A:1]-[A:101]-[A:102]-[A:103]=[A:104]		CC1(C)OB(OC1(C)C)c1ccccc1.CC(=O)NN>>c1(ccccc1)NNC(C)=O	An aryl boronic ester and the NH2 of a hydrazide (Chan-Lam)
+1669	phenol_alkylation	dihalomethane,phenol	[A:2]-[A:1]-[A:101]-[A:102]		ClCI.Oc1ccccc1>>C(Oc1ccccc1)Cl	A dihalomethane and a phenol, giving the halomethyl ether
+1670	phenol_alkylation	dihalomethane,phenoxide	[A:2]-[A:1]-[A:101]-[A:102]		ClCI.[O-]c1ccccc1.[Na+]>>C(Oc1ccccc1)Cl	A dihalomethane and a phenoxide, giving the halomethyl ether
+1671	williamson	dihalomethane,primary_alcohol	[A:2]-[A:1]-[A:101]-[A:102]		ClCI.OCC>>C(OCCl)C	A dihalomethane and a primary alcohol, giving the halomethyl ether
+1672	williamson	dihalomethane,secondary_alcohol	[A:2]-[A:1]-[A:101]-[A:102]		ClCI.OC(C)C>>C(C)(OCCl)C	A dihalomethane and a secondary alcohol, giving the halomethyl ether
+1673	williamson	dihalomethane,alkoxide	[A:2]-[A:1]-[A:101]-[A:102]		ClCI.CC[O-].[Na+]>>C(OCCl)C	A dihalomethane and an alkoxide, giving the halomethyl ether
+1674	acid_alkylation	chloromethyl_chlorosulfate,carboxylic_acid	[A:1]-[A:103]-[A:101]=[A:102]		ClCOS(=O)(=O)Cl.CC(=O)O>>O(CCl)C(C)=O	Chloromethyl chlorosulfate and a carboxylic acid, giving the chloromethyl ester
+1675	acid_alkylation	chloromethyl_chlorosulfate,carboxylate	[A:1]-[A:101]-[A:102]=[A:103]		ClCOS(=O)(=O)Cl.CC(=O)[O-].[Na+]>>O(CCl)C(C)=O	Chloromethyl chlorosulfate and a carboxylate, giving the chloromethyl ester
+1676	weinreb_amidation	carboxylate,NO_dialkylhydroxylamine	[A:2](=[A:3])-[A:101](-[A:102])-[A:103]-[A:104]		CC(=O)[O-].[Na+].CNOC>>N(C)(OC)C(C)=O	Carboxylate salt and N,O-dimethylhydroxylamine, giving the Weinreb amide
+1677	acyl_suzuki	acyl_chloride,aryl_boronic_ester	[A:1](=[A:2])-[A:101]		CC(=O)Cl.CC1(C)OB(OC1(C)C)c1ccccc1>>c1(C(C)=O)ccccc1	Acyl chloride and an aryl boronic ester, giving the ketone
+1678	acyl_suzuki	acyl_chloride,alkenyl_boronic_ester	[A:1](=[A:2])-[A@=:101]=[A:102]		CC(=O)Cl.CC1(C)OB(OC1(C)C)/C=C/C>>C(/C)=C\C(C)=O	Acyl chloride and an alkenyl boronic ester, giving the ketone
+1679	acyl_suzuki	acyl_chloride,alkenyl_boronic_acid	[A:1](=[A:2])-[A@=:101]=[A:102]		CC(=O)Cl.OB(O)/C=C/C>>C(/C)=C\C(C)=O	Acyl chloride and an alkenyl boronic acid, giving the ketone
+1680	amidation	carboxylic_acid,alkyl_hydroxylamine	[A:1](=[A:2])-[A:101](-[A:102])-[A:103]		C(C)(=O)O.CC(C)(C)NO>>C(N(O)C(C)=O)(C)(C)C	Carboxylic acid and an N-alkyl hydroxylamine, giving the hydroxamic acid
+1681	acyl_halide_amidation	acyl_chloride,alkyl_hydroxylamine	[A:1](=[A:2])-[A:101](-[A:102])-[A:103]		C(C)(=O)Cl.CC(C)(C)NO>>C(N(O)C(C)=O)(C)(C)C	Acyl chloride and an N-alkyl hydroxylamine, giving the hydroxamic acid
+1682	mitsunobu	primary_alcohol,primary_alcohol	[A:2]-[A:101]-[A:102]		C(Cc1ccccc1)O.OCC>>C(C)OCCc1ccccc1	Primary alcohol inverted onto a primary alcohol, giving the dialkyl ether (Mitsunobu, CMBP)
+1683	mitsunobu	primary_alcohol,secondary_alcohol	[A:2]-[A:101]-[A:102]		C(Cc1ccccc1)O.OC(C)C>>C(OC(C)C)Cc1ccccc1	Primary alcohol inverted onto a secondary alcohol, giving the dialkyl ether (Mitsunobu, CMBP)
+1684	mitsunobu	primary_alcohol,tertiary_alcohol_not_tbu	[A:2]-[A:101]-[A:102]		C(Cc1ccccc1)O.OC(C)(C)CC>>c1cccc(c1)CCOC(CC)(C)C	Primary alcohol inverted onto a tertiary alcohol other than tBuOH, giving the dialkyl ether (Mitsunobu, CMBP)
+1685	mitsunobu	primary_alcohol,methanol	[A:2]-[A:101]-[A:102]		C(Cc1ccccc1)O.CO>>c1cc(ccc1)CCOC	Primary alcohol inverted onto a methanol, giving the dialkyl ether (Mitsunobu, CMBP)
+1686	mitsunobu	secondary_alcohol,primary_alcohol	[A@~:2]-[A:101]-[A:102]		C[C@H](O)CC.OCC>>C([C@H](OCC)C)C	Secondary alcohol inverted onto a primary alcohol, giving the dialkyl ether (Mitsunobu, CMBP)
+1687	mitsunobu	secondary_alcohol,secondary_alcohol	[A@~:2]-[A:101]-[A:102]		C[C@H](O)CC.OC(C)C>>C(C)(O[C@@H](C)CC)C	Secondary alcohol inverted onto a secondary alcohol, giving the dialkyl ether (Mitsunobu, CMBP)
+1688	mitsunobu	secondary_alcohol,tertiary_alcohol_not_tbu	[A@~:2]-[A:101]-[A:102]		C[C@H](O)CC.OC(C)(C)CC>>C(C)C(C)(O[C@H](C)CC)C	Secondary alcohol inverted onto a tertiary alcohol other than tBuOH, giving the dialkyl ether (Mitsunobu, CMBP)
+1689	mitsunobu	secondary_alcohol,methanol	[A@~:2]-[A:101]-[A:102]		C[C@H](O)CC.CO>>C(C)[C@H](OC)C	Secondary alcohol inverted onto a methanol, giving the dialkyl ether (Mitsunobu, CMBP)
+1690	suzuki_alkyl	imidoyl_halide,alkyl_boronic_acid	[A:1]-[A:101]		ClC1=NOCC1.B(O)(CCCC)O>>C(C)CCC=1CCON=1	X-C=N + RB(OH)2 -> N=C--R
+1691	xec	imidoyl_halide,alkyl_halide	[A:1]-[A;&1:101]		ClC1=NOCC1.CCC(Br)C>>C=1(CCON=1)[C@H](CC)C |&1:5|	X-C=N and alkyl halide coupled (cross-electrophile)
+1692	stille	imidoyl_halide,aryl_stannane	[A:1]-[A:101]		ClC1=NOCC1.c1(ccccc1)[Sn](C)(C)C>>C1C(=NOC1)c1ccccc1	X-C=N and an aryl stannane, giving the biaryl (Stille)
+1693	stille	imidoyl_halide,alkenyl_stannane	[A:1]-[A@=:101]=[A:102]		ClC1=NOCC1.C/C=C/[Sn](C)(C)C>>C1C(=NOC1)/C=C/C	X-C=N and an alkenyl stannane, giving the styrene (Stille)
+1694	stille	imidoyl_halide,alkyl_stannane	[A:1]-[A:101]		ClC1=NOCC1.C([Sn](C)(C)C)CCC>>C(C)CCC=1CCON=1	X-C=N and an alkyl stannane, giving the alkylarene (Stille)
+1695	deoxygenative_coupling	primary_alcohol,imidoyl_halide	[A:2]-[A:101]		C(C)O.ClC1=NOCC1>>C1C(=NOC1)CC	Primary alcohol and X-C=N coupled, losing the oxygen
+1696	deoxygenative_coupling	secondary_alcohol,imidoyl_halide	[A;&1:2]-[A:101]		CCC(O)C.ClC1=NOCC1>>C=1(CCON=1)[C@H](CC)C |&1:5|	Secondary alcohol and X-C=N coupled, losing the oxygen
+1697	deoxygenative_coupling	tertiary_alcohol,imidoyl_halide	[A;&1:2]-[A:101]		CCC(C)(O)CCC.ClC1=NOCC1>>C(C)C[C@@](CC)(C=1CCON=1)C |&1:3|	Tertiary alcohol and X-C=N coupled, losing the oxygen
+1698	decarboxylative_coupling	alkyl_carboxylic_acid,imidoyl_halide	[A;&1:3]-[A:101]		CCC(C)C(=O)O.ClC1=NOCC1>>C=1(CCON=1)[C@H](CC)C |&1:5|	Alkyl carboxylic acid and X-C=N coupled, losing CO2
+1699	decarboxylative_coupling	aryl_carboxylic_acid,imidoyl_halide	[A:3]-[A:101]		c1(ccccc1)C(=O)O.ClC1=NOCC1>>C1C(=NOC1)c1ccccc1	Aryl carboxylic acid and X-C=N coupled, losing CO2
+1700	decarboxylative_coupling	redox_active_ester,imidoyl_halide	[A;&1:1]-[A:101]		O(N1C(CCC1=O)=O)C(=O)C(C)CC.ClC1=NOCC1>>C=1(CCON=1)[C@H](CC)C |&1:5|	Redox-active ester and X-C=N coupled, losing CO2
+1701	negishi	imidoyl_halide,alkyl_zinc	[A:1]-[A:101]		ClC1=NOCC1.C(C)[Zn]Br>>C1C(=NOC1)CC	X-C=N and an alkyl organozinc, giving the alkylarene (Negishi)
+1702	negishi	imidoyl_halide,aryl_zinc	[A:1]-[A:101]		ClC1=NOCC1.c1cc([Zn]Br)ccc1>>C1C(=NOC1)c1ccccc1	X-C=N and an aryl organozinc, giving the biaryl (Negishi)
+1703	negishi	imidoyl_halide,alkenyl_zinc	[A:1]-[A@=:101]=[A:102]		ClC1=NOCC1.C/C=C/[Zn]Br>>C1C(=NOC1)/C=C/C	X-C=N and an alkenyl organozinc, giving the styrene (Negishi)
+1704	suzuki	imidoyl_halide,aryl_molander_salt	[A:1]-[A:101]		ClC1=NOCC1.[K+].[B-](F)(F)(F)c1ccccc1>>C1C(=NOC1)c1ccccc1	X-C=N and an aryl trifluoroborate (Suzuki)
+1705	suzuki_alkyl	imidoyl_halide,alkyl_boronic_ester	[A:1]-[A:101]		ClC1=NOCC1.CC1(C)OB(OC1(C)C)CCCC>>C(C)CCC=1CCON=1	X-C=N and an alkyl boronic ester (Suzuki)
+1706	suzuki_alkyl_bf3k	imidoyl_halide,alkyl_molander_salt	[A:1]-[A:101]		ClC1=NOCC1.[K+].[B-](F)(F)(F)CCCC>>C(C)CCC=1CCON=1	X-C=N and an alkyl trifluoroborate (Suzuki)
+1707	suzuki	imidoyl_halide,alkenyl_boronic_acid	[A:1]-[A@=:101]=[A:102]		ClC1=NOCC1.C/C=C/B(O)O>>C1C(=NOC1)/C=C/C	X-C=N and an alkenyl boronic acid (Suzuki)
+1708	suzuki	imidoyl_halide,alkenyl_molander_salt	[A:1]-[A@=:101]=[A:102]		ClC1=NOCC1.[K+].C/C=C/[B-](F)(F)F>>C1C(=NOC1)/C=C/C	X-C=N and an alkenyl trifluoroborate (Suzuki)
+1709	stille	imidoyl_halide,tetramethylstannane	[A:1]-[A:101]		ClC1=NOCC1.C[Sn](C)(C)C>>C1CC(C)=NO1	X-C=N and tetramethyltin (Stille)
+1710	suzuki_alkyl	imidoyl_halide,alkyl_boroxine	[A:1]-[A:101]		ClC1=NOCC1.CB1OB(C)OB(C)O1>>C1CC(C)=NO1	X-C=N and an alkyl boroxine, trimethylboroxine the methylating one (Suzuki)
+1711	suzuki	imidoyl_halide,aryl_boronic_hemiester	[A:1]-[A:101]		ClC1=NOCC1.COB(O)c1ccccc1>>C1C(=NOC1)c1ccccc1	X-C=N and an aryl boronic hemiester (Suzuki)
+1712	suzuki	imidoyl_halide,aryl_dialkylborane	[A:1]-[A:101]		ClC1=NOCC1.CCB(CC)c1ccccc1>>C1C(=NOC1)c1ccccc1	X-C=N and an aryl dialkylborane (Suzuki)
+1713	suzuki	imidoyl_halide,aryl_difluoroborane	[A:1]-[A:101]		ClC1=NOCC1.FB(F)c1ccccc1>>C1C(=NOC1)c1ccccc1	X-C=N and an aryl difluoroborane (Suzuki)
+1714	suzuki	imidoyl_halide,alkenyl_boroxine	[A:1]-[A@=:101]=[A:102]		ClC1=NOCC1.C/C=C/B1OB(/C=C/C)OB(/C=C/C)O1>>C1C(=NOC1)/C=C/C	X-C=N and an alkenyl boroxine, giving the styrene (Suzuki)
+1715	suzuki	imidoyl_halide,alkynyl_boronic_ester	[A:1]-[A:101]#[A:102]		ClC1=NOCC1.CC#CB1OC(C)(C)C(C)(C)O1>>C(C)#CC=1CCON=1	X-C=N + RC#C-B(OR)2 -> N=C-C#CR
+1716	suzuki	imidoyl_halide,alkynyl_molander_salt	[A:1]-[A:101]#[A:102]		ClC1=NOCC1.[K+].[B-](F)(F)(F)C#CC>>C(C)#CC=1CCON=1	X-C=N + RC#C-BF3K -> N=C-C#CR
+1717	suzuki_alkyl	imidoyl_halide,trialkylborane	[A:1]-[A:101]		ClC1=NOCC1.CCB(CC)CC>>C1C(=NOC1)CC	X-C=N and a trialkylborane: Et3B or a B-alkyl-9-BBN
+1719	biaryl_xec	imidoyl_halide,aryl_sulfonate	[A:1]-[A:101]		ClC1=NOCC1.O=S(=O)(Oc1ccncc1)C(F)(F)F>>C1CON=C1c1ccncc1	X-C=N and aryl sulfonate joined to the biaryl (diboron one-pot, or a reductant)
+1720	biaryl_xec	imidoyl_halide,alkenyl_halide	[A:1]-[A:101]=[A:102]		ClC1=NOCC1.CN1C=CC=C(Br)C1=O>>O=C1C(=CC=CN1C)C1=NOCC1	X-C=N and an alkenyl halide joined (diboron one-pot, or a reductant): the halopyridone and halomaleimide
+1721	xec	imidoyl_halide,alkyl_sulfonate	[A:1]-[A;&1:101]		ClC1=NOCC1.CCC(OS(C)(=O)=O)C>>C=1(CCON=1)[C@H](CC)C |&1:5|	X-C=N and alkyl sulfonate coupled (cross-electrophile; an iodide salt an agent)
+1722	alkoxyvinyl_stille	imidoyl_halide,alkoxyvinyl_stannane	[A:1]-[A:101](=[A:102])-[A:103]		ClC1=NOCC1.CCCC[Sn](CCCC)(CCCC)C(OCC)=C>>O=C(C)C=1CCON=1	X-C=N and a 1-alkoxyvinyl stannane, the enol ether hydrolysed: the aryl methyl ketone (Stille, then acid)
+1723	alkoxyvinyl_suzuki	imidoyl_halide,beta_alkoxyvinyl_boronate	[A:1]-[A:101]-[A:102]=[A:103]		ClC1=NOCC1.CCO/C=C/B1OC(C)(C)C(C)(C)O1>>C1C(=NOC1)CC=O	X-C=N and a 2-alkoxyvinyl boronate, the enol ether hydrolysed: the arylacetaldehyde (Suzuki, then acid)
+1724	alkoxyvinyl_stille	imidoyl_halide,beta_alkoxyvinyl_stannane	[A:1]-[A:101]-[A:102]=[A:103]		ClC1=NOCC1.CCCC[Sn](CCCC)(CCCC)/C=C/OCC>>C1C(=NOC1)CC=O	X-C=N and a 2-alkoxyvinyl stannane, the enol ether hydrolysed: the arylacetaldehyde (Stille, then acid)
+1725	snar_activated	imidoyl_halide,primary_alcohol	[A:1]-[A:101]-[A:102]		ClC1=NOCC1.C(C)O>>N1=C(OCC)CCO1	X-C=N and a primary alcohol (SNAr)
+1726	snar_activated	imidoyl_halide,secondary_alcohol	[A:1]-[A:101]-[A:102]		ClC1=NOCC1.C(C)(O)C>>N1=C(OC(C)C)CCO1	X-C=N and a secondary alcohol (SNAr)
+1727	snar_activated	imidoyl_halide,tertiary_alcohol	[A:1]-[A:101]-[A:102]		ClC1=NOCC1.C(C)(O)(C)C>>O(C(C)(C)C)C=1CCON=1	X-C=N and a tertiary alcohol (SNAr)
+1728	snar_activated	imidoyl_halide,phenol	[A:1]-[A:101]-[A:102]		ClC1=NOCC1.c1c(O)cccc1>>N=1OCCC=1Oc1ccccc1	X-C=N and a phenol, giving the diaryl ether (SNAr)
+1729	snar_activated	imidoyl_halide,azinone	[A:1]-[A:101]-[A:102](-[A:103])=[A:104]		ClC1=NOCC1.C1(Nc2c(C=C1)cccc2)=O>>N=1OCCC=1Oc1nc2ccccc2cc1	X-C=N and the lactam O of an azinone, giving the O-aryl azine (SNAr)
+1730	snar_activated	imidoyl_halide,methanol	[A:1]-[A:101]-[A:102]		ClC1=NOCC1.CO>>O(C1=NOCC1)C	X-C=N and methanol (SNAr)
+1731	snar_activated	imidoyl_halide,alkoxide	[A:1]-[A:101]-[A:102]		ClC1=NOCC1.C(C)[O-].[Na+]>>N1=C(OCC)CCO1	X-C=N and an alkoxide (SNAr)
+1732	snar_activated	imidoyl_halide,secondary_aniline	[A:1]-[A:101](-[A:102])-[A:103]		ClC1=NOCC1.c1cc(NC)ccc1>>c1ccc(N(C=2CCON=2)C)cc1	X-C=N and a secondary aniline (SNAr)
+1733	snar_activated	imidoyl_halide,biaryl_aniline	[A:1]-[A:101](-[A:102])-[A:103]		ClC1=NOCC1.c1ccc(Nc2ccccc2)cc1>>c1ccccc1N(c1ccccc1)C=1CCON=1	X-C=N and a diarylamine (SNAr)
+1734	snar_activated	imidoyl_halide,primary_amide	[A:1]-[A:101]-[A:102]=[A:103]		ClC1=NOCC1.C(C)(N)=O>>N(C(C)=O)C=1CCON=1	X-C=N and a primary amide (SNAr)
+1735	snar_activated	imidoyl_halide,secondary_amide	[A:1]-[A:101]-[A:102]=[A:103]		ClC1=NOCC1.O=C1CCCN1>>C1(=O)CCCN1C=1CCON=1	X-C=N and a secondary amide or lactam (SNAr)
+1736	snar_activated	imidoyl_halide,nh_carbamate	[A:1]-[A:101]-[A:102](=[A:103])-[A:104]		ClC1=NOCC1.CC(C)(C)OC(=O)NC>>C(C)(OC(=O)N(C1=NOCC1)C)(C)C	X-C=N and a carbamate N-H (SNAr)
+1737	snar_activated	imidoyl_halide,nh_sulfonamide	[A:1]-[A:101]-[A:102](=[A:103])=[A:104]		ClC1=NOCC1.CNS(=O)(=O)c1ccccc1>>N(C=1CCON=1)(S(c1ccccc1)(=O)=O)C	X-C=N and a sulfonamide N-H (SNAr)
+1738	snar_activated	imidoyl_halide,primary_amidine_amine	[A:1]-[A:101]-[A:102]=[A:103]		ClC1=NOCC1.NC(=N)NC(=O)OC(C)(C)C>>N=C(NC=1CCON=1)NC(OC(C)(C)C)=O	X-C=N and the NH2 of an amidine or guanidine (SNAr)
+1739	snar_activated	imidoyl_halide,nh_hydrazine	[A:1]-[A:101]-[A:102]		ClC1=NOCC1.N(N=Cc1ccccc1)c1ccccc1>>N(c1ccccc1)(N=Cc1ccccc1)C1=NOCC1	X-C=N and a hydrazine, hydrazide or hydrazone N-H (SNAr)
+1740	snar_activated	imidoyl_halide,n_alkoxy_amide_nh	[A:1]-[A:101](-[A:102]=[A:103])-[A:104]		ClC1=NOCC1.O=C1CCON1>>C1(N(OCC1)C1=NOCC1)=O	X-C=N and a hydroxamate N-H (SNAr)
+1741	snar_activated	imidoyl_halide,enolizable_ch	[A:1]-[A:101]		ClC1=NOCC1.CCOC(=O)CC(=O)OCC>>N=1OCCC=1C(C(OCC)=O)C(OCC)=O	X-C=N and a carbanion (SNAr)
+1742	snar_activated	imidoyl_halide,ammonia	[A:1]-[A:101]		ClC1=NOCC1.N>>C1CC(N)=NO1	X-C=N displaced by NH3
+1743	snar_activated	imidoyl_halide,thiolate	[A:1]-[A:101]-[A:102]		ClC1=NOCC1.C[S-].[Na+]>>C1CC(SC)=NO1	X-C=N displaced by a thiolate
+1744	snar_activated	imidoyl_halide,thiol	[A:1]-[A:101]-[A:102]		ClC1=NOCC1.CCS>>C=1(SCC)CCON=1	X-C=N displaced by a thiol
+1745	snar_activated	imidoyl_halide,aryl_thiol	[A:1]-[A:101]-[A:102]		ClC1=NOCC1.Sc1ccccc1>>c1ccc(SC=2CCON=2)cc1	X-C=N displaced by an aryl thiol
+1746	snar_activated	imidoyl_halide,phenoxide	[A:1]-[A:101]-[A:102]		ClC1=NOCC1.[O-]c1ccccc1.[Na+]>>N=1OCCC=1Oc1ccccc1	X-C=N and a phenoxide (SNAr)
+1747	snar_activated	imidoyl_halide,azolone	[A:1]-[A:101]-[A:102](-[A:103])=[A:104]		ClC1=NOCC1.O=C1C=C(C)ON1>>n1c(OC2=NOCC2)cc(o1)C	X-C=N and the lactam O of an isoxazolone or pyrazolone (SNAr)
+1748	snar_activated	imidoyl_halide,vinylogous_azinone	[A:1]-[A:101]-[A:102]=[A:103]-[A:104]=[A:105]		ClC1=NOCC1.O=C1C=CNC=C1>>c1(OC=2CCON=2)ccncc1	X-C=N and the O of a 4-pyridone (SNAr)
+1749	snar_activated	imidoyl_halide,azolone_vinylogous	[A:1]-[A:101]-[A:102]=[A:103]-[A:104]=[A:105]		ClC1=NOCC1.O=C1C=C(C)NN1C>>c1(C)cc(OC2=NOCC2)n(C)n1	X-C=N and the O of a 1-substituted pyrazol-5-one (SNAr)
+1750	snar_activated	imidoyl_halide,NO_dialkylhydroxylamine	[A:1]-[A:101](-[A:102])-[A:103]-[A:104]		ClC1=NOCC1.CNOC>>O1N=C(CC1)N(OC)C	X-C=N and an N,O-dialkylhydroxylamine N-H (SNAr)
+1751	xec	imidoyl_sulfonate,alkyl_halide	[A:1]-[A;&1:101]		O=S(=O)(OC1=NOCC1)C(F)(F)F.CCC(Br)C>>C=1(CCON=1)[C@H](CC)C |&1:5|	Imidoyl sulfonate and alkyl halide coupled (cross-electrophile)
+1752	stille	imidoyl_sulfonate,aryl_stannane	[A:1]-[A:101]		O=S(=O)(OC1=NOCC1)C(F)(F)F.c1(ccccc1)[Sn](C)(C)C>>C1C(=NOC1)c1ccccc1	Imidoyl sulfonate and an aryl stannane, giving the biaryl (Stille)
+1753	stille	imidoyl_sulfonate,alkenyl_stannane	[A:1]-[A@=:101]=[A:102]		O=S(=O)(OC1=NOCC1)C(F)(F)F.C/C=C/[Sn](C)(C)C>>C1C(=NOC1)/C=C/C	Imidoyl sulfonate and an alkenyl stannane, giving the styrene (Stille)
+1754	stille	imidoyl_sulfonate,alkyl_stannane	[A:1]-[A:101]		O=S(=O)(OC1=NOCC1)C(F)(F)F.C([Sn](C)(C)C)CCC>>C(C)CCC=1CCON=1	Imidoyl sulfonate and an alkyl stannane, giving the alkylarene (Stille)
+1755	deoxygenative_coupling	primary_alcohol,imidoyl_sulfonate	[A:2]-[A:101]		C(C)O.O=S(=O)(OC1=NOCC1)C(F)(F)F>>C1C(=NOC1)CC	Primary alcohol and an imidoyl sulfonate coupled, losing the oxygen
+1756	deoxygenative_coupling	secondary_alcohol,imidoyl_sulfonate	[A;&1:2]-[A:101]		CCC(O)C.O=S(=O)(OC1=NOCC1)C(F)(F)F>>C=1(CCON=1)[C@H](CC)C |&1:5|	Secondary alcohol and an imidoyl sulfonate coupled, losing the oxygen
+1757	deoxygenative_coupling	tertiary_alcohol,imidoyl_sulfonate	[A;&1:2]-[A:101]		CCC(C)(O)CCC.O=S(=O)(OC1=NOCC1)C(F)(F)F>>C(C)C[C@@](CC)(C=1CCON=1)C |&1:3|	Tertiary alcohol and an imidoyl sulfonate coupled, losing the oxygen
+1758	decarboxylative_coupling	alkyl_carboxylic_acid,imidoyl_sulfonate	[A;&1:3]-[A:101]		CCC(C)C(=O)O.O=S(=O)(OC1=NOCC1)C(F)(F)F>>C=1(CCON=1)[C@H](CC)C |&1:5|	Alkyl carboxylic acid and an imidoyl sulfonate coupled, losing CO2
+1759	decarboxylative_coupling	aryl_carboxylic_acid,imidoyl_sulfonate	[A:3]-[A:101]		c1(ccccc1)C(=O)O.O=S(=O)(OC1=NOCC1)C(F)(F)F>>C1C(=NOC1)c1ccccc1	Aryl carboxylic acid and an imidoyl sulfonate coupled, losing CO2
+1760	decarboxylative_coupling	redox_active_ester,imidoyl_sulfonate	[A;&1:1]-[A:101]		O(N1C(CCC1=O)=O)C(=O)C(C)CC.O=S(=O)(OC1=NOCC1)C(F)(F)F>>C=1(CCON=1)[C@H](CC)C |&1:5|	Redox-active ester and an imidoyl sulfonate coupled, losing CO2
+1761	negishi	imidoyl_sulfonate,alkyl_zinc	[A:1]-[A:101]		O=S(=O)(OC1=NOCC1)C(F)(F)F.C(C)[Zn]Br>>C1C(=NOC1)CC	Imidoyl sulfonate and an alkyl organozinc, giving the alkylarene (Negishi)
+1762	negishi	imidoyl_sulfonate,aryl_zinc	[A:1]-[A:101]		O=S(=O)(OC1=NOCC1)C(F)(F)F.c1cc([Zn]Br)ccc1>>C1C(=NOC1)c1ccccc1	Imidoyl sulfonate and an aryl organozinc, giving the biaryl (Negishi)
+1763	negishi	imidoyl_sulfonate,alkenyl_zinc	[A:1]-[A@=:101]=[A:102]		O=S(=O)(OC1=NOCC1)C(F)(F)F.C/C=C/[Zn]Br>>C1C(=NOC1)/C=C/C	Imidoyl sulfonate and an alkenyl organozinc, giving the styrene (Negishi)
+1764	suzuki	imidoyl_sulfonate,aryl_boronic_acid	[A:1]-[A:101]		O=S(=O)(OC1=NOCC1)C(F)(F)F.OB(O)c1ccccc1>>C1C(=NOC1)c1ccccc1	Imidoyl sulfonate and an aryl boronic acid (Suzuki)
+1765	suzuki	imidoyl_sulfonate,aryl_boronic_ester	[A:1]-[A:101]		O=S(=O)(OC1=NOCC1)C(F)(F)F.CC1(C)OB(OC1(C)C)c1ccccc1>>C1C(=NOC1)c1ccccc1	Imidoyl sulfonate and an aryl boronic ester (Suzuki)
+1766	suzuki	imidoyl_sulfonate,aryl_molander_salt	[A:1]-[A:101]		O=S(=O)(OC1=NOCC1)C(F)(F)F.[K+].[B-](F)(F)(F)c1ccccc1>>C1C(=NOC1)c1ccccc1	Imidoyl sulfonate and an aryl trifluoroborate (Suzuki)
+1767	suzuki_alkyl	imidoyl_sulfonate,alkyl_boronic_acid	[A:1]-[A:101]		O=S(=O)(OC1=NOCC1)C(F)(F)F.OB(O)CCCC>>C(C)CCC=1CCON=1	Imidoyl sulfonate and an alkyl boronic acid (Suzuki)
+1768	suzuki_alkyl	imidoyl_sulfonate,alkyl_boronic_ester	[A:1]-[A:101]		O=S(=O)(OC1=NOCC1)C(F)(F)F.CC1(C)OB(OC1(C)C)CCCC>>C(C)CCC=1CCON=1	Imidoyl sulfonate and an alkyl boronic ester (Suzuki)
+1769	suzuki_alkyl_bf3k	imidoyl_sulfonate,alkyl_molander_salt	[A:1]-[A:101]		O=S(=O)(OC1=NOCC1)C(F)(F)F.[K+].[B-](F)(F)(F)CCCC>>C(C)CCC=1CCON=1	Imidoyl sulfonate and an alkyl trifluoroborate (Suzuki)
+1770	suzuki	imidoyl_sulfonate,alkenyl_boronic_acid	[A:1]-[A@=:101]=[A:102]		O=S(=O)(OC1=NOCC1)C(F)(F)F.C/C=C/B(O)O>>C1C(=NOC1)/C=C/C	Imidoyl sulfonate and an alkenyl boronic acid (Suzuki)
+1771	suzuki	imidoyl_sulfonate,alkenyl_boronic_ester	[A:1]-[A@=:101]=[A:102]		O=S(=O)(OC1=NOCC1)C(F)(F)F.C/C=C/B1OC(C)(C)C(C)(C)O1>>C1C(=NOC1)/C=C/C	Imidoyl sulfonate and an alkenyl boronic ester (Suzuki)
+1772	suzuki	imidoyl_sulfonate,alkenyl_molander_salt	[A:1]-[A@=:101]=[A:102]		O=S(=O)(OC1=NOCC1)C(F)(F)F.[K+].C/C=C/[B-](F)(F)F>>C1C(=NOC1)/C=C/C	Imidoyl sulfonate and an alkenyl trifluoroborate (Suzuki)
+1773	stille	imidoyl_sulfonate,tetramethylstannane	[A:1]-[A:101]		O=S(=O)(OC1=NOCC1)C(F)(F)F.C[Sn](C)(C)C>>C1CC(C)=NO1	Imidoyl sulfonate and tetramethyltin (Stille)
+1774	cyanation	imidoyl_sulfonate	[A:1]-[C]#[N]		O=S(=O)(OC1=NOCC1)C(F)(F)F>>N#CC=1CCON=1	Imidoyl sulfonate -> nitrile (CuCN, Zn(CN)2, K4Fe(CN)6)
+1775	suzuki_alkyl	imidoyl_sulfonate,alkyl_boroxine	[A:1]-[A:101]		O=S(=O)(OC1=NOCC1)C(F)(F)F.CB1OB(C)OB(C)O1>>C1CC(C)=NO1	Imidoyl sulfonate and an alkyl boroxine, trimethylboroxine the methylating one (Suzuki)
+1776	suzuki	imidoyl_sulfonate,aryl_boronic_hemiester	[A:1]-[A:101]		O=S(=O)(OC1=NOCC1)C(F)(F)F.COB(O)c1ccccc1>>C1C(=NOC1)c1ccccc1	Imidoyl sulfonate and an aryl boronic hemiester (Suzuki)
+1777	suzuki	imidoyl_sulfonate,aryl_dialkylborane	[A:1]-[A:101]		O=S(=O)(OC1=NOCC1)C(F)(F)F.CCB(CC)c1ccccc1>>C1C(=NOC1)c1ccccc1	Imidoyl sulfonate and an aryl dialkylborane (Suzuki)
+1778	suzuki	imidoyl_sulfonate,aryl_difluoroborane	[A:1]-[A:101]		O=S(=O)(OC1=NOCC1)C(F)(F)F.FB(F)c1ccccc1>>C1C(=NOC1)c1ccccc1	Imidoyl sulfonate and an aryl difluoroborane (Suzuki)
+1779	biaryl_xec	aryl_halide,imidoyl_sulfonate	[A:1]-[A:101]		Brc1ccccc1.O=S(=O)(OC1=NOCC1)C(F)(F)F>>C1C(=NOC1)c1ccccc1	Aryl halide and an imidoyl sulfonate joined to the biaryl (diboron one-pot, or a reductant)
+1780	alkoxyvinyl_stille	imidoyl_sulfonate,alkoxyvinyl_stannane	[A:1]-[A:101](=[A:102])-[A:103]		O=S(=O)(OC1=NOCC1)C(F)(F)F.CCCC[Sn](CCCC)(CCCC)C(OCC)=C>>O=C(C)C=1CCON=1	Imidoyl sulfonate and a 1-alkoxyvinyl stannane, the enol ether hydrolysed: the aryl methyl ketone (Stille, then acid)
+1781	alkoxyvinyl_suzuki	imidoyl_sulfonate,beta_alkoxyvinyl_boronate	[A:1]-[A:101]-[A:102]=[A:103]		O=S(=O)(OC1=NOCC1)C(F)(F)F.CCO/C=C/B1OC(C)(C)C(C)(C)O1>>C1C(=NOC1)CC=O	Imidoyl sulfonate and a 2-alkoxyvinyl boronate, the enol ether hydrolysed: the arylacetaldehyde
+1782	snar_activated	imidoyl_sulfonate,primary_alcohol	[A:1]-[A:101]-[A:102]		O=S(=O)(OC1=NOCC1)C(F)(F)F.C(C)O>>N1=C(OCC)CCO1	Imidoyl sulfonate and a primary alcohol (SNAr)
+1783	snar_activated	imidoyl_sulfonate,secondary_alcohol	[A:1]-[A:101]-[A:102]		O=S(=O)(OC1=NOCC1)C(F)(F)F.C(C)(O)C>>N1=C(OC(C)C)CCO1	Imidoyl sulfonate and a secondary alcohol (SNAr)
+1784	snar_activated	imidoyl_sulfonate,tertiary_alcohol	[A:1]-[A:101]-[A:102]		O=S(=O)(OC1=NOCC1)C(F)(F)F.C(C)(O)(C)C>>O(C(C)(C)C)C=1CCON=1	Imidoyl sulfonate and a tertiary alcohol (SNAr)
+1785	snar_activated	imidoyl_sulfonate,phenol	[A:1]-[A:101]-[A:102]		O=S(=O)(OC1=NOCC1)C(F)(F)F.c1c(O)cccc1>>N=1OCCC=1Oc1ccccc1	Imidoyl sulfonate and a phenol, giving the diaryl ether (SNAr)
+1786	snar_activated	imidoyl_sulfonate,azinone	[A:1]-[A:101]-[A:102](-[A:103])=[A:104]		O=S(=O)(OC1=NOCC1)C(F)(F)F.C1(Nc2c(C=C1)cccc2)=O>>N=1OCCC=1Oc1nc2ccccc2cc1	Imidoyl sulfonate and the lactam O of an azinone, giving the O-aryl azine (SNAr)
+1787	snar_activated	imidoyl_sulfonate,pyrrole	[A:1]-[A:101]		O=S(=O)(OC1=NOCC1)C(F)(F)F.c1c[nH]cc1>>C1C(=NOC1)n1cccc1	Imidoyl sulfonate N-arylating a pyrrole (SNAr)
+1788	snar_activated	imidoyl_sulfonate,methanol	[A:1]-[A:101]-[A:102]		O=S(=O)(OC1=NOCC1)C(F)(F)F.CO>>O(C1=NOCC1)C	Imidoyl sulfonate and methanol (SNAr)
+1789	snar_activated	imidoyl_sulfonate,alkoxide	[A:1]-[A:101]-[A:102]		O=S(=O)(OC1=NOCC1)C(F)(F)F.C(C)[O-].[Na+]>>N1=C(OCC)CCO1	Imidoyl sulfonate and an alkoxide (SNAr)
+1790	snar_activated	imidoyl_sulfonate,primary_amine	[A:1]-[A:101]-[A:102]		O=S(=O)(OC1=NOCC1)C(F)(F)F.C(C)N>>N1=C(NCC)CCO1	Imidoyl sulfonate and a primary amine (SNAr)
+1791	snar_activated	imidoyl_sulfonate,secondary_amine	[A:1]-[A:101](-[A:102])-[A:103]		O=S(=O)(OC1=NOCC1)C(F)(F)F.CNC>>N(C)(C=1CCON=1)C	Imidoyl sulfonate and a secondary amine (SNAr)
+1792	snar_activated	imidoyl_sulfonate,primary_aniline	[A:1]-[A:101]-[A:102]		O=S(=O)(OC1=NOCC1)C(F)(F)F.c1c(N)cccc1>>N=1OCCC=1Nc1ccccc1	Imidoyl sulfonate and a primary aniline (SNAr)
+1793	snar_activated	imidoyl_sulfonate,secondary_aniline	[A:1]-[A:101](-[A:102])-[A:103]		O=S(=O)(OC1=NOCC1)C(F)(F)F.c1cc(NC)ccc1>>c1ccc(N(C=2CCON=2)C)cc1	Imidoyl sulfonate and a secondary aniline (SNAr)
+1794	snar_activated	imidoyl_sulfonate,biaryl_aniline	[A:1]-[A:101](-[A:102])-[A:103]		O=S(=O)(OC1=NOCC1)C(F)(F)F.c1ccc(Nc2ccccc2)cc1>>c1ccccc1N(c1ccccc1)C=1CCON=1	Imidoyl sulfonate and a diarylamine (SNAr)
+1795	snar_activated	imidoyl_sulfonate,primary_amide	[A:1]-[A:101]-[A:102]=[A:103]		O=S(=O)(OC1=NOCC1)C(F)(F)F.C(C)(N)=O>>N(C(C)=O)C=1CCON=1	Imidoyl sulfonate and a primary amide (SNAr)
+1796	snar_activated	imidoyl_sulfonate,secondary_amide	[A:1]-[A:101]-[A:102]=[A:103]		O=S(=O)(OC1=NOCC1)C(F)(F)F.O=C1CCCN1>>C1(=O)CCCN1C=1CCON=1	Imidoyl sulfonate and a secondary amide or lactam (SNAr)
+1797	snar_activated	imidoyl_sulfonate,nh_carbamate	[A:1]-[A:101]-[A:102](=[A:103])-[A:104]		O=S(=O)(OC1=NOCC1)C(F)(F)F.CC(C)(C)OC(=O)NC>>C(C)(OC(=O)N(C1=NOCC1)C)(C)C	Imidoyl sulfonate and a carbamate N-H (SNAr)
+1798	snar_activated	imidoyl_sulfonate,nh_urea_any	[A:1]-[A:101]-[A:102](=[A:103])-[A:104]		O=S(=O)(OC1=NOCC1)C(F)(F)F.O=C1NCCN1C>>C1ON=C(N2CCN(C2=O)C)C1	Imidoyl sulfonate and a urea N-H (SNAr)
+1799	snar_activated	imidoyl_sulfonate,nh_sulfonamide	[A:1]-[A:101]-[A:102](=[A:103])=[A:104]		O=S(=O)(OC1=NOCC1)C(F)(F)F.CNS(=O)(=O)c1ccccc1>>N(C=1CCON=1)(S(c1ccccc1)(=O)=O)C	Imidoyl sulfonate and a sulfonamide N-H (SNAr)
+1800	snar_activated	imidoyl_sulfonate,ammonia	[A:1]-[A:101]		O=S(=O)(OC1=NOCC1)C(F)(F)F.N>>C1CC(N)=NO1	Imidoyl sulfonate displaced by NH3
+1801	acylation	acyl_bromide,primary_alcohol	[A:1](=[A:2])-[A:101]-[A:102]		CC(=O)Br.C(C)O>>C(C)OC(C)=O	Acyl bromide esterifying a primary alcohol
+1802	acylation	acyl_bromide,secondary_alcohol	[A:1](=[A:2])-[A:101]-[A:102]		CC(=O)Br.C(C)(O)C>>CC(OC(C)=O)C	Acyl bromide esterifying a secondary alcohol
+1803	acylation	acyl_bromide,phenol	[A:1](=[A:2])-[A:101]-[A:102]		CC(=O)Br.c1c(O)cccc1>>c1(ccccc1)OC(C)=O	Acyl bromide esterifying a phenol
+1804	acylation	acyl_bromide,azinone	[A:1](=[A:2])-[A:101]-[A:102](-[A:103])=[A:104]		CC(=O)Br.C1(Nc2c(C=C1)cccc2)=O>>c12c(nc(cc2)OC(C)=O)cccc1	Acyl bromide acylating the lactam O of an azinone, giving the O-acyl azine
+1805	weinreb_amidation	acyl_bromide,NO_dialkylhydroxylamine	[A:1](=[A:2])-[A:101](-[A:102])-[A:103]-[A:104]		CC(=O)Br.N(C)OC>>N(C)(OC)C(C)=O	Acyl bromide and an N,O-dialkylhydroxylamine, giving the Weinreb amide
+1806	weinreb	acyl_bromide,alkyl_grignard	[A:2]=[A:1]-[A:101]		CC(=O)Br.C(C)[Mg]Br>>C(C)C(C)=O	Acyl bromide and an alkyl Grignard, giving the ketone
+1807	weinreb	acyl_bromide,aryl_grignard	[A:2]=[A:1]-[A:101]		CC(=O)Br.c1cc([Mg]Br)ccc1>>c1(C(C)=O)ccccc1	Acyl bromide and an aryl Grignard, giving the ketone
+1808	hydrazide_formation	acyl_bromide,alkyl_hydrazine	[A:1](=[A:2])-[A:101]-[A:102]-[A:103]		CC(=O)Br.C(C)NN>>N(NCC)C(=O)C	Acyl bromide and an alkyl hydrazine, giving the hydrazide
+1809	hydrazide_formation	acyl_bromide,aryl_hydrazine	[A:1](=[A:2])-[A:101]-[A:102]-[A:103]		CC(=O)Br.c1cc(NN)ccc1>>c1(ccccc1)NNC(C)=O	Acyl bromide and an aryl hydrazine, giving the hydrazide
+1810	friedel_crafts	acyl_bromide,arene_ch	[A:1](=[A:2])-[A:101]		CC(=O)Br.c1ccccc1>>c1(C(C)=O)ccccc1	Acyl bromide acylating an arene C-H (Friedel-Crafts)
+1811	oxadiazole	hydrazide,acyl_bromide	[A:3]:1:[A:2]:[A:1]:[A:101]:[A:4]:1		C(C)(NN)=O.CC(=O)Br>>Cc1oc(C)nn1	Hydrazide and an acyl bromide, giving the 1,3,4-oxadiazole
+1812	acylation	acyl_bromide,methanol	[A:1](=[A:2])-[A:101]-[A:102]		CC(=O)Br.CO>>O=C(C)OC	Acyl bromide esterifying methanol
+1813	acyl_halide_amidation	acyl_bromide,biaryl_aniline	[A:1](=[A:2])-[A:101](-[A:102])-[A:103]		CC(=O)Br.c1ccc(Nc2ccccc2)cc1>>c1(ccccc1)N(c1ccccc1)C(=O)C	Acyl bromide and a diarylamine
+1814	acyl_halide_amidation	acyl_bromide,nh_sulfonamide	[A:1](=[A:2])-[A:101]-[A:102](=[A:103])=[A:104]		CC(=O)Br.CNS(=O)(=O)c1ccccc1>>c1(ccccc1)S(N(C(=O)C)C)(=O)=O	Acyl bromide and a sulfonamide N-H
+1815	n_acylation	acyl_bromide,primary_amide	[A:1](=[A:2])-[A:101]-[A:102]=[A:103]		CC(=O)Br.C(C)(N)=O>>CC(NC(C)=O)=O	Acyl bromide and a primary amide, giving the imide
+1816	n_acylation	acyl_bromide,secondary_amide	[A:1](=[A:2])-[A:101]-[A:102]=[A:103]		CC(=O)Br.O=C1CCCN1>>O=C(C)N1C(CCC1)=O	Acyl bromide and a lactam, giving the imide
+1817	n_acylation	acyl_bromide,nh_carbamate	[A:1](=[A:2])-[A:101]-[A:102](=[A:103])-[A:104]		CC(=O)Br.O=C1NCCO1>>O=C(C)N1C(OCC1)=O	Acyl bromide and a carbamate N-H
+1818	n_acylation	acyl_bromide,nh_urea_any	[A:1](=[A:2])-[A:101]-[A:102](=[A:103])-[A:104]		CC(=O)Br.O=C1NCCN1C>>C1CN(C)C(N1C(C)=O)=O	Acyl bromide and a urea N-H
+1819	acyl_halide_amidation	acyl_bromide,ring_enamine_nh2	[A:1](=[A:2])-[A:101]-[A:102]=[A:103]		CC(=O)Br.NC1=CN(C)C(=O)C=C1>>C1=CC(NC(=O)C)=CN(C)C1=O	Acyl bromide and an aminopyridone-type ring enamine
+1820	acyl_suzuki	acyl_bromide,aryl_boronic_acid	[A:1](=[A:2])-[A:101]		CC(=O)Br.OB(O)c1ccccc1>>c1(C(C)=O)ccccc1	Acyl bromide and an aryl boronic acid, giving the ketone
+1821	acyl_halide_amidation	acyl_bromide,nh_hydrazine	[A:1](=[A:2])-[A:101]-[A:102]		CC(=O)Br.CNN>>NN(C(=O)C)C	Acyl bromide and a hydrazine or hydrazide N-H
+1822	grignard	alkyl_grignard,alkyl_grignard,acyl_bromide	[A:1]-[A:201](-[A:101])-[A:202]		CC[Mg]Br.CC[Mg]Br.CC(=O)Br>>CC(O)(CC)CC	Two equivalents of an alkyl Grignard adding to an acyl bromide, giving the tertiary alcohol
+1823	grignard	aryl_grignard,aryl_grignard,acyl_bromide	[A:1]-[A:201](-[A:101])-[A:202]		Br[Mg]c1ccccc1.Br[Mg]c1ccccc1.CC(=O)Br>>c1cc(ccc1)C(c1ccccc1)(C)O	Two equivalents of an aryl Grignard adding to an acyl bromide, giving the tertiary alcohol
+1824	enolate_acylation	acyl_bromide,enolizable_ch	[A:1](=[A:2])-[A:101]		CC(=O)Br.O=C1CCCCC1>>O=C1C(C(=O)C)CCCC1	Acyl bromide acylating a preformed enolate
+1825	acyl_halide_amidation	acyl_bromide,ammonia	[A:1](=[A:2])-[A:101]		CC(=O)Br.N>>C(C)(N)=O	RCOBr + NH3 -> RCONH2
+1826	acyl_halide_amidation	acyl_bromide,primary_amidine_amine	[A:1](=[A:2])-[A:101]-[A:102]=[A:103]		CC(=O)Br.NC1=NC(=O)N(C)C=C1>>N=1C(=O)N(C=CC=1NC(C)=O)C	Acyl bromide and the NH2 of an amidine, guanidine or cytosine
+1827	acylation	acyl_bromide,lactol	[A:1](=[A:2])-[A:101]-[A:102]		CC(=O)Br.OC1CCCCO1>>O(C1CCCCO1)C(C)=O	Acyl bromide esterifying a lactol
+1828	acyl_suzuki	acyl_bromide,aryl_boronic_ester	[A:1](=[A:2])-[A:101]		CC(=O)Br.CC1(C)OB(OC1(C)C)c1ccccc1>>c1(C(C)=O)ccccc1	Acyl bromide and an aryl boronic ester, giving the ketone
+1829	acyl_suzuki	acyl_bromide,alkenyl_boronic_ester	[A:1](=[A:2])-[A@=:101]=[A:102]		CC(=O)Br.CC1(C)OB(OC1(C)C)/C=C/C>>C(/C)=C\C(C)=O	Acyl bromide and an alkenyl boronic ester, giving the ketone
+1830	acyl_suzuki	acyl_bromide,alkenyl_boronic_acid	[A:1](=[A:2])-[A@=:101]=[A:102]		CC(=O)Br.OB(O)/C=C/C>>C(/C)=C\C(C)=O	Acyl bromide and an alkenyl boronic acid, giving the ketone
+1831	acyl_halide_amidation	acyl_bromide,alkyl_hydroxylamine	[A:1](=[A:2])-[A:101](-[A:102])-[A:103]		CC(=O)Br.CC(C)(C)NO>>C(N(O)C(C)=O)(C)(C)C	Acyl bromide and an N-alkyl hydroxylamine, giving the hydroxamic acid
+1832	esterification	carboxylic_acid,tertiary_alcohol_not_tbu	[A:1](=[A:2])-[A:101]-[A:102]		C(C)(=O)O.OC(C)(C)CC>>C(CC)(C)(OC(=O)C)C	RCOOH + R'3COH -> ester
+1833	acylation	acyl_chloride,tertiary_alcohol_not_tbu	[A:1](=[A:2])-[A:101]-[A:102]		C(C)(=O)Cl.OC(C)(C)CC>>C(CC)(C)(OC(=O)C)C	Acyl chloride esterifying a tertiary alcohol other than tBuOH
+1834	anhydride_esterification	anhydride,tertiary_alcohol_not_tbu	[A:1](=[A:2])-[A:101]-[A:102].[A:3](=[A:4])-[O]		O=C1CCC(=O)O1.OC(C)(C)CC>>C(CC(O)=O)C(OC(C)(CC)C)=O	Anhydride opened by a tertiary alcohol other than tBuOH, giving the ester
+1835	acyl_halide_amidation	acyl_fluoride,biaryl_aniline	[A:1](=[A:2])-[A:101](-[A:102])-[A:103]		CC(=O)F.c1ccc(Nc2ccccc2)cc1>>c1(ccccc1)N(c1ccccc1)C(=O)C	Acyl fluoride and a diarylamine
+1836	acyl_halide_amidation	acyl_fluoride,nh_sulfonamide	[A:1](=[A:2])-[A:101]-[A:102](=[A:103])=[A:104]		CC(=O)F.CNS(=O)(=O)c1ccccc1>>c1(ccccc1)S(N(C(=O)C)C)(=O)=O	Acyl fluoride and a sulfonamide N-H
+1837	acyl_halide_amidation	acyl_fluoride,ring_enamine_nh2	[A:1](=[A:2])-[A:101]-[A:102]=[A:103]		CC(=O)F.NC1=CN(C)C(=O)C=C1>>C1=CC(NC(=O)C)=CN(C)C1=O	Acyl fluoride and an aminopyridone-type ring enamine
+1838	acyl_halide_amidation	acyl_fluoride,nh_hydrazine	[A:1](=[A:2])-[A:101]-[A:102]		CC(=O)F.CNN>>NN(C(=O)C)C	Acyl fluoride and a hydrazine or hydrazide N-H
+1839	acyl_halide_amidation	acyl_fluoride,ammonia	[A:1](=[A:2])-[A:101]		CC(=O)F.N>>C(C)(N)=O	RCOFl + NH3 -> RCONH2
+1840	acyl_halide_amidation	acyl_fluoride,alkyl_hydroxylamine	[A:1](=[A:2])-[A:101](-[A:102])-[A:103]		CC(=O)F.CC(C)(C)NO>>C(N(O)C(C)=O)(C)(C)C	Acyl fluoride and an N-alkyl hydroxylamine, giving the hydroxamic acid
+1841	suzuki	aryl_halide,aryl_boronamide	[A:1]-[A:101]		c1c(Br)cccc1.c1ccc(B2Nc3cccc4cccc(N2)c34)cc1>>c1cc(-c2ccccc2)ccc1	ArX + Ar'B(dan) -> Ar-Ar'
+1842	suzuki	aryl_sulfonate,aryl_boronamide	[A:1]-[A:101]		O=S(C(F)(F)F)(Oc1ccccc1)=O.c1ccc(B2Nc3cccc4cccc(N2)c34)cc1>>c1cc(-c2ccccc2)ccc1	Aryl sulfonate and an aryl B(dan) boronamide (Suzuki)
+1843	suzuki	alkenyl_halide,aryl_boronamide	[A@=:1](=[A:2])-[A:101]		C/C=C/Br.c1ccc(B2Nc3cccc4cccc(N2)c34)cc1>>c1cccc(/C=C/C)c1	Alkenyl halide and an aryl B(dan) boronamide (Suzuki)
+1844	suzuki	alkenyl_sulfonate,aryl_boronamide	[A@=:1](=[A:2])-[A:101]		C/C=C/OS(=O)(=O)C(F)(F)F.c1ccc(B2Nc3cccc4cccc(N2)c34)cc1>>c1cccc(/C=C/C)c1	Alkenyl sulfonate and an aryl B(dan) boronamide (Suzuki)
+1845	suzuki	imidoyl_halide,aryl_boronamide	[A:1]-[A:101]		ClC1=NOCC1.c1ccc(B2Nc3cccc4cccc(N2)c34)cc1>>C1C(=NOC1)c1ccccc1	X-C=N and an aryl B(dan) boronamide (Suzuki)
+1846	suzuki	activated_alkyl_halide,aryl_boronamide	[A:1]-[A:101]		ClCc1ccccc1.c1ccc(B2Nc3cccc4cccc(N2)c34)cc1>>c1(Cc2ccccc2)ccccc1	Benzylic, allylic or azaallylic halide and an aryl B(dan) boronamide
+1847	n_alkylation	hetero_methyl_halide,primary_amine	[A:1]-[A:101]-[A:102]		CSCCl.C(C)N>>C(NCSC)C	A halomethyl sulfide, sulfone or phosphonate and R'NH2
+1848	n_alkylation	hetero_methyl_halide,secondary_amine	[A:1]-[A:101](-[A:102])-[A:103]		CSCCl.CNC>>N(C)(CSC)C	A halomethyl sulfide, sulfone or phosphonate and R'2NH
+1849	williamson	hetero_methyl_halide,secondary_alcohol	[A:1]-[A:101]-[A:102]		CSCCl.C(C)(O)C>>CSCOC(C)C	A halomethyl sulfide, sulfone or phosphonate etherifying a secondary alcohol (Williamson)
+1850	williamson	hetero_methyl_halide,tertiary_alcohol	[A:1]-[A:101]-[A:102]		CSCCl.C(C)(O)(C)C>>C(OCSC)(C)(C)C	A halomethyl sulfide, sulfone or phosphonate etherifying a tertiary alcohol (Williamson)
+1851	phenol_alkylation	hetero_methyl_halide,azinone	[A:1]-[A:101]-[A:102](-[A:103])=[A:104]		CSCCl.C1(Nc2c(C=C1)cccc2)=O>>n1c2c(ccc1OCSC)cccc2	A halomethyl sulfide, sulfone or phosphonate etherifying the lactam O of an azinone, giving the O-alkyl azine
+1852	williamson	hetero_methyl_halide,methanol	[A:1]-[A:101]-[A:102]		CSCCl.CO>>CSCOC	A halomethyl sulfide, sulfone or phosphonate etherifying methanol (Williamson)
+1853	williamson	hetero_methyl_halide,alkoxide	[A:1]-[A:101]-[A:102]		CSCCl.C(C)[O-].[Na+]>>C(OCSC)C	A halomethyl sulfide, sulfone or phosphonate etherifying an alkoxide (Williamson)
+1854	n_alkylation	hetero_methyl_halide,primary_aniline	[A:1]-[A:101]-[A:102]		CSCCl.c1c(N)cccc1>>CSCNc1ccccc1	A halomethyl sulfide, sulfone or phosphonate and a primary aniline
+1855	n_alkylation	hetero_methyl_halide,secondary_aniline	[A:1]-[A:101](-[A:102])-[A:103]		CSCCl.c1cc(NC)ccc1>>c1ccc(cc1)N(C)CSC	A halomethyl sulfide, sulfone or phosphonate and a secondary aniline
+1856	n_alkylation	hetero_methyl_halide,biaryl_aniline	[A:1]-[A:101](-[A:102])-[A:103]		CSCCl.c1ccc(Nc2ccccc2)cc1>>c1ccccc1N(c1ccccc1)CSC	A halomethyl sulfide, sulfone or phosphonate and a diarylamine
+1857	amide_n_alkylation	hetero_methyl_halide,primary_amide	[A:1]-[A:101]-[A:102]=[A:103]		CSCCl.C(C)(N)=O>>C(=O)(NCSC)C	A halomethyl sulfide, sulfone or phosphonate and a primary amide
+1858	amide_n_alkylation	hetero_methyl_halide,nh_carbamate	[A:1]-[A:101]-[A:102](=[A:103])-[A:104]		CSCCl.CC(C)(C)OC(=O)NC>>O=C(N(C)CSC)OC(C)(C)C	A halomethyl sulfide, sulfone or phosphonate and a carbamate N-H
+1859	amide_n_alkylation	hetero_methyl_halide,nh_urea_any	[A:1]-[A:101]-[A:102](=[A:103])-[A:104]		CSCCl.O=C1NCCN1C>>N1(CCN(CSC)C1=O)C	A halomethyl sulfide, sulfone or phosphonate and a urea N-H
+1860	amide_n_alkylation	hetero_methyl_halide,nh_sulfonamide	[A:1]-[A:101]-[A:102](=[A:103])=[A:104]		CSCCl.CNS(=O)(=O)c1ccccc1>>c1cc(ccc1)S(=O)(N(CSC)C)=O	A halomethyl sulfide, sulfone or phosphonate and a sulfonamide N-H
+1861	acid_alkylation	hetero_methyl_halide,carboxylic_acid	[A:1]-[A:103]-[A:101]=[A:102]		CSCCl.C(C)(=O)O>>CSCOC(C)=O	A halomethyl sulfide, sulfone or phosphonate and a carboxylic acid, giving the ester
+1862	acid_alkylation	hetero_methyl_halide,carboxylate	[A:1]-[A:101]-[A:102]=[A:103]		CSCCl.CC(=O)[O-].[Na+]>>CSCOC(C)=O	A halomethyl sulfide, sulfone or phosphonate and a carboxylate, giving the ester
+1863	n_alkylation	hetero_methyl_halide,ring_enamine_nh2	[A:1]-[A:101]-[A:102]=[A:103]		CSCCl.NC1=CN(C)C(=O)C=C1>>N1(C=C(C=CC1=O)NCSC)C	A halomethyl sulfide, sulfone or phosphonate and an aminopyridone-type ring enamine
+1864	n_alkylation	hetero_methyl_halide,nh_hydrazine	[A:1]-[A:101]-[A:102]		CSCCl.CC(=O)N1CCCN1>>CSCN1CCCN1C(C)=O	A halomethyl sulfide, sulfone or phosphonate and a hydrazine, hydrazide or hydrazone N-H (SN2)
+1865	n_alkylation	hetero_methyl_halide,NO_dialkylhydroxylamine	[A:1]-[A:101](-[A:102])-[A:103]-[A:104]		CSCCl.CNOC>>S(C)CN(C)OC	A halomethyl sulfide, sulfone or phosphonate and an N,O-dialkylhydroxylamine (SN2)
+1866	phenol_alkylation	hetero_methyl_halide,enol	[A:1]-[A:101]-[A:102]=[A:103]		CSCCl.OC1=CC(=O)Nc2ccccc12>>c1cc2c(cc1)NC(=O)C=C2OCSC	A halomethyl sulfide, sulfone or phosphonate etherifying an enol (Williamson)
+1867	n_alkylation	hetero_methyl_halide,ammonia	[A:1]-[A:101]		CSCCl.N>>C(N)SC	A halomethyl sulfide, sulfone or phosphonate and NH3
+1868	phenol_alkylation	hetero_methyl_halide,azolone	[A:1]-[A:101]-[A:102](-[A:103])=[A:104]		CSCCl.O=C1C=C(C)ON1>>n1c(OCSC)cc(o1)C	A halomethyl sulfide, sulfone or phosphonate and the lactam O of an isoxazolone or pyrazolone, giving the alkoxy azole
+1869	phenol_alkylation	hetero_methyl_halide,vinylogous_azinone	[A:1]-[A:101]-[A:102]=[A:103]-[A:104]=[A:105]		CSCCl.O=C1C=CNC=C1>>c1c(ccnc1)OCSC	A halomethyl sulfide, sulfone or phosphonate and the O of a 4-pyridone, giving the 4-alkoxypyridine
+1870	amide_n_alkylation	hetero_methyl_halide,azinone_aza	[A:1]-[A:104]-[A:102](=[A:101])-[A:103]		CSCCl.O=C1N=CC=CN1>>C1=NC(=O)N(CSC)C=C1	A halomethyl sulfide, sulfone or phosphonate and the N-H of a 2-pyrimidinone
+1871	phenol_alkylation	hetero_methyl_halide,azolone_vinylogous	[A:1]-[A:101]-[A:102]=[A:103]-[A:104]=[A:105]		CSCCl.O=C1C=C(C)NN1C>>c1(C)cc(OCSC)n(C)n1	A halomethyl sulfide, sulfone or phosphonate and the O of a 1-substituted pyrazol-5-one, giving the 5-alkoxypyrazole
+1872	n_alkylation	hetero_methyl_halide,lactim_ether_o	[A:1]-[A:101]-[A:102]=[A:103]		CSCCl.COC1=NCCCC1>>O=C1CCCCN1CSC	A halomethyl sulfide, sulfone or phosphonate on the N of an O-alkyl lactim, the O dealkylated: the N-alkyl lactam
+1873	amide_n_alkylation	hetero_methyl_halide,nh_sulfinamide	[A:1]-[A:101]-[A:102]=[A:103]		CSCCl.CC(N[S@@](=O)C(C)(C)C)c1ccccc1>>C(C)(N([S@](C(C)(C)C)=O)CSC)c1ccccc1	A halomethyl sulfide, sulfone or phosphonate and a sulfinamide N-H
+1874	williamson	metalloid_methyl_halide,tertiary_alcohol	[A:1]-[A:101]-[A:102]		CCCC[Sn](CCCC)(CCCC)CI.C(C)(O)(C)C>>C(C)CC[Sn](CCCC)(CCCC)COC(C)(C)C	A halomethyl silane, stannane or borate etherifying a tertiary alcohol (Williamson)
+1875	phenol_alkylation	metalloid_methyl_halide,azinone	[A:1]-[A:101]-[A:102](-[A:103])=[A:104]		CCCC[Sn](CCCC)(CCCC)CI.C1(Nc2c(C=C1)cccc2)=O>>c1(nc2ccccc2cc1)OC[Sn](CCCC)(CCCC)CCCC	A halomethyl silane, stannane or borate etherifying the lactam O of an azinone, giving the O-alkyl azine
+1876	williamson	metalloid_methyl_halide,methanol	[A:1]-[A:101]-[A:102]		CCCC[Sn](CCCC)(CCCC)CI.CO>>COC[Sn](CCCC)(CCCC)CCCC	A halomethyl silane, stannane or borate etherifying methanol (Williamson)
+1877	williamson	metalloid_methyl_halide,alkoxide	[A:1]-[A:101]-[A:102]		CCCC[Sn](CCCC)(CCCC)CI.C(C)[O-].[Na+]>>C(C[Sn](CCCC)(CCCC)COCC)CC	A halomethyl silane, stannane or borate etherifying an alkoxide (Williamson)
+1878	n_alkylation	metalloid_methyl_halide,primary_aniline	[A:1]-[A:101]-[A:102]		CCCC[Sn](CCCC)(CCCC)CI.c1c(N)cccc1>>CCCC[Sn](CCCC)(CCCC)CNc1ccccc1	A halomethyl silane, stannane or borate and a primary aniline
+1879	amide_n_alkylation	metalloid_methyl_halide,primary_amide	[A:1]-[A:101]-[A:102]=[A:103]		CCCC[Sn](CCCC)(CCCC)CI.C(C)(N)=O>>C(C[Sn](CNC(C)=O)(CCCC)CCCC)CC	A halomethyl silane, stannane or borate and a primary amide
+1880	amide_n_alkylation	metalloid_methyl_halide,nh_urea_any	[A:1]-[A:101]-[A:102](=[A:103])-[A:104]		CCCC[Sn](CCCC)(CCCC)CI.O=C1NCCN1C>>C([Sn](CCCC)(CCCC)CCCC)N1CCN(C)C1=O	A halomethyl silane, stannane or borate and a urea N-H
+1881	amide_n_alkylation	metalloid_methyl_halide,nh_sulfonamide	[A:1]-[A:101]-[A:102](=[A:103])=[A:104]		CCCC[Sn](CCCC)(CCCC)CI.CNS(=O)(=O)c1ccccc1>>C(CCC)[Sn](CCCC)(CCCC)CN(S(c1ccccc1)(=O)=O)C	A halomethyl silane, stannane or borate and a sulfonamide N-H
+1882	n_alkylation	metalloid_methyl_halide,ring_enamine_nh2	[A:1]-[A:101]-[A:102]=[A:103]		CCCC[Sn](CCCC)(CCCC)CI.NC1=CN(C)C(=O)C=C1>>C(C[Sn](CCCC)(CNC1=CN(C)C(=O)C=C1)CCCC)CC	A halomethyl silane, stannane or borate and an aminopyridone-type ring enamine
+1883	n_alkylation	metalloid_methyl_halide,nh_hydrazine	[A:1]-[A:101]-[A:102]		CCCC[Sn](CCCC)(CCCC)CI.CC(=O)N1CCCN1>>C(CC)C[Sn](CCCC)(CCCC)CN1N(C(C)=O)CCC1	A halomethyl silane, stannane or borate and a hydrazine, hydrazide or hydrazone N-H (SN2)
+1884	n_alkylation	metalloid_methyl_halide,NO_dialkylhydroxylamine	[A:1]-[A:101](-[A:102])-[A:103]-[A:104]		CCCC[Sn](CCCC)(CCCC)CI.CNOC>>CN(C[Sn](CCCC)(CCCC)CCCC)OC	A halomethyl silane, stannane or borate and an N,O-dialkylhydroxylamine (SN2)
+1885	phenol_alkylation	metalloid_methyl_halide,enol	[A:1]-[A:101]-[A:102]=[A:103]		CCCC[Sn](CCCC)(CCCC)CI.OC1=CC(=O)Nc2ccccc12>>c12C(=CC(Nc1cccc2)=O)OC[Sn](CCCC)(CCCC)CCCC	A halomethyl silane, stannane or borate etherifying an enol (Williamson)
+1886	n_alkylation	metalloid_methyl_halide,ammonia	[A:1]-[A:101]		CCCC[Sn](CCCC)(CCCC)CI.N>>[Sn](CCCC)(CCCC)(CCCC)CN	A halomethyl silane, stannane or borate and NH3
+1887	phenol_alkylation	metalloid_methyl_halide,azolone	[A:1]-[A:101]-[A:102](-[A:103])=[A:104]		CCCC[Sn](CCCC)(CCCC)CI.O=C1C=C(C)ON1>>C(C[Sn](COc1cc(C)on1)(CCCC)CCCC)CC	A halomethyl silane, stannane or borate and the lactam O of an isoxazolone or pyrazolone, giving the alkoxy azole
+1888	phenol_alkylation	metalloid_methyl_halide,vinylogous_azinone	[A:1]-[A:101]-[A:102]=[A:103]-[A:104]=[A:105]		CCCC[Sn](CCCC)(CCCC)CI.O=C1C=CNC=C1>>CCCC[Sn](CCCC)(CCCC)COc1ccncc1	A halomethyl silane, stannane or borate and the O of a 4-pyridone, giving the 4-alkoxypyridine
+1889	acid_alkylation	metalloid_methyl_halide,formate	[A:1]-[A:101]-[A:102]=[A:103]		CCCC[Sn](CCCC)(CCCC)CI.O=C[O-].[Na+]>>CCCC[Sn](CCCC)(CCCC)COC=O	A halomethyl silane, stannane or borate and a formate salt, giving the formate ester
+1890	amide_n_alkylation	metalloid_methyl_halide,azinone_aza	[A:1]-[A:104]-[A:102](=[A:101])-[A:103]		CCCC[Sn](CCCC)(CCCC)CI.O=C1N=CC=CN1>>CCCC[Sn](CN1C(N=CC=C1)=O)(CCCC)CCCC	A halomethyl silane, stannane or borate and the N-H of a 2-pyrimidinone
+1891	phenol_alkylation	metalloid_methyl_halide,azolone_vinylogous	[A:1]-[A:101]-[A:102]=[A:103]-[A:104]=[A:105]		CCCC[Sn](CCCC)(CCCC)CI.O=C1C=C(C)NN1C>>C(C)CC[Sn](CCCC)(COc1n(C)nc(C)c1)CCCC	A halomethyl silane, stannane or borate and the O of a 1-substituted pyrazol-5-one, giving the 5-alkoxypyrazole
+1892	n_alkylation	metalloid_methyl_halide,lactim_ether_o	[A:1]-[A:101]-[A:102]=[A:103]		CCCC[Sn](CCCC)(CCCC)CI.COC1=NCCCC1>>CCCC[Sn](CN1C(CCCC1)=O)(CCCC)CCCC	A halomethyl silane, stannane or borate on the N of an O-alkyl lactim, the O dealkylated: the N-alkyl lactam
+1893	amide_n_alkylation	metalloid_methyl_halide,nh_sulfinamide	[A:1]-[A:101]-[A:102]=[A:103]		CCCC[Sn](CCCC)(CCCC)CI.CC(N[S@@](=O)C(C)(C)C)c1ccccc1>>CC([S@](=O)N(C[Sn](CCCC)(CCCC)CCCC)C(C)c1ccccc1)(C)C	A halomethyl silane, stannane or borate and a sulfinamide N-H
+1894	williamson	alpha_hetero_alkyl_halide,tertiary_alcohol	[A@~:1]-[A:101]-[A:102]		C[C@H](Cl)OC(=O)C(C)(C)C.C(C)(O)(C)C>>[C@@H](C)(OC(=O)C(C)(C)C)OC(C)(C)C	An alpha-heteroatom alkyl halide etherifying a tertiary alcohol (Williamson)
+1895	phenol_alkylation	alpha_hetero_alkyl_halide,azinone	[A@~:1]-[A:101]-[A:102](-[A:103])=[A:104]		C[C@H](Cl)OC(=O)C(C)(C)C.C1(Nc2c(C=C1)cccc2)=O>>CC(C(O[C@H](Oc1ccc2c(cccc2)n1)C)=O)(C)C	An alpha-heteroatom alkyl halide etherifying the lactam O of an azinone, giving the O-alkyl azine
+1896	williamson	alpha_hetero_alkyl_halide,methanol	[A@~:1]-[A:101]-[A:102]		C[C@H](Cl)OC(=O)C(C)(C)C.CO>>C[C@H](OC(C(C)(C)C)=O)OC	An alpha-heteroatom alkyl halide etherifying methanol (Williamson)
+1897	williamson	alpha_hetero_alkyl_halide,alkoxide	[A@~:1]-[A:101]-[A:102]		C[C@H](Cl)OC(=O)C(C)(C)C.C(C)[O-].[Na+]>>C(C)O[C@@H](OC(=O)C(C)(C)C)C	An alpha-heteroatom alkyl halide etherifying an alkoxide (Williamson)
+1898	n_alkylation	alpha_hetero_alkyl_halide,primary_aniline	[A@~:1]-[A:101]-[A:102]		C[C@H](Cl)OC(=O)C(C)(C)C.c1c(N)cccc1>>CC(C(=O)O[C@@H](C)Nc1ccccc1)(C)C	An alpha-heteroatom alkyl halide and a primary aniline
+1899	amide_n_alkylation	alpha_hetero_alkyl_halide,primary_amide	[A@~:1]-[A:101]-[A:102]=[A:103]		C[C@H](Cl)OC(=O)C(C)(C)C.C(C)(N)=O>>CC(C(O[C@@H](C)NC(C)=O)=O)(C)C	An alpha-heteroatom alkyl halide and a primary amide
+1900	amide_n_alkylation	alpha_hetero_alkyl_halide,nh_urea_any	[A@~:1]-[A:101]-[A:102](=[A:103])-[A:104]		C[C@H](Cl)OC(=O)C(C)(C)C.O=C1NCCN1C>>CC(C(=O)O[C@@H](C)N1CCN(C)C1=O)(C)C	An alpha-heteroatom alkyl halide and a urea N-H
+1901	amide_n_alkylation	alpha_hetero_alkyl_halide,nh_sulfonamide	[A@~:1]-[A:101]-[A:102](=[A:103])=[A:104]		C[C@H](Cl)OC(=O)C(C)(C)C.CNS(=O)(=O)c1ccccc1>>N(C)([C@H](C)OC(C(C)(C)C)=O)S(c1ccccc1)(=O)=O	An alpha-heteroatom alkyl halide and a sulfonamide N-H
+1902	n_alkylation	alpha_hetero_alkyl_halide,ring_enamine_nh2	[A@~:1]-[A:101]-[A:102]=[A:103]		C[C@H](Cl)OC(=O)C(C)(C)C.NC1=CN(C)C(=O)C=C1>>C=1C(N(C)C=C(C=1)N[C@H](C)OC(C(C)(C)C)=O)=O	An alpha-heteroatom alkyl halide and an aminopyridone-type ring enamine
+1903	n_alkylation	alpha_hetero_alkyl_halide,nh_hydrazine	[A@~:1]-[A:101]-[A:102]		C[C@H](Cl)OC(=O)C(C)(C)C.CC(=O)N1CCCN1>>C1CN(C(=O)C)N([C@H](C)OC(C(C)(C)C)=O)C1	An alpha-heteroatom alkyl halide and a hydrazine, hydrazide or hydrazone N-H (SN2)
+1904	n_alkylation	alpha_hetero_alkyl_halide,NO_dialkylhydroxylamine	[A@~:1]-[A:101](-[A:102])-[A:103]-[A:104]		C[C@H](Cl)OC(=O)C(C)(C)C.CNOC>>O(C(=O)C(C)(C)C)[C@@H](C)N(OC)C	An alpha-heteroatom alkyl halide and an N,O-dialkylhydroxylamine (SN2)
+1905	n_alkylation	alpha_hetero_alkyl_halide,ammonia	[A@~:1]-[A:101]		C[C@H](Cl)OC(=O)C(C)(C)C.N>>O(C(=O)C(C)(C)C)[C@@H](C)N	An alpha-heteroatom alkyl halide and NH3
+1906	phenol_alkylation	alpha_hetero_alkyl_halide,azolone	[A@~:1]-[A:101]-[A:102](-[A:103])=[A:104]		C[C@H](Cl)OC(=O)C(C)(C)C.O=C1C=C(C)ON1>>c1c(O[C@@H](OC(=O)C(C)(C)C)C)noc1C	An alpha-heteroatom alkyl halide and the lactam O of an isoxazolone or pyrazolone, giving the alkoxy azole
+1907	phenol_alkylation	alpha_hetero_alkyl_halide,vinylogous_azinone	[A@~:1]-[A:101]-[A:102]=[A:103]-[A:104]=[A:105]		C[C@H](Cl)OC(=O)C(C)(C)C.O=C1C=CNC=C1>>O([C@H](Oc1ccncc1)C)C(C(C)(C)C)=O	An alpha-heteroatom alkyl halide and the O of a 4-pyridone, giving the 4-alkoxypyridine
+1908	acid_alkylation	alpha_hetero_alkyl_halide,formate	[A@~:1]-[A:101]-[A:102]=[A:103]		C[C@H](Cl)OC(=O)C(C)(C)C.O=C[O-].[Na+]>>C[C@H](OC(C(C)(C)C)=O)OC=O	An alpha-heteroatom alkyl halide and a formate salt, giving the formate ester
+1909	amide_n_alkylation	alpha_hetero_alkyl_halide,azinone_aza	[A@~:1]-[A:104]-[A:102](=[A:101])-[A:103]		C[C@H](Cl)OC(=O)C(C)(C)C.O=C1N=CC=CN1>>CC(C(O[C@H](N1C(N=CC=C1)=O)C)=O)(C)C	An alpha-heteroatom alkyl halide and the N-H of a 2-pyrimidinone
+1910	phenol_alkylation	alpha_hetero_alkyl_halide,azolone_vinylogous	[A@~:1]-[A:101]-[A:102]=[A:103]-[A:104]=[A:105]		C[C@H](Cl)OC(=O)C(C)(C)C.O=C1C=C(C)NN1C>>c1c(O[C@@H](OC(=O)C(C)(C)C)C)n(nc1C)C	An alpha-heteroatom alkyl halide and the O of a 1-substituted pyrazol-5-one, giving the 5-alkoxypyrazole
+1911	n_alkylation	alpha_hetero_alkyl_halide,lactim_ether_o	[A:1]-[A:101]-[A:102]=[A:103]		C[C@H](Cl)OC(=O)C(C)(C)C.COC1=NCCCC1>>O=C(C(C)(C)C)OC(N1C(CCCC1)=O)C	An alpha-heteroatom alkyl halide on the N of an O-alkyl lactim, the O dealkylated: the N-alkyl lactam
+1912	amide_n_alkylation	alpha_hetero_alkyl_halide,nh_sulfinamide	[A@~:1]-[A:101]-[A:102]=[A:103]		C[C@H](Cl)OC(=O)C(C)(C)C.CC(N[S@@](=O)C(C)(C)C)c1ccccc1>>C([S@](=O)N([C@H](C)OC(C(C)(C)C)=O)C(C)c1ccccc1)(C)(C)C	An alpha-heteroatom alkyl halide and a sulfinamide N-H
+1913	williamson	alpha_hetero_alkyl_sulfonate,tertiary_alcohol	[A:1]-[A:101]-[A:102]		CCOP(=O)(COS(=O)(=O)c1ccc(C)cc1)OCC.C(C)(O)(C)C>>CC(OCP(OCC)(=O)OCC)(C)C	An alpha-heteroatom alkyl sulfonate etherifying a tertiary alcohol (Williamson)
+1914	phenol_alkylation	alpha_hetero_alkyl_sulfonate,azinone	[A:1]-[A:101]-[A:102](-[A:103])=[A:104]		CCOP(=O)(COS(=O)(=O)c1ccc(C)cc1)OCC.C1(Nc2c(C=C1)cccc2)=O>>C(C)OP(OCC)(=O)COc1ccc2ccccc2n1	An alpha-heteroatom alkyl sulfonate etherifying the lactam O of an azinone, giving the O-alkyl azine
+1915	williamson	alpha_hetero_alkyl_sulfonate,methanol	[A:1]-[A:101]-[A:102]		CCOP(=O)(COS(=O)(=O)c1ccc(C)cc1)OCC.CO>>O(CC)P(COC)(OCC)=O	An alpha-heteroatom alkyl sulfonate etherifying methanol (Williamson)
+1916	williamson	alpha_hetero_alkyl_sulfonate,alkoxide	[A:1]-[A:101]-[A:102]		CCOP(=O)(COS(=O)(=O)c1ccc(C)cc1)OCC.C(C)[O-].[Na+]>>CCOP(OCC)(=O)COCC	An alpha-heteroatom alkyl sulfonate etherifying an alkoxide (Williamson)
+1917	n_alkylation	alpha_hetero_alkyl_sulfonate,primary_aniline	[A:1]-[A:101]-[A:102]		CCOP(=O)(COS(=O)(=O)c1ccc(C)cc1)OCC.c1c(N)cccc1>>c1cccc(NCP(=O)(OCC)OCC)c1	An alpha-heteroatom alkyl sulfonate and a primary aniline
+1918	amide_n_alkylation	alpha_hetero_alkyl_sulfonate,primary_amide	[A:1]-[A:101]-[A:102]=[A:103]		CCOP(=O)(COS(=O)(=O)c1ccc(C)cc1)OCC.C(C)(N)=O>>O(CC)P(OCC)(CNC(C)=O)=O	An alpha-heteroatom alkyl sulfonate and a primary amide
+1919	amide_n_alkylation	alpha_hetero_alkyl_sulfonate,nh_urea_any	[A:1]-[A:101]-[A:102](=[A:103])-[A:104]		CCOP(=O)(COS(=O)(=O)c1ccc(C)cc1)OCC.O=C1NCCN1C>>P(OCC)(OCC)(CN1C(N(CC1)C)=O)=O	An alpha-heteroatom alkyl sulfonate and a urea N-H
+1920	amide_n_alkylation	alpha_hetero_alkyl_sulfonate,nh_sulfonamide	[A:1]-[A:101]-[A:102](=[A:103])=[A:104]		CCOP(=O)(COS(=O)(=O)c1ccc(C)cc1)OCC.CNS(=O)(=O)c1ccccc1>>c1cc(ccc1)S(N(CP(=O)(OCC)OCC)C)(=O)=O	An alpha-heteroatom alkyl sulfonate and a sulfonamide N-H
+1921	n_alkylation	alpha_hetero_alkyl_sulfonate,ring_enamine_nh2	[A:1]-[A:101]-[A:102]=[A:103]		CCOP(=O)(COS(=O)(=O)c1ccc(C)cc1)OCC.NC1=CN(C)C(=O)C=C1>>CCOP(CNC=1C=CC(N(C=1)C)=O)(=O)OCC	An alpha-heteroatom alkyl sulfonate and an aminopyridone-type ring enamine
+1922	n_alkylation	alpha_hetero_alkyl_sulfonate,nh_hydrazine	[A:1]-[A:101]-[A:102]		CCOP(=O)(COS(=O)(=O)c1ccc(C)cc1)OCC.CC(=O)N1CCCN1>>O=C(C)N1CCCN1CP(=O)(OCC)OCC	An alpha-heteroatom alkyl sulfonate and a hydrazine, hydrazide or hydrazone N-H (SN2)
+1923	n_alkylation	alpha_hetero_alkyl_sulfonate,NO_dialkylhydroxylamine	[A:1]-[A:101](-[A:102])-[A:103]-[A:104]		CCOP(=O)(COS(=O)(=O)c1ccc(C)cc1)OCC.CNOC>>CN(CP(=O)(OCC)OCC)OC	An alpha-heteroatom alkyl sulfonate and an N,O-dialkylhydroxylamine (SN2)
+1924	phenol_alkylation	alpha_hetero_alkyl_sulfonate,enol	[A:1]-[A:101]-[A:102]=[A:103]		CCOP(=O)(COS(=O)(=O)c1ccc(C)cc1)OCC.OC1=CC(=O)Nc2ccccc12>>c1cc2C(OCP(OCC)(OCC)=O)=CC(Nc2cc1)=O	An alpha-heteroatom alkyl sulfonate etherifying an enol (Williamson)
+1925	phenol_alkylation	alpha_hetero_alkyl_sulfonate,azolone	[A:1]-[A:101]-[A:102](-[A:103])=[A:104]		CCOP(=O)(COS(=O)(=O)c1ccc(C)cc1)OCC.O=C1C=C(C)ON1>>O(CP(OCC)(OCC)=O)c1noc(C)c1	An alpha-heteroatom alkyl sulfonate and the lactam O of an isoxazolone or pyrazolone, giving the alkoxy azole
+1926	phenol_alkylation	alpha_hetero_alkyl_sulfonate,vinylogous_azinone	[A:1]-[A:101]-[A:102]=[A:103]-[A:104]=[A:105]		CCOP(=O)(COS(=O)(=O)c1ccc(C)cc1)OCC.O=C1C=CNC=C1>>C(C)OP(OCC)(COc1ccncc1)=O	An alpha-heteroatom alkyl sulfonate and the O of a 4-pyridone, giving the 4-alkoxypyridine
+1927	phenol_alkylation	alpha_hetero_alkyl_sulfonate,azolone_vinylogous	[A:1]-[A:101]-[A:102]=[A:103]-[A:104]=[A:105]		CCOP(=O)(COS(=O)(=O)c1ccc(C)cc1)OCC.O=C1C=C(C)NN1C>>C(P(OCC)(OCC)=O)Oc1n(nc(c1)C)C	An alpha-heteroatom alkyl sulfonate and the O of a 1-substituted pyrazol-5-one, giving the 5-alkoxypyrazole
+1928	amide_n_alkylation	alpha_hetero_alkyl_sulfonate,nh_sulfinamide	[A:1]-[A:101]-[A:102]=[A:103]		CCOP(=O)(COS(=O)(=O)c1ccc(C)cc1)OCC.CC(N[S@@](=O)C(C)(C)C)c1ccccc1>>O=P(OCC)(OCC)CN([S@@](=O)C(C)(C)C)C(c1ccccc1)C	An alpha-heteroatom alkyl sulfonate and a sulfinamide N-H
+1929	suzuki	aryl_halide,alkenyl_boronic_hemiester	[A:1]-[A@=:101]=[A:102]		c1c(Br)cccc1.COB(O)/C=C/C>>c1cccc(/C=C/C)c1	Aryl halide and an alkenyl boronic hemiester (Suzuki)
+1930	suzuki	aryl_sulfonate,alkenyl_boronic_hemiester	[A:1]-[A@=:101]=[A:102]		O=S(C(F)(F)F)(Oc1ccccc1)=O.COB(O)/C=C/C>>c1cccc(/C=C/C)c1	Aryl sulfonate and an alkenyl boronic hemiester (Suzuki)
+1931	suzuki	alkenyl_halide,alkenyl_boronic_hemiester	[A@=:1](=[A:2])-[A@=:101]=[A:102]		C/C=C/Br.COB(O)/C=C/C>>C(=C\C=C\C)/C	Alkenyl halide and an alkenyl boronic hemiester (Suzuki)
+1932	suzuki	alkenyl_sulfonate,alkenyl_boronic_hemiester	[A@=:1](=[A:2])-[A@=:101]=[A:102]		C/C=C/OS(=O)(=O)C(F)(F)F.COB(O)/C=C/C>>C(=C\C=C\C)/C	Alkenyl sulfonate and an alkenyl boronic hemiester (Suzuki)
+1933	suzuki	imidoyl_halide,alkenyl_boronic_hemiester	[A:1]-[A@=:101]=[A:102]		ClC1=NOCC1.COB(O)/C=C/C>>C1C(=NOC1)/C=C/C	X-C=N and an alkenyl boronic hemiester (Suzuki)
+1934	suzuki	activated_alkyl_halide,alkenyl_boronic_hemiester	[A:1]-[A@=:101]=[A:102]		ClCc1ccccc1.COB(O)/C=C/C>>c1ccc(C/C=C/C)cc1	Benzylic, allylic or azaallylic halide and an alkenyl boronic hemiester
+1935	mitsunobu	tertiary_alcohol_not_tbu,phenol	[A:2]-[A:101]-[A:102]		OC(C)(C)CC.c1c(O)cccc1>>c1c(cccc1)OC(C)(C)CC	Tertiary alcohol onto a phenol, giving the ether (Mitsunobu)
+1936	mitsunobu	tertiary_alcohol_not_tbu,enol	[A:2]-[A:101]-[A:102]=[A:103]		OC(C)(C)CC.OC1=CC(=O)N(C)C=C1>>C1(OC(CC)(C)C)=CC(N(C=C1)C)=O	Tertiary alcohol onto an enol, giving the enol ether (Mitsunobu)
+1938	mitsunobu	hetero_methanol,phenol	[A:2]-[A:101]-[A:102]		CCOP(=O)(CO)OCC.c1c(O)cccc1>>c1c(OCP(=O)(OCC)OCC)cccc1	A hydroxymethyl phosphonate or sulfone onto a phenol, giving the ether (Mitsunobu)
+1939	mitsunobu	hetero_methanol,carboxylic_acid	[A:2]-[A:103]-[A:101](=[A:102])		CCOP(=O)(CO)OCC.C(C)(=O)O>>O(CC)P(OCC)(=O)COC(=O)C	A hydroxymethyl phosphonate or sulfone onto a carboxylic acid, giving the ester (Mitsunobu)
+1940	mitsunobu	hetero_methanol,azinone	[A:2]-[A:101]-[A:102](-[A:103])=[A:104]		CCOP(=O)(CO)OCC.C1(Nc2c(C=C1)cccc2)=O>>C(C)OP(OCC)(=O)COc1ccc2ccccc2n1	A hydroxymethyl phosphonate or sulfone onto the lactam O of an azinone (Mitsunobu)
+1941	mitsunobu	hetero_methanol,primary_amide	[A:2]-[A:101]-[A:102]=[A:103]		CCOP(=O)(CO)OCC.C(C)(N)=O>>O(CC)P(OCC)(CNC(C)=O)=O	A hydroxymethyl phosphonate or sulfone and a primary amide
+1942	mitsunobu	hetero_methanol,secondary_amide	[A:2]-[A:101]-[A:102]=[A:103]		CCOP(=O)(CO)OCC.O=C1CCCN1>>CCOP(CN1C(CCC1)=O)(OCC)=O	A hydroxymethyl phosphonate or sulfone and a secondary amide or lactam
+1943	mitsunobu	hetero_methanol,nh_carbamate	[A:2]-[A:101]-[A:102](=[A:103])-[A:104]		CCOP(=O)(CO)OCC.CC(C)(C)OC(=O)NC>>C(=O)(N(CP(=O)(OCC)OCC)C)OC(C)(C)C	A hydroxymethyl phosphonate or sulfone and a carbamate N-H
+1944	mitsunobu	hetero_methanol,nh_urea_any	[A:2]-[A:101]-[A:102](=[A:103])-[A:104]		CCOP(=O)(CO)OCC.O=C1NCCN1C>>P(OCC)(OCC)(CN1C(N(CC1)C)=O)=O	A hydroxymethyl phosphonate or sulfone and a urea N-H
+1945	mitsunobu	hetero_methanol,nh_sulfonamide	[A:2]-[A:101]-[A:102](=[A:103])=[A:104]		CCOP(=O)(CO)OCC.CNS(=O)(=O)c1ccccc1>>c1cc(ccc1)S(N(CP(=O)(OCC)OCC)C)(=O)=O	A hydroxymethyl phosphonate or sulfone and a sulfonamide N-H
+1946	mitsunobu	hetero_methanol,pyrrole	[A:2]-[A:101]		CCOP(=O)(CO)OCC.c1c[nH]cc1>>c1n(ccc1)CP(OCC)(OCC)=O	A hydroxymethyl phosphonate or sulfone and an azole N-H
+1947	mitsunobu	hetero_methanol,vinylogous_azinone	[A:2]-[A:101]-[A:102]=[A:103]-[A:104]=[A:105]		CCOP(=O)(CO)OCC.O=C1C=CNC=C1>>C(C)OP(OCC)(COc1ccncc1)=O	A hydroxymethyl phosphonate or sulfone onto the O of a 4-pyridone (Mitsunobu)
+1948	mitsunobu	hetero_methanol,azolone	[A:2]-[A:101]-[A:102](-[A:103])=[A:104]		CCOP(=O)(CO)OCC.O=C1C=C(C)ON1>>O(CP(OCC)(OCC)=O)c1noc(C)c1	A hydroxymethyl phosphonate or sulfone onto the lactam O of an isoxazolone or pyrazolone (Mitsunobu)
+1949	mitsunobu	hetero_methanol,azolone_vinylogous	[A:2]-[A:101]-[A:102]=[A:103]-[A:104]=[A:105]		CCOP(=O)(CO)OCC.O=C1C=C(C)NN1C>>C(P(OCC)(OCC)=O)Oc1n(nc(c1)C)C	A hydroxymethyl phosphonate or sulfone onto the O of a 1-substituted pyrazol-5-one (Mitsunobu)
+1950	mitsunobu	hetero_methanol,enol	[A:2]-[A:101]-[A:102]=[A:103]		CCOP(=O)(CO)OCC.OC1=CC(=O)N(C)C=C1>>O=P(OCC)(COC=1C=CN(C(C=1)=O)C)OCC	A hydroxymethyl phosphonate or sulfone onto an enol, giving the enol ether (Mitsunobu)

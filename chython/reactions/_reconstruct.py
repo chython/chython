@@ -1368,9 +1368,10 @@ def _applications(recorded: MoleculeContainer, inputs: Sequence[MoleculeContaine
     The subset comes back because the reactor's products carry the reactor's own numbering: `_translate`
     needs the inputs, positionally, to cross back to theirs.
 
-    TODO: the bare `except` is defensive, not load-bearing -- applying a row has not been observed to
+    TODO: the broad `except` is defensive, not load-bearing -- applying a row has not been observed to
     raise on the current corpus, but a row that consistently fails is invisible here.  Narrow it to the
-    observed type once there is one.
+    observed type once there is one.  `TimeoutError` and `MemoryError` pass through: they are the
+    caller's budget running out, and a swallowed one turns a time limit into a walk of every later pool.
     """
     if rules is None:
         rules = reaction_rules()
@@ -1416,6 +1417,8 @@ def _applications(recorded: MoleculeContainer, inputs: Sequence[MoleculeContaine
                     continue
                 for outcome in _outcomes(rule, run, sizes, [forms[i] for i in subset]):
                     yield pool, outcome
+        except (TimeoutError, MemoryError):
+            raise
         except Exception:
             continue
 

@@ -677,6 +677,44 @@ def test_an_ester_cleaved_to_its_acid_is_named_for_its_group(reactants, product,
     assert rxn.reconstruct_mapping() == (label,)
 
 
+def test_a_budget_running_out_is_not_a_row_failing():
+    # a caller's time limit raises inside the reactor; swallowed with the row errors it would only move the
+    # walk on to the next pool, and the limit would never end the call
+    from .. import _reconstruct
+
+    rxn = ReactionContainer([smiles('CC(=O)O'), smiles('NCC')], [smiles('CC(=O)NCC')])
+    kept = _reconstruct._outcomes
+
+    def expired(*_):
+        raise TimeoutError
+        yield
+
+    _reconstruct._outcomes = expired
+    try:
+        with raises(TimeoutError):
+            rxn.reconstruct_mapping()
+    finally:
+        _reconstruct._outcomes = kept
+
+
+def test_a_row_that_raises_is_skipped():
+    # every row raising leaves the record to the rungs that do not apply a row
+    from .. import _reconstruct
+
+    rxn = ReactionContainer([smiles('CC(=O)O'), smiles('NCC')], [smiles('CC(=O)NCC')])
+    kept = _reconstruct._outcomes
+
+    def broken(*_):
+        raise ValueError
+        yield
+
+    _reconstruct._outcomes = broken
+    try:
+        assert not any('react:' in label for label in rxn.reconstruct_mapping())
+    finally:
+        _reconstruct._outcomes = kept
+
+
 def test_the_corpus_is_walked_once_for_both_strictnesses():
     # THE FLAT-PRODUCT RECORD, which only the loose walk explains: the strict walk enumerates every rung
     # and accepts none of it, so the loose walk is the one that earns the label.  What a rung enumerates

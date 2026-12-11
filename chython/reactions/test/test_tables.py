@@ -282,7 +282,7 @@ _DELIBERATE_DELETIONS = {
     'sulfoxide_to_thioether': {2},       # the sulfoxide oxygen
     'amidation': {1, 3},                 # the acid hydroxyl O (3) or the carboxylate O- (1), the leaving group
     'esterification': {3},
-    'weinreb_amidation': {3},
+    'weinreb_amidation': {1, 3},         # as `amidation`: the acid hydroxyl O (3) or the carboxylate O- (1)
     'n_acylation': {3},
     'sulfonamide_formation': {4},        # the sulfonic acid hydroxyl O, activated and displaced
     'hydrazide_formation': {3},
