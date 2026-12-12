@@ -1027,17 +1027,21 @@ One per-atom question, three whole-molecule ones, and the CIP descriptors:
     [n for n in chiral.chiral_atoms() if chiral.parity_of(n) == 0]
 
 ``assign_cip()`` decides what CIP rules 1a, 1b and 2 decide -- atomic number, a duplicate's distance from
-the root, and mass. A tetrahedral site those three tie, and any site with an aromatic bond in reach,
-gets **no** descriptor and one ``cip:undecided`` line in ``log.by_stage('cip')``: the rules that settle
-those sites are rule 3 and up. So ``atom_cips()`` returning ``{}`` for a configured centre is an answer,
-and the log says which one. Three rules reach ``log.by_stage('cip')``:
+the root, and mass. An aromatic ring is ranked as stored: each atom a Kekule structure double-bonds gets
+one duplicate carrying the mean atomic number of the partners its Kekule structures give it (IUPAC 2013
+P-92.1.4.4), so pyridin-2-yl's C2 duplicates (N + C) / 2 whichever Kekule form was read. A tetrahedral
+site those three rules tie gets **no** descriptor and one ``cip:undecided`` line in ``log.by_stage('cip')``:
+the rules that settle it are rule 3 and up. So does a site that ranks through an aromatic system with no
+Kekule structure to average -- an open ring-nitrogen hydrogen count, an atom ``kekule()`` reads as
+saturated, or more than 4096 structures. So ``atom_cips()`` returning ``{}`` for a configured centre is
+an answer, and the log says which one. Three rules reach ``log.by_stage('cip')``:
 
 =============================================  ==========================================================
 Rule                                           When
 =============================================  ==========================================================
 ``cip:assigned`` (``INFO``)                    every run, naming how many descriptors were written
-``cip:undecided`` (``REFUSED``)                per site rules 1a/1b/2 tie, or with an aromatic bond in
-                                               reach; that site keeps no descriptor
+``cip:undecided`` (``REFUSED``)                per site rules 1a/1b/2 tie, or ranked through an aromatic
+                                               system with no Kekule structure; no descriptor
 ``cip:disagreed`` (``REPAIRED``)               per site whose stated descriptor differs from the
                                                computed one, which overwrites it
 =============================================  ==========================================================

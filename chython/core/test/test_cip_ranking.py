@@ -101,8 +101,7 @@ def test_ranking_ranks_an_aldehyde_branch_above_an_alcohol_branch():
     assert ranked[1] == 3, 'CH=O outranks CH2OH'
 
 
-def test_ranking_refuses_an_aromatic_ligand_in_this_phase():
-    """A ring bond of order 4 needs the mancude mean phase 1 does not compute, so 1-phenylethanol is a
-    refusal rather than a guess."""
+def test_ranking_ranks_an_aromatic_ligand_by_its_mancude_duplicate():
+    """1-phenylethanol: OH, then phenyl (C, C, C-mancude), then methyl."""
     mol = read_smiles('C[C@H](O)c1ccccc1')
-    assert _cip_rank_probe(mol, 2) is None
+    assert _cip_rank_probe(mol, 2) == (3, 4, 1)

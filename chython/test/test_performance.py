@@ -543,12 +543,17 @@ def test_assign_cip_ranking_has_no_pathological_tail(stereo_corpus):
     while the ranking it owns is at 99 us.  A caller that has already asked `chiral_atoms()`,
     `stereogenic_units()` or `validate_stereo()` pays only the ranking.
 
+    A FUSED ARENE IS RANKED, AND IS BOUNDED APART.  The record with 43 aromatic bonds, a nonacyclic arene
+    with a CH(OH) bridge, ranks through its ring system by the mancude duplicate: about 6800 us, the same
+    digraph its Kekule form costs, and inside CIP_WORK_MAX.  It is held to its own bound so that the worst
+    case of every other record stays measured.
+
     Ratios against the record's own parse rather than microseconds, for the reason the module docstring
     gives: an absolute bound fails on a loaded machine and gets disabled.  The bounds are roughly four
-    times the measured ratios (1.6x mean, 15x worst).
+    times the measured ratios (1.4x mean and 43x worst without the arene, 830x for it).
     """
-    #: repeats per measurement, and the two bounds as multiples of the corpus' mean parse cost
-    repeats, mean_bound, worst_bound = 3, 6, 60
+    #: repeats per measurement, the bounds as multiples of the corpus' mean parse cost, and the fused arene
+    repeats, mean_bound, worst_bound, arene_bound, arene_bonds = 3, 6, 180, 3300, 40
 
     def cost(source, warm):
         best = None
@@ -572,9 +577,14 @@ def test_assign_cip_ranking_has_no_pathological_tail(stereo_corpus):
         if parse_us is None or spent < parse_us:
             parse_us = spent
 
-    ranking = [cost(s, True) for s in stereo_corpus]
+    arene = [s for s in stereo_corpus if smiles(s).aromatic_bond_count > arene_bonds]
+    assert len(arene) == 1, 'the corpus holds one fused arene this row bounds apart'
+    arene_us = cost(arene[0], True)
+    ranking = [cost(s, True) for s in stereo_corpus if s not in arene]
     mean_us = sum(ranking) / len(ranking)
     worst_us = max(ranking)
+    assert arene_us <= arene_bound * parse_us, (f'assign_cip() ranks the fused arene in {arene_us:.1f} us '
+                                                f'against a {parse_us:.1f} us mean parse')
     assert mean_us <= mean_bound * parse_us, (f'assign_cip() ranks at {mean_us:.1f} us per molecule '
                                               f'against a {parse_us:.1f} us parse')
     assert worst_us <= worst_bound * parse_us, (f'assign_cip() ranks its worst record in {worst_us:.1f} '

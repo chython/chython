@@ -29,7 +29,8 @@ EVERY ROW OF `cip_cases.tsv` IS DERIVED RATHER THAN RECALLED, by one rule applie
     of the permutation between them.  Even leaves `@` = S, odd flips it to `@` = R.
 
 Worked, per compound, with the centre's neighbours in SMILES order (a bracket atom's implicit hydrogen
-comes first when nothing precedes the atom, otherwise straight after the preceding neighbour):
+comes first when nothing precedes the atom, otherwise straight after the preceding neighbour; a ring-closure
+digit on the atom comes next, then the branches and the following atom):
 
 | SMILES | neighbours, SMILES order | descending priority | as list indices | parity | `@` |
 | --- | --- | --- | --- | --- | --- |
@@ -43,6 +44,12 @@ comes first when nothing precedes the atom, otherwise straight after the precedi
 | `[C@H](O)([13CH3])CC` | H, OH, 13CH3, C2H5 | OH, C2H5, 13CH3, H | 2, 4, 3, 1 | even | S |
 | `[P@](=O)(F)(CC)OC` | =O, F, C2H5, OCH3 | F, OCH3, =O, C2H5 | 2, 4, 1, 3 | odd | R |
 | `[S@@](=O)(=NC)(CC)OC` | =O, =NCH3, C2H5, OCH3 | OCH3, =O, =NCH3, C2H5 | 4, 1, 2, 3 | odd | `@@` S |
+| `C[C@H](O)c1ccccc1` | CH3, H, OH, Ph | OH, Ph, CH3, H | 3, 4, 1, 2 | even | S |
+| `C[C@H](O)c1ccco1` | CH3, H, OH, 2-furyl | OH, 2-furyl, CH3, H | 3, 4, 1, 2 | even | S |
+| `c1ccccc1[C@@H]1CCCCN1` | Ph, H, N, CH2 | N, Ph, CH2, H | 3, 1, 4, 2 | odd | `@@` S |
+| `OC(=O)[C@@H]1Cc2ccccc2CN1` | COOH, H, N, CH2Ar | N, COOH, CH2Ar, H | 3, 1, 4, 2 | odd | `@@` S |
+| `OC(=O)[C@@H]1Cc2ccccc2N1` | COOH, H, N, CH2Ar | N, COOH, CH2Ar, H | 3, 1, 4, 2 | odd | `@@` S |
+| `C[C@H](n2ccnn2)CN1`, C4 | CH2-C2, H, N-triazolyl, CH2-N | N, CH2-N, CH2-C2, H | 3, 4, 1, 2 | even | S |
 
 The rankings each row rests on: ethyl over methyl at sphere 2, (C,H,H) against (H,H,H); CHO over CH2OH at
 sphere 2, (O, O-duplicate, H) against (O, H, H), which is what the digraph's duplicate atoms buy; COOH
@@ -51,7 +58,11 @@ rules 1a and 1b are blind to.  The last three rows order the rules: vinyl over i
 tert-butyl by rule 1a at sphere 3, (C, C-duplicate, H) against (H,H,H), although at sphere 2 a duplicate
 faces a real carbon (rule 1b); ethyl over 13CH3 by rule 1a at sphere 2 before rule 2 reads the 13C.  A
 double bond at a four-coordinate P(V) or S(VI) counts as single (IUPAC 2013 P-93.2.4), so its =O carries no
-duplicate: OCH3 over =O at sphere 2, (C) against nothing.
+duplicate: OCH3 over =O at sphere 2, (C) against nothing.  An aromatic carbon's double bond is one mancude
+duplicate (P-92.1.4.4): phenyl over methyl at sphere 2, (C, C, C-mancude) against (H,H,H), and over the
+piperidine CH2, against (C,H,H); 2-furyl (O, C, C-mancude) over methyl; COOH over the benzylic CH2 at sphere 2,
+(O, O, O-duplicate) against (C,H,H), with the arene expanded rather than refused; CH2-N over CH2-C2 at sphere 2,
+(N,H,H) against (C,H,H).
 """
 from pathlib import Path
 

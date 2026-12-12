@@ -948,8 +948,7 @@ from inversion.
 
    Before and after, stored R/S drawn.  Butan-2-ol: ``&2`` becomes ``&1`` in the other phase, its
    wedge and (S) inverted with it.  (1S,2S)-Pseudoephedrine: the other phase is (1R,2R), and the stored
-   (R) on C2 is dropped, since ``assign_cip()`` leaves that centre undecided.  The meso triol:
-   C3 is dead, so its parity and its wedge are dropped.
+   (R) on C2 becomes (S) with it.  The meso triol: C3 is dead, so its parity and its wedge are dropped.
 
 The method moves signs, wedges and descriptors, never coordinates.  A double bond inverted into its
 canonical phase keeps the geometry it was drawn with, so its parity and its coordinates disagree, and
@@ -1676,8 +1675,9 @@ metals                      a four-coordinate metal is a tetrahedral centre; ``@
                             written as separate ions perceives no planar unit
 ``assign_cip()``            rules 1a, 1b and 2, each over the whole digraph in turn; a double bond at
                             a four-coordinate P(V) or S(VI) counts as single (P-93.2.4), an S(IV) S=O
-                            is duplicated; no Rp/Sp, no axial Ra/Sa or M/P, no r/s; a centre the rules
-                            do not decide stays ``None`` and logs ``cip:undecided``
+                            is duplicated, an aromatic atom takes one mancude duplicate (P-92.1.4.4);
+                            no Rp/Sp, no axial Ra/Sa or M/P, no r/s; a centre the rules do not decide
+                            stays ``None`` and logs ``cip:undecided``
 InChI                       a configured atropisomer axis is not written and logs nothing; a helix and a
                             planar unit are omitted, LOST ``inchi:stereo-kind-not-represented``
 MOL after ``clean2d()``     a trans-cycloalkene is drawn cis and reads back Z; an extended cis/trans chain

@@ -53,12 +53,48 @@ def test_assign_refuses_a_tied_centre_and_says_so():
     assert any(r.rule == 'cip:undecided' for r in mol.log.by_stage('cip'))
 
 
-def test_assign_refuses_an_aromatic_ligand_rather_than_guessing():
-    """1-phenylethanol.  A ring bond of order 4 needs the mancude mean this phase does not compute."""
+def test_assign_ranks_through_an_aromatic_ligand():
+    """(S)-1-phenylethanol: phenyl (C, C, C-mancude) over methyl (H, H, H) at sphere 2."""
     mol = read_smiles('C[C@H](O)c1ccccc1')
+    assert mol.assign_cip() is True
+    assert mol.atom_cips() == {2: 'S'}
+
+
+def test_assign_takes_the_mancude_mean_not_one_kekule_structure():
+    """Pyridin-2-yl against C(CH3)=NH.  Each Kekule form of the pyridine gives C2 a different duplicate and
+    so a different letter; the aromatic form duplicates the mean of N1 and C3, 6.5, which the imine's
+    duplicate N outranks: F, imidoyl, pyridyl, H, and `@` with that odd permutation is R."""
+    assert {s: _labels(s) for s in ('F[C@H](C1=NC=CC=C1)C(C)=N', 'F[C@H](C1=CC=CC=N1)C(C)=N')} == \
+        {'F[C@H](C1=NC=CC=C1)C(C)=N': {2: 'S'}, 'F[C@H](C1=CC=CC=N1)C(C)=N': {2: 'R'}}
+    assert _labels('F[C@H](c1ccccn1)C(C)=N') == {2: 'R'}
+
+
+def test_assign_reads_an_acyclic_aromatic_bond_as_single():
+    """`c1ccccc1c1ccccc1` stores the inter-ring bond aromatic; it is pruned, as `kekule()` prunes it."""
+    assert _labels('C[C@H](O)c1ccccc1c1ccccc1') == _labels('C[C@H](O)c1ccccc1-c1ccccc1') == {2: 'S'}
+
+
+def test_assign_refuses_an_aromatic_system_with_an_open_hydrogen_count():
+    """`c1ccnc1` leaves the ring nitrogen's hydrogen H_UNKNOWN: no Kekule structure to average."""
+    mol = read_smiles('C[C@H](O)c1ccnc1')
     assert mol.assign_cip() is False
     assert mol.atom_cips() == {}
     assert any(r.rule == 'cip:undecided' for r in mol.log.by_stage('cip'))
+
+
+def test_assign_leaves_the_aromatic_form_as_it_stands():
+    """Ranking enumerates Kekule structures on scratch: the bonds, charges and SMILES are not touched."""
+    mol = read_smiles('OC(=O)[C@@H]1Cc2ccccc2CN1')
+    before = str(mol)
+    mol.assign_cip()
+    assert str(mol) == before
+    assert mol.aromatic_bond_count == 6
+
+
+def _labels(smiles):
+    mol = read_smiles(smiles)
+    mol.assign_cip()
+    return mol.atom_cips()
 
 
 def test_assign_says_nothing_about_an_unconfigured_centre():

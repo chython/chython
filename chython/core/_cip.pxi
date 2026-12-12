@@ -23,7 +23,8 @@
 # a stored descriptor is never read as an input, the aromatic form is ranked as it stands rather than
 # kekulised, and a site this fragment cannot decide is refused rather than guessed.
 #
-# Phase 1 decides rules 1a, 1b and 2 on SU_TETRA.  A site those three tie is `cip:undecided`.
+# Rules 1a, 1b and 2 are decided on SU_TETRA, through aromatic bonds by the mancude duplicate below.  A site
+# those three tie is `cip:undecided`.
 
 # A ring system is the connected component of the ring-bond subgraph.  It bounds the visited-mask half
 # of a digraph node's key: outside a ring system a branch cannot depend on the path that reached it, so
@@ -80,8 +81,8 @@ cdef int cip_ring_systems(Structure structure, uint32_t *out) except -1:
 # compare rather than a struct compare.  Higher word ranks higher.  The field widths are the domain and
 # are stated once, here (RULES.md 6.1).
 DEF CIP_Z_SHIFT     = 48     # bits 63-48: atomic number x CIP_Z_SCALE
-DEF CIP_Z_SCALE     = 2      # a phase-2 mancude duplicate carries the MEAN of its positions, and x2
-                             # makes every mean this fragment can meet an integer in the same field
+DEF CIP_Z_SCALE     = 6      # a mancude duplicate carries the MEAN over at most 3 partners, and x6
+                             # makes every such mean an integer in the same field
 DEF CIP_REAL_BIT    = 47     # bit 47: 1 real atom, 0 duplicate -- rule 1b, above the back count
 DEF CIP_BACK_SHIFT  = 32     # bits 46-32: spheres from the duplicate UP TO the atom it duplicates
 DEF CIP_BACK_MAX    = 0x7fff
@@ -200,6 +201,8 @@ cdef struct cip_ctx_t:
     int8_t *memo_val
     uint32_t memo_mask
     uint32_t n_memo
+    uint64_t *mancude        # per atom, NULL until `cip_ctx_mancude`: see CIP_MANCUDE_NONE below
+    uint32_t *mancude_sole   # per atom: the one partner every Kekule structure gives it, or CIP_NO_ID
 
 
 cdef void cip_ctx_free(cip_ctx_t *ctx) noexcept nogil:
@@ -217,8 +220,12 @@ cdef void cip_ctx_free(cip_ctx_t *ctx) noexcept nogil:
     free(ctx.bucket)
     free(ctx.memo_key)
     free(ctx.memo_val)
+    free(ctx.mancude)
+    free(ctx.mancude_sole)
     ctx.memo_key = NULL
     ctx.memo_val = NULL
+    ctx.mancude = NULL
+    ctx.mancude_sole = NULL
     ctx.ring_system = NULL
     ctx.on_path = NULL
     ctx.path_depth = NULL
@@ -237,6 +244,8 @@ cdef int cip_ctx_init(cip_ctx_t *ctx, Structure structure) except -1:
     cdef uint32_t n_half = csr_ptr(structure)[n]
     ctx.n = n
     ctx.work = 0
+    ctx.mancude = NULL
+    ctx.mancude_sole = NULL
     ctx.ptr = csr_ptr(structure)
     ctx.edges = csr_edges(structure)
     ctx.atoms = structure.atoms()
@@ -271,6 +280,56 @@ cdef int cip_ctx_init(cip_ctx_t *ctx, Structure structure) except -1:
     for i in range(n_half):
         ctx.bridge[i] = CIP_NO_ID
     cip_ring_systems(structure, ctx.ring_system)
+    return 0
+
+
+# THE MANCUDE DUPLICATE (P-92.1.4.4).  An aromatic bond is ranked as it stands (RULES.md 1.5): every bond
+# of a ring system counts once, and an atom some Kekule structure gives a ring double bond gets ONE
+# duplicate, whose atomic number and mass are the plain mean over the DISTINCT partners those structures
+# give it -- not weighted by how many structures pick each.  Naphthalene C1 duplicates (C2 + C8a) / 2,
+# isoquinoline C1 (N2 + C8a) / 2.  `ctx.mancude[n]`, filled by `cip_ctx_mancude`:
+#
+#   CIP_MANCUDE_NONE      no mancude duplicate: off every aromatic system, or a lone-pair donor in one
+#   CIP_MANCUDE_UNKNOWN   the system has no Kekule structure this fragment can trust: the site refuses
+#   anything else         the duplicate's word without its back count: the mean z and mean mass
+#
+# NULL refuses every aromatic bond; every caller fills it (`assign_cip`, `canonicalize_stereo_groups`, the
+# probes), so the two passes that read a ranking agree on it.
+DEF CIP_MANCUDE_NONE = 0
+cdef uint64_t CIP_MANCUDE_UNKNOWN = <uint64_t> -1
+
+
+cdef int cip_ctx_mancude(cip_ctx_t *ctx, dict partners) except -1:
+    """Fill `ctx.mancude` from `arom_kekule_partners`: `{slot: set of partner slots}`, None refused."""
+    cdef uint32_t i, p, total
+    cdef double z, mass
+    cdef object slot, tally, partner
+    cdef size_t span = <size_t> (ctx.n if ctx.n else 1)
+    ctx.mancude = <uint64_t *> calloc(span, sizeof(uint64_t))
+    ctx.mancude_sole = <uint32_t *> malloc(span * sizeof(uint32_t))
+    if ctx.mancude is NULL or ctx.mancude_sole is NULL:
+        raise MemoryError()
+    for i in range(ctx.n):
+        ctx.mancude_sole[i] = CIP_NO_ID
+    for slot, tally in partners.items():
+        i = <uint32_t> slot
+        if tally is None:
+            ctx.mancude[i] = CIP_MANCUDE_UNKNOWN
+            continue
+        if not tally:
+            continue
+        z = 0.
+        mass = 0.
+        p = CIP_NO_ID
+        for partner in tally:
+            p = <uint32_t> partner
+            z += ctx.atoms[p].element
+            mass += element_mass(ctx.atoms[p].element, ctx.atoms[p].isotope)
+        total = <uint32_t> len(tally)
+        if total == 1:
+            ctx.mancude_sole[i] = p
+        ctx.mancude[i] = ((<uint64_t> round(z * CIP_Z_SCALE / total)) << CIP_Z_SHIFT) | \
+            <uint64_t> <uint32_t> round(mass * CIP_MASS_SCALE / total)
     return 0
 
 
@@ -453,7 +512,13 @@ cdef inline bint _cip_hypervalent(cip_ctx_t *ctx, uint32_t atom) noexcept nogil:
     if z != 15 and z != 33 and z != 51 and z != 16 and z != 34 and z != 52:
         return False
     for k in range(ctx.ptr[atom], ctx.ptr[atom + 1]):
-        total += ctx.edges[k].order
+        if ctx.edges[k].order == 4 and ctx.mancude is not NULL:
+            total += 1                  # an aromatic bond is single plus clause 6's duplicate, added below
+        else:
+            total += ctx.edges[k].order
+    if ctx.mancude is not NULL and ctx.mancude[atom] != CIP_MANCUDE_NONE and \
+            ctx.mancude[atom] != CIP_MANCUDE_UNKNOWN:
+        total += 1
     if not at_implicit_h_unknown(&ctx.atoms[atom]):
         total += at_implicit_h(&ctx.atoms[atom])
     return total > (3 if z == 15 or z == 33 or z == 51 else 4)
@@ -476,11 +541,11 @@ cdef uint32_t cip_subtree(cip_ctx_t *ctx, uint32_t atom, uint32_t parent, uint32
     """The interned id of the branch rooted at `atom`, entered from `parent` across `in_order`.
 
     Equal id means identical truncated digraph.  `depth` is the sphere `atom` sits at, 1 for a direction
-    of an anchor.  Five expansion clauses, and the node's children are all of them together:
+    of an anchor.  Six expansion clauses, and the node's children are all of them together:
 
     1. every incident bond except the one back to `parent`: one REAL child, plus `order - 1` duplicates
-       of the far atom, the order `_cip_order` gives (a hypervalent double bond counts as single).  That
-       is how rule 1a sees a double bond;
+       of the far atom, the order `_cip_order` gives (a hypervalent double bond counts as single, an
+       aromatic bond as single and clause 6 adds its duplicate).  That is how rule 1a sees a double bond;
     2. the bond back to `parent`: `in_order - 1` duplicates OF THE PARENT and no real child.  A carbonyl
        oxygen entered from its carbon has a duplicate carbon among its children; omitting this is the
        classic way to rank an aldehyde below an alcohol;
@@ -489,10 +554,14 @@ cdef uint32_t cip_subtree(cip_ctx_t *ctx, uint32_t atom, uint32_t parent, uint32
     4. a neighbour already on the walk's path within the same ring system: a childless duplicate, which
        is what terminates a ring.  THE ANCHOR IS ON THE PATH (see `cip_branch`), so a ring closing back
        onto it closes here rather than walking a second lap;
-    5. CIP_NODE_UNDECIDABLE when a bond this node expands has order 4 or 8, when the implicit hydrogen
-       count is H_UNKNOWN, or when any child carries the bit.  Order 4 needs the mancude mean phase 1
-       does not compute, order 8 has no CIP precedence, and an unknown count is not a count.  The bit is
-       part of the intern key, so a node carrying it never shares an id with one that does not.
+    5. CIP_NODE_UNDECIDABLE when a bond this node expands has order 8, or order 4 with `ctx.mancude`
+       NULL, when the atom's ring system is CIP_MANCUDE_UNKNOWN, when the implicit hydrogen count is
+       H_UNKNOWN, or when any child carries the bit.  Order 8 has no CIP precedence and an unknown count
+       is not a count.  The bit is part of the intern key, so a node carrying it never shares an id with
+       one that does not;
+    6. an atom with a mancude duplicate (see CIP_MANCUDE_NONE): one childless duplicate carrying the mean
+       of its Kekule partners.  Its back count is the one clauses 2 and 4 give when every structure
+       names a single partner that is on the path, and 0 otherwise.
 
     A NODE THE BIT REACHES IS CHILDLESS: the flag is decided from this node's own bonds and hydrogen
     count BEFORE any child is expanded, and a node carrying it returns at once.  That is not a shortcut
@@ -514,12 +583,14 @@ cdef uint32_t cip_subtree(cip_ctx_t *ctx, uint32_t atom, uint32_t parent, uint32
     cdef atom_t *a = &ctx.atoms[atom]
     if at_implicit_h_unknown(a):
         flags |= CIP_NODE_UNDECIDABLE
-    if in_order == 4 or in_order == 8:
+    if in_order == 8 or (in_order == 4 and ctx.mancude is NULL):
         flags |= CIP_NODE_UNDECIDABLE
     for k in range(ctx.ptr[atom], ctx.ptr[atom + 1]):
-        if ctx.edges[k].order == 4 or ctx.edges[k].order == 8:
+        if ctx.edges[k].order == 8 or (ctx.edges[k].order == 4 and ctx.mancude is NULL):
             flags |= CIP_NODE_UNDECIDABLE
             break
+    if ctx.mancude is not NULL and ctx.mancude[atom] == CIP_MANCUDE_UNKNOWN:
+        flags |= CIP_NODE_UNDECIDABLE
     if flags & CIP_NODE_UNDECIDABLE:
         return cip_intern(ctx, cip_rank_word(a, False, 0), flags, kids, 0)
     _cip_spend(ctx)
@@ -528,7 +599,9 @@ cdef uint32_t cip_subtree(cip_ctx_t *ctx, uint32_t atom, uint32_t parent, uint32
     try:
         for k in range(ctx.ptr[atom], ctx.ptr[atom + 1]):
             target = ctx.edges[k].to
-            order = ctx.edges[k].order      # 1, 2 or 3 here: 4 and 8 returned above
+            order = ctx.edges[k].order      # 1, 2, 3 or a mancude 4 here: 8 returned above
+            if order == 4:
+                order = 1                   # clause 6 adds the one duplicate an aromatic atom takes
             if ctx.on_path[target] and (target == parent or
                                         ctx.ring_system[target] == ctx.ring_system[atom]):
                 # clauses 2 and 4.  Every duplicate here stands for an atom the path already holds, so
@@ -558,6 +631,17 @@ cdef uint32_t cip_subtree(cip_ctx_t *ctx, uint32_t atom, uint32_t parent, uint32
                 kids[n_kids] = cip_intern_dup(ctx, target, 0)
                 n_kids += 1
                 reps -= 1
+        if ctx.mancude is not NULL and ctx.mancude[atom] != CIP_MANCUDE_NONE:          # clause 6
+            back = 0
+            target = ctx.mancude_sole[atom]
+            if target != CIP_NO_ID and ctx.on_path[target]:
+                back = depth + 1 - ctx.path_depth[target]
+            if n_kids >= CIP_KIDS_MAX:
+                raise OverflowError('CIP node with more than %d children' % CIP_KIDS_MAX)
+            kids[n_kids] = cip_intern(ctx, ctx.mancude[atom] | ((<uint64_t> (back if back < CIP_BACK_MAX
+                                                                                 else CIP_BACK_MAX))
+                                                                 << CIP_BACK_SHIFT), 0, NULL, 0)
+            n_kids += 1
         if not at_implicit_h_unknown(a):
             reps = at_implicit_h(a)                                                     # clause 3
             while reps:

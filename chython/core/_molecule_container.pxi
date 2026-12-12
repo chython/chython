@@ -4823,13 +4823,22 @@ cdef class MoleculeContainer:
         cdef list numbers = self._numbers
         cdef str reason
         cdef object exc
+        cdef dict partners = None
         # BEFORE ANY POINTER INTO THE ARENA: this appends SEG_STEREO_UNIT and so may move the buffer
         ensure_stereo_units(structure)
-        atoms = structure.atoms()
         units = structure_stereo_units(structure)
         count = structure_stereo_unit_count(structure)
+        for i in range(count):
+            if units[i].kind == SU_TETRA and units[i].spare & SU_STEREOGENIC and \
+                    structure_parity_at(structure, units[i].anchor):
+                # a Python dict and the arena untouched, so `units` stays valid; skipped with no site to rank
+                partners = arom_kekule_partners(self)
+                break
+        atoms = structure.atoms()
         cip_ctx_init(&ctx, structure)
         try:
+            if partners is not None:
+                cip_ctx_mancude(&ctx, partners)
             for i in range(count):
                 u = &units[i]
                 if u.kind != SU_TETRA or not (u.spare & SU_STEREOGENIC):
@@ -6174,6 +6183,8 @@ cdef class MoleculeContainer:
                         if not ranked:
                             cip_ctx_init(&ctx, stored)
                             ranked = True
+                            # reads `stored` and writes neither arena, so `units` and `atoms` stay valid
+                            cip_ctx_mancude(&ctx, arom_kekule_partners(self))
                         try:
                             decided = cip_rank_directions(&ctx, u, order)
                         except OverflowError:
@@ -9297,8 +9308,10 @@ def _cip_subtree_probe(MoleculeContainer mol not None, tuple pairs, bint keys=Fa
     cdef uint32_t ns, ps, id_
     cdef halfedge_t *e
     cdef tuple pair
+    cdef dict partners = arom_kekule_partners(mol)
     cip_ctx_init(&ctx, mol._structure)
     try:
+        cip_ctx_mancude(&ctx, partners)
         for pair in pairs:
             ns = mol._slot(pair[0])
             ps = mol._slot(pair[1])
@@ -9329,12 +9342,14 @@ def _cip_rank_probe(MoleculeContainer mol not None, uint32_t n):
     cdef bint undecided
     cdef list numbers = mol._numbers
     cdef list out = []
+    cdef dict partners = arom_kekule_partners(mol)
     ensure_stereo_units(mol._structure)
     u = stereo_unit_of(mol._structure, slot)
     if u is NULL:
         raise KeyError('atom %d anchors no stereo unit' % n)
     cip_ctx_init(&ctx, mol._structure)
     try:
+        cip_ctx_mancude(&ctx, partners)
         undecided = cip_rank_directions(&ctx, u, order) != 0
     finally:
         cip_ctx_free(&ctx)

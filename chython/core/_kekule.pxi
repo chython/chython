@@ -1303,6 +1303,129 @@ cdef void arom_rank_atoms(uint32_t *atoms, uint32_t count, list rank):
         atoms[j] = <uint32_t> keyed[j][1]
 
 
+# Kekule structures one aromatic system may have before `arom_kekule_partners` refuses it.  Coronene has
+# 20; C60's 12500 is past it.  A refusal, never a partial answer: a partner only a later structure reaches
+# would be missing from the mean.
+DEF AROM_STRUCTURES_MAX = 4096
+
+
+cdef dict arom_kekule_partners(MoleculeContainer mol):
+    """The ring double-bond partners every Kekule structure gives each aromatic atom: `{slot: set of slots}`.
+
+    The CIP mancude question (`cip_ctx_mancude`), asked of the molecule as it stands: the union over all
+    structures, not the one `kekule()` picks.  The classification is `arom_setup`'s, so a pyrrole N, a
+    pyridone C=O carbon and a pyridine N are what `kekule()` calls them.  Reads the molecule, never edits it.
+
+    Per slot of a live aromatic system: an empty set for an atom no structure double-bonds (a lone-pair
+    donor), the partners otherwise, and None for every atom of a system this cannot answer for -- a free
+    pyrrole/pyridine choice, an atom `arom_setup` reads as saturated, no structure, or more than
+    AROM_STRUCTURES_MAX.  Atoms off every live aromatic edge are absent.
+    """
+    cdef dict out = {}
+    cdef _AromRun run = arom_setup(mol, None, None)
+    cdef arom_scratch_t *sc = &run.sc
+    cdef uint32_t n = run.n
+    cdef uint32_t i, v, w, k, count, structures
+    cdef list component, stack
+    cdef set seen = set(), repaired = set()
+    cdef dict tally
+    cdef bint refused
+    cdef object record, number
+    if not run.m:
+        return out
+    for record in run.log:
+        # an acyclic aromatic bond is pruned, so it is single here as in `kekule()`; its atoms are no repair
+        if record.rule == 'kekule:acyclic-bond':
+            continue
+        for number in record.atoms:
+            repaired.add(mol._index_of[number])
+    for i in range(n):
+        if not sc.adeg[i] or i in seen:
+            continue
+        component = []
+        stack = [i]
+        seen.add(i)
+        while stack:
+            v = stack.pop()
+            component.append(v)
+            for k in range(sc.aptr[v], sc.aptr[v + 1]):
+                w = sc.aadj[k]
+                if sc.e_alive[sc.aeid[k]] and w not in seen:
+                    seen.add(w)
+                    stack.append(w)
+        refused = False
+        count = 0
+        for v in component:
+            if sc.cls[v] == AROM_MAY or v in repaired:
+                refused = True
+            elif sc.cls[v] == AROM_MUST:
+                sc.clist[count] = v
+                count += 1
+        tally = {}
+        for v in component:
+            tally[v] = set()
+        structures = 0 if refused else _arom_enumerate(sc, count, tally)
+        if structures == 0 or structures > AROM_STRUCTURES_MAX:
+            for v in component:
+                out[v] = None
+        else:
+            out.update(tally)
+    return out
+
+
+cdef uint32_t _arom_enumerate(arom_scratch_t *sc, uint32_t count, dict tally) except? 0xffffffff:
+    """Every perfect matching of the `count` AROM_MUST atoms in `sc.clist` over live aromatic edges, each
+    atom's mates collected into its set in `tally`; the number found.
+
+    Branches on the first unmatched atom in `sc.clist` order, so each matching is reached exactly once.
+    `sc.sv`/`sc.ss` hold the branch atom and its next adjacency slot per level, `sc.mate` the matching, and
+    every mate is -1 again on return.  Stops one past AROM_STRUCTURES_MAX, which the caller reads as a refusal.
+    """
+    cdef uint32_t found = 0
+    cdef uint32_t depth, v, w, k, j, nxt
+    cdef bint advanced
+    if not count:
+        return 0                    # nothing takes a double bond: no Kekule structure to average
+    sc.sv[0] = sc.clist[0]
+    sc.ss[0] = sc.aptr[sc.clist[0]]
+    depth = 1
+    while depth:
+        v = sc.sv[depth - 1]
+        if sc.mate[v] >= 0:         # back at this level: undo its last choice
+            sc.mate[sc.mate[v]] = -1
+            sc.mate[v] = -1
+        advanced = False
+        for k in range(sc.ss[depth - 1], sc.aptr[v + 1]):
+            w = sc.aadj[k]
+            if sc.e_alive[sc.aeid[k]] and sc.cls[w] == AROM_MUST and sc.mate[w] < 0:
+                sc.ss[depth - 1] = k + 1
+                sc.mate[v] = <int32_t> w
+                sc.mate[w] = <int32_t> v
+                advanced = True
+                break
+        if not advanced:
+            depth -= 1
+            continue
+        nxt = AROM_NO_ATOM
+        for j in range(count):
+            if sc.mate[sc.clist[j]] < 0:
+                nxt = sc.clist[j]
+                break
+        if nxt != AROM_NO_ATOM:
+            sc.sv[depth] = nxt
+            sc.ss[depth] = sc.aptr[nxt]
+            depth += 1
+            continue
+        found += 1
+        for j in range(count):
+            (<set> tally[sc.clist[j]]).add(<uint32_t> sc.mate[sc.clist[j]])
+        if found > AROM_STRUCTURES_MAX:
+            break
+    for j in range(count):
+        sc.mate[sc.clist[j]] = -1
+    return found
+
+
 def kekule(MoleculeContainer mol not None, aromatic_bonds=None, stated_h=None, *, bint canonical=False):
     """Turn a set of aromatic bonds into Kekule orders 1 and 2.  `MoleculeContainer.kekule`.
 
