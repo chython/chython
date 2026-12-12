@@ -843,6 +843,81 @@ cdef int _seal_geometries(qop_t *ops, uint32_t op_count, uint32_t *slot_of, uint
     return 0
 
 
+cdef bint _term_admits_dative(wterm_t *term) noexcept nogil:
+    """Does some box of a bond term admit a dative bond?  Its half-edge word is ORDER8 | NOT_RING."""
+    cdef uint32_t k
+    cdef uint64_t dative = (<uint64_t> 1 << W0_BIT_ORDER8) | (<uint64_t> 1 << W0_BIT_NOT_RING)
+    for k in range(term.count):
+        if not term.boxes[k].neg[0] & dative:
+            return True
+    return False
+
+
+cdef int _demand_ring_bonds(uint32_t atom_count, uint32_t bond_count,
+                            uint32_t *bond_a, uint32_t *bond_b, wterm_t *bond_terms,
+                            uint32_t *csr_head, uint32_t *csr_nbr, uint32_t *csr_bnd,
+                            uint32_t *stack, uint8_t *visited) except -1:
+    """Give every bond on a query cycle of non-dative bonds the `@` demand.
+
+    An embedding is injective, so the image of such a cycle is a cycle of non-dative target bonds,
+    and every bond on one carries HE_IN_RING (`mark_bridges`).  A cycle with a bond admitting order
+    8 demands nothing: dative bonds are no ring edges, so the image may be a chelate whose covalent
+    bonds are bridges -- `*1~*~*~*~*~1` matches `[Cu]1~NCC(=O)O~1`.
+
+    A box already forbidding both ring states (`!@`) is left as written: the demand would empty its
+    topology span, and an unsatisfiable box that seals is not one the seal may start refusing.
+
+    `stack` and `visited` are the caller's per-slot scratch, free by now.
+    """
+    cdef uint8_t *covalent = NULL
+    cdef uint32_t bslot, e, k, sp, u, v, goal
+    cdef bint reached
+    cdef wbox_t *box
+    cdef uint64_t ring_states = (<uint64_t> 1 << W0_BIT_RING_AROM) | (<uint64_t> 1 << W0_BIT_RING_PLAIN)
+    if bond_count == 0:
+        return 0
+    covalent = <uint8_t *> PyMem_Malloc(bond_count * sizeof(uint8_t))
+    if covalent is NULL:
+        raise MemoryError('query seal scratch allocation failed')
+    try:
+        for bslot in range(bond_count):
+            covalent[bslot] = not _term_admits_dative(&bond_terms[bslot])
+        for bslot in range(bond_count):
+            if not covalent[bslot]:
+                continue
+            # is bond_b reachable from bond_a over covalent bonds other than this one?
+            for u in range(atom_count):
+                visited[u] = 0
+            goal = bond_b[bslot]
+            visited[bond_a[bslot]] = 1
+            stack[0] = bond_a[bslot]
+            sp = 1
+            reached = False
+            while sp and not reached:
+                sp -= 1
+                v = stack[sp]
+                for k in range(csr_head[v], csr_head[v + 1]):
+                    e = csr_bnd[k]
+                    u = csr_nbr[k]
+                    if e == bslot or not covalent[e] or visited[u]:
+                        continue
+                    if u == goal:
+                        reached = True
+                        break
+                    visited[u] = 1
+                    stack[sp] = u
+                    sp += 1
+            if not reached:
+                continue
+            for k in range(bond_terms[bslot].count):
+                box = &bond_terms[bslot].boxes[k]
+                if (box.neg[0] & ring_states) != ring_states:
+                    prim_apply(box, BPRIM_RING, 0, False)
+    finally:
+        PyMem_Free(covalent)
+    return 0
+
+
 cdef Query query_seal(qop_t *ops, uint32_t op_count, uint32_t next_id,
                       uint32_t **position_to_n):
     """Seal a query journal into an arena laid out as a DFS plan.
@@ -1332,6 +1407,11 @@ cdef Query query_seal(qop_t *ops, uint32_t op_count, uint32_t next_id,
             auto_flags = QFLAG_PARTIAL_AUTOMORPHISM
         flags |= auto_flags
 
+        # After the automorphism group, which compares the terms as written, and before the fold,
+        # so a tree bond carries the demand into its atom's boxes and a closure into its own.
+        _demand_ring_bonds(atom_count, bond_count, bond_a, bond_b, bond_terms,
+                           csr_head, csr_nbr, csr_bnd, stack, visited)
+
         # --- pass 6: fold tree bonds, close the rest -----------------------------------
         clo_owner = <uint32_t *> PyMem_Malloc(_alloc_at_least(bond_count) * sizeof(uint32_t))
         clo_to = <uint32_t *> PyMem_Malloc(_alloc_at_least(bond_count) * sizeof(uint32_t))
@@ -1490,8 +1570,12 @@ cdef Query query_seal(qop_t *ops, uint32_t op_count, uint32_t next_id,
             if stereo_of[s] & 2:
                 qa.flags |= QATOM_STEREO_CCW
             qa.map_number = map_of[s]
-            qa.spare = 0            # still reserved headroom: the readiness position went into
-                                    # QSEG_STEREO, where the frame it belongs to already is
+            # Every query neighbour takes a distinct target neighbour, over any bond the CSR holds --
+            # dative contacts and drawn hydrogens included -- so the target's GRAPH degree bounds it
+            # and `D`, which counts neither, does not.  255 because atom_t.degree saturates there.
+            deg = csr_head[s + 1] - csr_head[s]
+            qa.min_degree = <uint16_t> (deg if deg < 255 else 255)
+            qa.spare = 0
             box_cursor = _emit_boxes(out_boxes, box_cursor, out_any, &any_cursor, &atom_terms[s])
             # closures owned by this position, in bond-slot order
             qa.closure_begin = clo_cursor
@@ -1702,7 +1786,7 @@ def _seal_probe(list ops):
     cdef list order_out = [], back_out = [], roots_out = [], comps_out = [], closures_out = []
     cdef list boxes_out = [], bond_box_counts = [], bond_boxes_out = []
     cdef list masked_out = [], map_out = [], demand_out = [], autos_out = [], stereo_out = []
-    cdef list wildcards_out = []
+    cdef list wildcards_out = [], min_degree_out = []
     cdef list box_list, any_list
     cdef uint32_t *autos
     cdef qstereo_t *stereo
@@ -1798,6 +1882,7 @@ def _seal_probe(list ops):
             else:
                 wildcards_out.append(None)
             map_out.append(qa.map_number)
+            min_degree_out.append(qa.min_degree)
             if qa.flags & QATOM_ROOT:
                 roots_out.append(p)
             box_list = []
@@ -1851,5 +1936,5 @@ def _seal_probe(list ops):
             'closures': closures_out, 'boxes': boxes_out,
             'bond_box_counts': bond_box_counts, 'bond_boxes': bond_boxes_out,
             'masked': masked_out, 'map_numbers': map_out, 'element_demand': demand_out,
-            'wildcards': wildcards_out,
+            'wildcards': wildcards_out, 'min_degree': min_degree_out,
             'automorphism_count': q.header.automorphism_count, 'automorphisms': autos_out}

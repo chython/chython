@@ -1121,3 +1121,41 @@ def test_something_that_is_not_a_query_is_refused_rather_than_skipped():
         m.match_any(['[O]'])
     with pytest.raises(TypeError):
         m.match_any(m)
+
+
+# ---------------------------------------------------------------------------
+# Implied demands reject candidates early and never reject a real match
+# ---------------------------------------------------------------------------
+
+def test_a_drawn_hydrogen_is_a_neighbour_for_the_implied_degree():
+    """The implied count is the GRAPH degree, not `D`: a hydrogen atom is no `D` neighbour."""
+    assert read_smarts('[#1]~[#7+](~[#1])(~[#1])~[#1]') <= read_smiles('[H][N+]([H])([H])[H]')
+
+
+def test_a_dative_contact_is_a_neighbour_for_the_implied_degree():
+    """`~` admits a dative bond, and `D` does not count one -- the graph degree does."""
+    assert read_smarts('[M]~[#7](~[#6])(~[#6])~[#6]') <= read_smiles('[Fe]~N(C)(C)C')
+
+
+def test_an_atom_with_exactly_the_query_degree_still_hosts_it():
+    assert read_smarts('[#6](~[#6])(~[#6])(~[#6])~[#6]') <= read_smiles('CC(C)(C)C')
+    assert not read_smarts('[#6](~[#6])(~[#6])(~[#6])~[#6]') <= read_smiles('CC(C)C')
+
+
+def test_a_ring_query_through_any_bond_still_matches_a_chelate():
+    """A chelate's covalent bonds are bridges -- dative bonds are no ring edges -- so a `~` ring
+    must not demand ring bonds."""
+    chelate = read_smiles('[Cu]1~NCC(=O)O~1')
+    assert read_smarts('*1~*~*~*~*~1') <= chelate
+    assert read_smarts('[#29]1~[#7]~[#6]~[#6]~[#8]~1') <= chelate
+
+
+def test_a_single_bond_ring_query_matches_rings_and_only_rings():
+    assert read_smarts('C1-C-C-C-1') <= read_smiles('CC1CCC1')
+    assert read_smarts('C1-C-C-C-C-C-1') <= read_smiles('C1CCC2CCCCC2C1')
+    assert not read_smarts('C1-C-C-C-1') <= read_smiles('CCCCCCCC')
+
+
+def test_an_aromatic_ring_query_matches_through_fused_and_bridged_systems():
+    assert read_smarts('c1:c:c:c:c:c:1') <= read_smiles('c1ccc2ccccc2c1')
+    assert read_smarts('*1:*:*:*:*:*:1') <= read_smiles('c1ccc2[nH]ccc2c1')

@@ -957,6 +957,77 @@ def test_a_heavy_element_is_no_more_constrained_than_a_light_one():
 
 
 # ---------------------------------------------------------------------------
+# Demands the query graph implies: a neighbour count and ring bonds
+# ---------------------------------------------------------------------------
+
+NOT_RING = 1 << 58      # W0_BIT_NOT_RING
+
+
+def _ring_bits(info):
+    """NOT_RING forbidden in each non-root position's boxes, and in each closure's bond boxes."""
+    roots = set(info['roots'])
+    atoms = [all(box['neg'][0] & NOT_RING for box in boxes)
+             for p, boxes in enumerate(info['boxes']) if p not in roots]
+    closures = [all(box['neg'][0] & NOT_RING for box in info['bond_boxes'][bond])
+                for _, bond in info['closures']]
+    return atoms, closures
+
+
+def test_each_position_carries_its_query_neighbour_count():
+    # C(C)(C)C: the centre has three query neighbours, each terminal one.  A target atom with fewer
+    # graph neighbours than that cannot host the position, whatever its bonds are.
+    ops = atoms_chain(2) + [('atom', 3), ('token', 3, 'element', 6, False), ('bond', 1, 3),
+                            ('atom', 4), ('token', 4, 'element', 6, False), ('bond', 1, 4)]
+    info = _seal_probe(ops)
+    degree_of_slot = {0: 3, 1: 1, 2: 1, 3: 1}
+    assert info['min_degree'] == [degree_of_slot[slot] for slot in info['order']]
+
+
+def test_a_ring_closure_counts_towards_the_neighbour_count():
+    ops = atoms_chain(3) + [('bond', 3, 1)]
+    assert _seal_probe(ops)['min_degree'] == [2, 2, 2]
+
+
+def test_every_bond_of_a_single_bond_ring_demands_a_ring_bond():
+    ops = atoms_chain(3) + [('bond', 3, 1)]
+    atoms, closures = _ring_bits(_seal_probe(ops))
+    assert atoms == [True, True] and closures == [True]
+
+
+def test_a_bond_hanging_off_a_ring_demands_nothing():
+    # C1CC1C: the ring bonds demand a ring bond, the substituent bond does not
+    ops = atoms_chain(3) + [('bond', 3, 1), ('atom', 4), ('token', 4, 'element', 8, False),
+                            ('bond', 3, 4)]
+    info = _seal_probe(ops)
+    ring_slots = {0, 1, 2}
+    for p, boxes in enumerate(info['boxes']):
+        if p in info['roots']:
+            continue
+        # position p holds the tree bond to its DFS parent, whichever end the oxygen is
+        in_ring = {info['order'][p], info['order'][info['back'][p]]} <= ring_slots
+        assert all(bool(box['neg'][0] & NOT_RING) == in_ring for box in boxes)
+
+
+def test_a_ring_that_may_close_through_a_dative_bond_demands_nothing():
+    # A dative bond is not a ring edge in the target (mark_bridges), so a chelate's covalent bonds are
+    # bridges: [Cu]1~NCC(=O)O~1 carries NOT_RING on N-C, C-C and C-O.  One bond of the query ring
+    # admitting order 8 is enough for its image to be such a chelate, so no bond of it may demand.
+    ops = atoms_chain(3) + [('bond', 3, 1), ('btoken', 3, 1, 'bond_order', 1, False),
+                            ('bop', 3, 1, 'or'), ('btoken', 3, 1, 'bond_order', 8, False)]
+    atoms, closures = _ring_bits(_seal_probe(ops))
+    assert not any(atoms) and not any(closures)
+
+
+def test_a_bond_forbidding_both_ring_states_is_left_as_written():
+    # C1-;!@C-C-1 is unsatisfiable as written; adding the demand would empty the topology span of
+    # the !@ box, which is a contradiction the seal would refuse -- so that box is not touched
+    ops = atoms_chain(3) + [('bond', 3, 1), ('btoken', 3, 1, 'bond_ring', 0, True)]
+    info = _seal_probe(ops)
+    clo = info['bond_boxes'][info['closures'][0][1]]
+    assert all(box['neg'][0] & 0x4600000000000000 == (1 << 57) | (1 << 62) for box in clo)
+
+
+# ---------------------------------------------------------------------------
 # The automorphism group, computed at seal from the pre-fold scratch
 # ---------------------------------------------------------------------------
 

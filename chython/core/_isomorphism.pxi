@@ -1039,6 +1039,7 @@ cdef inline bint mapping_is_canonical(matcher_t *m) noexcept nogil:
 cdef bint matcher_next(matcher_t *m) noexcept nogil:
     """Fill m.mapping with the next embedding and return True, or return False when exhausted."""
     cdef uint32_t position, cursor, stop, c
+    cdef uint16_t min_degree
     cdef uint64_t edge_word
     cdef uint8_t kind
     cdef bint filled
@@ -1059,6 +1060,7 @@ cdef bint matcher_next(matcher_t *m) noexcept nogil:
         kind = m.candidate_kind[position]
         cursor = m.candidate[position]
         stop = _candidate_end(m, position)
+        min_degree = m.atoms[position].min_degree
         filled = False
         while cursor < stop:
             if kind == CAND_ELEMENT_BUCKET:
@@ -1073,6 +1075,9 @@ cdef bint matcher_next(matcher_t *m) noexcept nogil:
             cursor += 1
             # one byte load before four: injectivity is the cheaper of the two tests
             if m.used[c]:
+                continue
+            # the atom record atom_admits reads next: too few neighbours to host the position
+            if m.satoms[c].degree < min_degree:
                 continue
             if atom_admits(m, edge_word, position, c):
                 if not closures_admit(m, position, c):

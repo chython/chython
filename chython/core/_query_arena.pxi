@@ -93,7 +93,7 @@ cdef enum:
                             # site being repaired.
 
 
-cdef packed struct qatom_t:      # 24 bytes; spare is reserved headroom for the stereo epic
+cdef packed struct qatom_t:      # 24 bytes
     uint32_t box_begin
     uint16_t box_count
     uint16_t flags
@@ -101,7 +101,8 @@ cdef packed struct qatom_t:      # 24 bytes; spare is reserved headroom for the 
     uint32_t closure_begin
     uint16_t closure_count
     uint16_t map_number
-    uint32_t spare
+    uint16_t min_degree          # query neighbours, at most 255: a target atom with fewer is refused
+    uint16_t spare
 
 
 cdef packed struct qbox_t:       # 40 bytes
