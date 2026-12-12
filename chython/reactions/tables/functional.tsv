@@ -165,13 +165,13 @@ id	name	smarts	precursor	example	decoys	site	description
 100	sulfonamide	[S;D4;x3:1](=[O:2])(=[O:3])-[N;z1:4]		CS(=O)(=O)N	CS(=O)(=O)O		R-SO2-NR2
 101	sulfonyl_anhydride	[S;D4;x3:1](=[O:2])(=[O:3])-;!@[O;D2]-[S;D4;x3](=[O])=[O]	[S:1](=[O:2])(=[O:3])-[O]-[S](=[O])(=[O])-[C]	CS(=O)(=O)OS(C)(=O)=O	CS(=O)(=O)OC		R-SO2-O-SO2-R
 102	azide	[N;x1;D2:1]=[N;+:2]=[N;-:3]	[N:1]=[N;+:2]=[N;-:3]	CCN=[N+]=[N-]	CCN=NCC		R-N3
-103	diazo	[C;z2:1]=[N;+;D2:2]=[N;-;D1:3]		CCOC(=O)C=[N+]=[N-]	CCN=[N+]=[N-]		R2C=N2
+103	diazo	[C;z2:1]=[N;+;D2:2]=[N;-;D1:3]	[C:1]=[N;+:2]=[N;-:3]	CCOC(=O)C=[N+]=[N-]	CCN=[N+]=[N-]		R2C=N2
 104	diazonium	[C;a:1]-[N;+;D2:2]#[N;D1:3]		[Cl-].c1ccc([N+]#N)cc1	CCN=[N+]=[N-]		ArN2+
 105	azo	[N;D2;x1:1]=[N;D2;x1:2]		c1ccc(N=Nc2ccccc2)cc1	CCN=[N+]=[N-]		R-N=N-R
 106	isocyano	[N;+;D2;x0:1]#[C;-;D1:2]	[N;+:1]#[C;-:2]	CC[N+]#[C-]	CCC#N		R-NC, charge-separated
 107	guanidine	[N;z1;x0:1]-[C;!R:2](-[N;z1;x0:3])=[N;x0:4]		NC(N)=N	NC(N)=O		acyclic guanidine
 108	nitroso	[N;D2;z2:1]=[O;D1:2]		CC(C)(C)N=O	CC[N+](=O)[O-]		R-N=O
-109	isothiocyanate	[N;z2;x0;D2:1]=[C:2]=[S;D1:3]		CCN=C=S	CCN=C=O		R-N=C=S
+109	isothiocyanate	[N;z2;x0;D2:1]=[C:2]=[S;D1:3]	[N:1]=[C:2]=[S:3]	CCN=C=S	CCN=C=O		R-N=C=S
 110	alkyl_grignard	[Mg;D2](-[F,Cl,Br,I])-[C;z1:1]	[Cl]-[Mg]-[C:1],[Br]-[Mg]-[C:1],[I]-[Mg]-[C:1]	CC[Mg]Br	Br[Mg]c1ccccc1		RMgX on sp3 carbon
 111	aryl_grignard	[Mg;D2](-[F,Cl,Br,I])-[C;a:1]	[Cl]-[Mg]-[C:1],[Br]-[Mg]-[C:1],[I]-[Mg]-[C:1]	Br[Mg]c1ccccc1	CC[Mg]Br		ArMgX
 112	alkenyl_grignard	[Mg;D2](-[F,Cl,Br,I])-[C;z2:1]=[C:2]	[Cl]-[Mg]-[C:1]=[C:2],[Br]-[Mg]-[C:1]=[C:2],[I]-[Mg]-[C:1]=[C:2]	Br[Mg]C=C	CC[Mg]Br		vinyl Grignard
@@ -186,7 +186,7 @@ id	name	smarts	precursor	example	decoys	site	description
 121	alkyl_stannane	[Sn;D4;z1]-;!@[C;z1;D2,D3,D4:1]	[Sn](-[C])(-[C])(-[C])-[C:1],[Sn](-[C]-[C]-[C]-[C])(-[C]-[C]-[C]-[C])(-[C]-[C]-[C]-[C])-[C:1]	CCCC[Sn](C)(C)C	C[Sn](C)(C)c1ccccc1		RSnR3 on sp3 carbon, terminal methyls excluded
 122	aryl_silane	[Si;D4]-;!@[C;a:1]		C[Si](C)(C)c1ccccc1	C[Si](C)(C)C		ArSiR3, the Hiyama nucleophile
 123	alkenyl_silane	[Si;D4]-;!@[C;z2:1]=[C:2]		C[Si](C)(C)C=C	C[Si](C)(C)c1ccccc1		vinylsilane
-124	alkynyl_silane	[Si;D4]-;!@[C;z3:1]#[C:2]		C[Si](C)(C)C#C	C[Si](C)(C)C=C		TMS-protected alkyne
+124	alkynyl_silane	[Si;D4]-;!@[C;z3:1]#[C:2]	[Si](-[C])(-[C])(-[C])-[C:1]#[C:2]	C[Si](C)(C)C#C	C[Si](C)(C)C=C		TMS-protected alkyne
 125	phosphonium_ylide	[P;D4;z2;x0]=;!@[C:1]	[P](=[C:1])(-[C]1=[C]-[C]=[C]-[C]=[C]-1)(-[C]2=[C]-[C]=[C]-[C]=[C]-2)-[C]3=[C]-[C]=[C]-[C]=[C]-3	C=P(c1ccccc1)(c1ccccc1)c1ccccc1	CCOP(=O)(OCC)C		R3P=CR2, the Wittig reagent
 126	phosphonate	[P;D4;x3](=[O])(-[O;D2;x1])(-[O;D2;x1])-;!@[C:1]	[P](=[O])(-[O]-[C]-[C])(-[O]-[C]-[C])-[C:1]	CCOP(=O)(OCC)C	CCOP(=O)(OCC)OCC		(RO)2P(=O)R, the HWE reagent
 127	weinreb_amide	[O:1]=[C;D3;x2:2]-;!@[N;D3;x1](-[C;z1])-[O;D2;x1]	[O:1]=[C:2]-[N](-[C])-[O]-[C]	CON(C)C(C)=O	CC(=O)N(C)C		N-methoxy-N-methyl amide; the extra C on N excludes an N-acyloxy imide
@@ -195,7 +195,7 @@ id	name	smarts	precursor	example	decoys	site	description
 130	disulfide	[S;D2;z1:1]-[S;D2;z1:2]		CSSC	CSC		R-S-S-R
 131	thioester	[O;z2;x0:1]=[C;D3;x2;z2:2]-[S;D2;z1;x0;!R]	[O:1]=[C:2]-[S]-[C]	CC(=O)SC	CC(=O)OC		R-CO-S-R', the Liebeskind-Srogl electrophile; the S is no ring atom, which the rows would delete from the ring
 132	azinone	[O;z2;x0:1]=[C;z2;x2;D3;r6:2](-[C,N;z2,z4;r6:3])-[N;z1;D2;r6:4]	[O:1]=[C:2](-[A:3])-[N:4]	O=C1C=Cc2ccccc2N1	O=C1CCCCN1	amide:4	aromatizable cyclic amide; the sp2/aromatic flank excludes a saturated lactam
-133	chloroazine	[Cl;D1]-[C;a:1]:[N;a;D2:2]		Clc1ccccn1	Clc1ccccc1,Clc1cccnc1		Cl on an aromatic carbon next to a ring N; hydrolyses to the azinone
+133	chloroazine	[Cl;D1]-[C;a:1]:[N;a;D2:2]	[Cl]-[C:1]:[N:2]	Clc1ccccn1	Clc1ccccc1,Clc1cccnc1		Cl on an aromatic carbon next to a ring N; hydrolyses to the azinone
 134	pyrrole	[N;h1;D2;a;r5:1]	[N;h1:1]	c1cc[nH]c1	c1ccncc1,C1CCNC1	azole:1	azole N-H; the H stays out of a template for tautomerism
 135	pyrazole	[N;h1;D2;a;r5:1]:[N;h0;D2;r5:2]	[N;h1:1]:[N;h0:2]	c1cc[nH]n1	c1cc[nH]c1,c1c[nH]cn1	azole:1	adjacent N-H/N pair
 136	imidazole	[N;h1;D2;a;r5:1]:[A:2]:[N;h0;D2;r5:3]	[N;h1:1]:[A:2]:[N;h0:3]	c1c[nH]cn1	c1cc[nH]n1	azole:1	N-H and N separated by one ring atom
@@ -204,27 +204,27 @@ id	name	smarts	precursor	example	decoys	site	description
 139	alkyl_hydrazine	[N;D1;z1;x1:1]-[N;D2;z1;x1:2]-[C;z1:3]	[N:1]-[N:2]-[C:3]	CCNN	NNc1ccccc1		R-NH-NH2 on sp3 carbon
 140	aryl_hydrazine	[N;D1;z1;x1:1]-[N;D2;z1;x1:2]-[C;a:3]	[N:1]-[N:2]-[C:3]	NNc1ccccc1	CCNN		Ar-NH-NH2, no constraint on the ring beyond the attachment carbon
 141	aryl_hydrazine_ortho_ch	[N;D1;z1;x1:1]-[N;D2;z1;x1:2]-[C;a:3]:[C;a;D2:4]		NNc1ccccc1	NNc1c(C)cccc1C		Ar-NH-NH2 with a free ortho CH, which an indolization consumes
-142	hydrazone	[C;z2:1]=[N;D2;z2;x1:2]-[N;D2;z1;x1:3]		CC(C)=NNc1ccccc1	CC(C)=NO		C=N-NH-R
+142	hydrazone	[C;z2:1]=[N;D2;z2;x1:2]-[N;D2;z1;x1:3]	[C:1]=[N:2]-[N:3]	CC(C)=NNc1ccccc1	CC(C)=NO		C=N-NH-R
 143	sulfonylhydrazone	[C;z2:1]=[N;D2;z2;x1:2]-[N;D2;z1;x2:3]-;!@[S;D4;x3](=[O])=[O]		CC(C)=NNS(=O)(=O)c1ccccc1	CC(C)=NNc1ccccc1		tosylhydrazone and kin, the Bamford-Stevens diazo precursor
 144	sulfonylhydrazide	[N;D1;z1;x1:1]-[N;D2;z1;x2:2]-[S;D4;x3:3](=[O:4])=[O:5]		NNS(=O)(=O)c1ccccc1	CCNN		R-SO2-NH-NH2, the reagent that makes the above
-145	thioamide	[S;z2;x0;D1:1]=[C;D2,D3;x2:2]-[N;D1:3]		NC=S	CC(N)=O,NC(=S)N		R-CS-NH2, the Hantzsch thiazole partner.  `D2,D3` as in `primary_amide`
+145	thioamide	[S;z2;x0;D1:1]=[C;D2,D3;x2:2]-[N;D1:3]	[S:1]=[C:2]-[N:3]	NC=S	CC(N)=O,NC(=S)N		R-CS-NH2, the Hantzsch thiazole partner.  `D2,D3` as in `primary_amide`
 146	o_diaminoarene	[N;D1;z1;x0:1]-[C;a:2]:[C;a:3]-[N;D1,D2;z1;x0:4]	[N:1]-[C:2]:[C:3]-[N:4]	Nc1ccccc1N	Nc1ccc(N)cc1		ortho-phenylenediamine
-147	o_aminophenol	[N;D1;z1;x0:1]-[C;a:2]:[C;a:3]-[O;D1:4]		Nc1ccccc1O	Nc1ccc(O)cc1		2-aminophenol
+147	o_aminophenol	[N;D1;z1;x0:1]-[C;a:2]:[C;a:3]-[O;D1:4]	[N:1]-[C:2]:[C:3]-[O:4]	Nc1ccccc1O	Nc1ccc(O)cc1		2-aminophenol
 148	o_aminothiophenol	[N;D1;z1;x0:1]-[C;a:2]:[C;a:3]-[S;D1:4]		Nc1ccccc1S	Nc1ccc(S)cc1		2-aminothiophenol
 149	o_aminobenzaldehyde	[N;D1;z1;x0:1]-[C;a:2]:[C;a:3]-[C;D2;z2;x1:4]=[O:5]		Nc1ccccc1C=O	Nc1ccc(C=O)cc1		2-aminobenzaldehyde, the Friedlander partner
-150	anthranilic_acid	[N;D1;z1;x0:1]-[C;a:2]:[C;a:3]-[C;z2;x2;D3:4](=[O:5])-[O;D1]		Nc1ccccc1C(=O)O	Nc1ccc(C(=O)O)cc1		2-aminobenzoic acid
-151	amidoxime	[N;D1;z2;x0:1]=[C;D3;x2:2]-[N;D2;z1;x1:3]-[O;D1:4]		CC(=N)NO	CC(N)=N		RC(=NH)NHOH, the 1,2,4-oxadiazole precursor
+150	anthranilic_acid	[N;D1;z1;x0:1]-[C;a:2]:[C;a:3]-[C;z2;x2;D3:4](=[O:5])-[O;D1]	[N:1]-[C:2]:[C:3]-[C:4](=[O:5])-[O]	Nc1ccccc1C(=O)O	Nc1ccc(C(=O)O)cc1		2-aminobenzoic acid
+151	amidoxime	[N;D1;z2;x0:1]=[C;D3;x2:2]-[N;D2;z1;x1:3]-[O;D1:4]	[N:1]=[C:2]-[N:3]-[O:4]	CC(=N)NO	CC(N)=N		RC(=NH)NHOH, the 1,2,4-oxadiazole precursor
 152	amidine	[N;D1;z1;x0:1]-[C;D3;z2;x2:2]=[N;D1:3]		NC(C)=N	CC(=N)NO		RC(=NH)NH2, the pyrimidine partner
-153	urea	[N;z1:1]-[C;D3;z2;x3:2](=[O:3])-[N;z1:4]		NC(N)=O	NC(N)=S		R2N-CO-NR2
-154	thiourea	[N;z1:1]-[C;D3;z2;x3:2](=[S;D1:3])-[N;z1:4]		NC(N)=S	NC(N)=O		R2N-CS-NR2
+153	urea	[N;z1:1]-[C;D3;z2;x3:2](=[O:3])-[N;z1:4]	[N:1]-[C:2](=[O:3])-[N:4]	NC(N)=O	NC(N)=S		R2N-CO-NR2
+154	thiourea	[N;z1:1]-[C;D3;z2;x3:2](=[S;D1:3])-[N;z1:4]	[N:1]-[C:2](=[S:3])-[N:4]	NC(N)=S	NC(N)=O		R2N-CS-NR2
 155	nh_urea	[N;z1;h1,h2;!R:1]-[C;D3;z2;x3:2](=[O:3])-[N;z1;h1,h2;!R:4]		NC(N)=O	CN(C)C(=O)N(C)C,O=C1NCCN1		acyclic urea with an N-H on both nitrogens, the Biginelli subset
-156	nh_thiourea	[N;z1;h1,h2;!R:1]-[C;D3;z2;x3:2](=[S;D1:3])-[N;z1;h1,h2;!R:4]		NC(N)=S	CN(C)C(=S)N(C)C		the thiourea half of the same
+156	nh_thiourea	[N;z1;h1,h2;!R:1]-[C;D3;z2;x3:2](=[S;D1:3])-[N;z1;h1,h2;!R:4]	[N:1]-[C:2](=[S:3])-[N:4]	NC(N)=S	CN(C)C(=S)N(C)C		the thiourea half of the same
 157	beta_arylethylamine	[N;D1;z1;x0:1]-[C;z1:2]-[C;z1:3]-[C;a:4]:[C;a;D2:5]		NCCc1ccccc1	NCc1ccccc1		the Pictet-Spengler substrate
 158	aminopyridine	[N;D1;z1;x0:1]-[C;a:2]:[N;a;h0;D2:3]	[N:1]-[C:2]:[N:3]	Nc1ccccn1	Nc1ccccc1,Nc1cccnc1	aniline:1	2-aminoazine, the GBB partner
 159	amino_alcohol	[N;D1;z1;x0:1]-[C;z1:2]-[C;z1:3]-[O;D1:4]		NCCO	NCCCO		1,2-amino alcohol
 160	hydroxamic_acid	[O;D1;z1;x1:1]-[N;D2;z1;x1:2]-[C;z2;x2:3]=[O:4]		CC(=O)NO	CC(=O)NC		R-CO-NH-OH
 161	hydrazide	[N;D1;z1;x1:1]-[N;D2;z1;x1:2]-[C;z2;x2:3]=[O:4]	[N:1]-[N:2]-[C:3]=[O:4]	CC(=O)NN	CC(=O)NO		R-CO-NH-NH2
-162	oxime	[O;D1;z1;x1:1]-[N;D2;z2;x1:2]=[C:3]		CC(C)=NO	CC(C)=NN	oxime:1	C=N-OH
+162	oxime	[O;D1;z1;x1:1]-[N;D2;z2;x1:2]=[C:3]	[O:1]-[N:2]=[C:3]	CC(C)=NO	CC(C)=NN	oxime:1	C=N-OH
 163	O_alkylhydroxylamine	[N;D1;z1;x1:1]-[O;D2;z1;x1:2]-[C:3]	[N:1]-[O:2]-[C:3]	NOC	CON(C)C		R-O-NH2
 164	NO_dialkylhydroxylamine	[N;D2;z1;x1;h1:1](-[C;z1:2])-[O;D2;z1;x1:3]-[C;z1:4]	[N:1](-[C:2])-[O:3]-[C:4]	CNOC	NOC,CON(C)C		R'-O-NH-R'', the Weinreb amine
 165	tosyl_isocyanide	[C;-;D1:1]#[N;+;D2:2]-[C;D2,D3;z1;x2:3]-;!@[S;D4;x2](=[O])=[O]		[C-]#[N+]CS(=O)(=O)c1ccc(C)cc1	[C-]#[N+]CC(=O)OC		TosMIC, the Van Leusen oxazole reagent
@@ -255,7 +255,7 @@ id	name	smarts	precursor	example	decoys	site	description
 189	silyl_ether	[Si;D4:1]-[O;D2;z1:2]-[C:3]		C[Si](C)(C)OCC	C[Si](C)(C)C,CCO,COC		R3Si-O-R, a protected alcohol.  `protective.tsv` removes the named ones; this reports any
 # --- the carbonyl derivatives beside primary_amide/secondary_amide/ester ------------------
 190	tertiary_amide	[N;D3;z1;x0:1]-[C;D2,D3;z2;x2:2]=[O;D1;z2;x0:3]	[N:1]-[C:2]=[O:3]	CN(C)C=O	CC(=O)NC,CC(=O)N,CN(C)C,O=C(OC(C)(C)C)N1CCCCC1,CN(C)C(=O)N(C)C,CN(C)S(=O)(=O)C		R-CO-NR2, the level `primary_amide` and `secondary_amide` left out.  `x0` on the nitrogen because an amide N's three neighbours are all CARBON; `x2` on the carbonyl is what excludes a carbamate and a urea, whose carbonyl is `x3`
-191	carbamate	[N:1]-[C;D3;z2;x3:2](=[O;D1;z2;x0:3])-[O;D2;z1:4]-[C:5]		O=C(OC(C)(C)C)N1CCCCC1	CC(=O)OC,CC(=O)N(C)C,COC(=O)OC,NC(=O)N		N-CO-O-R, the Boc/Cbz/Fmoc backbone.  Reported wherever it occurs, unlike `protective.tsv`, which only names the ones it can cleave
+191	carbamate	[N:1]-[C;D3;z2;x3:2](=[O;D1;z2;x0:3])-[O;D2;z1:4]-[C:5]	[N:1]-[C:2](=[O:3])-[O:4]-[C:5]	O=C(OC(C)(C)C)N1CCCCC1	CC(=O)OC,CC(=O)N(C)C,COC(=O)OC,NC(=O)N		N-CO-O-R, the Boc/Cbz/Fmoc backbone.  Reported wherever it occurs, unlike `protective.tsv`, which only names the ones it can cleave
 192	cyclic_carbamate	[N;D2,D3;z1;r5,r6:1]-[C;D3;z2;x3;r5,r6:2](=[O;D1;z2:3])-[O;D2;z1;r5,r6:4]		O=C1OCCN1	O=C1CCCN1,O=C(OC)NC,O=C1OCCC1	amide:1	The oxazolidinone/cyclic-carbamate ring, which is a scaffold rather than a protected amine
 193	carbonate	[C:1]-[O;D2;z1:2]-[C;D3;z2;x3:3](=[O;D1;z2;x0:4])-;!@[O;D2;z1:5]-[C:6]	[C:1]-[O:2]-[C:3](=[O:4])-[O:5]-[C:6]	COC(=O)OC	CC(=O)OC,O=C(OC(C)(C)C)NC		R-O-CO-O-R, both oxygens esterified
 194	enone	[C;z2:1]=[C;z2:2]-[C;D3;z2;x1:3]=[O;D1;x0:4]		CC(=O)C=C	CC(=O)CC,CC(=O)C#C,O=Cc1ccccc1		C=C-C=O, the Michael acceptor.  The conjugation is the group: neither `ketone` nor `alkene` alone says a molecule is electrophilic at the beta carbon
@@ -272,7 +272,7 @@ id	name	smarts	precursor	example	decoys	site	description
 203	thiophene_s	[S;a;D2:1]		c1ccsc1	CSC,c1ccccc1,c1ccoc1		The aromatic divalent sulfur of a thiophene, thiazole or isothiazole
 204	furan_o	[O;a;D2:1]		c1ccoc1	COC,c1ccsc1,C1CCOC1		The aromatic divalent oxygen of a furan, oxazole or isoxazole
 205	n_substituted_azole	[N;a;D3:1]-[C;z1,a:2]		Cn1cccc1	c1cc[nH]c1,c1ccncc1		The substituted pyrrole-type nitrogen -- an N-alkylated or N-arylated azole, as distinct from the `nh_azole` that could still be alkylated
-206	azine_n_oxide	[N;a;D3;+:1]-[O;D1;z1;-:2]		[O-][n+]1ccccc1	c1ccncc1,C[n+]1ccccc1,CN(C)C		The pyridine N-oxide, an activated ring for C-H functionalization.  The oxygen is NUMBERED: a deoxygenation omits it from its own product side, and leaving it unnumbered would delete it from every other template too
+206	azine_n_oxide	[N;a;D3;+:1]-[O;D1;z1;-:2]	[N;+:1]-[O;-:2]	[O-][n+]1ccccc1	c1ccncc1,C[n+]1ccccc1,CN(C)C		The pyridine N-oxide, an activated ring for C-H functionalization.  The oxygen is NUMBERED: a deoxygenation omits it from its own product side, and leaving it unnumbered would delete it from every other template too
 # --- fluorinated and hypervalent substituents ---------------------------------------------
 207	trifluoromethoxy	[F:1][C;D4;z1;x4:2]([F:3])([F:4])-[O;D2:5]		FC(F)(F)Oc1ccccc1	FC(F)(F)c1ccccc1,FC(F)Oc1ccccc1,COc1ccccc1		OCF3.  `x4` on the carbon: three fluorines and the oxygen all count
 208	difluoromethoxy	[F:1][C;D3;z1;x3:2]([F:3])-[O;D2:4]		FC(F)Oc1ccccc1	FC(F)(F)Oc1ccccc1,FC(F)c1ccccc1		OCHF2
@@ -282,7 +282,7 @@ id	name	smarts	precursor	example	decoys	site	description
 211	phosphine_oxide	[P;D4:1](=[O;D1;x1:2])([C:3])([C:4])[C:5]		O=P(c1ccccc1)(c1ccccc1)c1ccccc1	COP(=O)(OC)OC,CP(C)C		R3P=O, the Wittig and Mitsunobu byproduct.  `x1` on the oxygen: its only neighbour is phosphorus, which is a heteroatom
 212	phosphonic_acid	[O;D1;z1;h1:1]-[P;D4:2](=[O;D1:3])-[O;D1;z1;h1:4]		OP(O)(=O)c1ccccc1	COP(=O)(OC)OC,CS(=O)(=O)O		R-PO(OH)2
 # --- nitrogen: the imines, hydrazines and hydroxylamines ----------------------------------
-213	imine	[N;D2;z2;x0:1]=[C;z2:2]		CN=Cc1ccccc1	CN=C=NC,CC(=O)N,CC#N,CN=O,c1ccncc1		R-N=C, the reductive-amination intermediate and the aza-Michael acceptor.  `x0` excludes the oxime and the hydrazone, which have their own rows
+213	imine	[N;D2;z2;x0:1]=[C;z2:2]	[N:1]=[C:2]	CN=Cc1ccccc1	CN=C=NC,CC(=O)N,CC#N,CN=O,c1ccncc1		R-N=C, the reductive-amination intermediate and the aza-Michael acceptor.  `x0` excludes the oxime and the hydrazone, which have their own rows
 214	imine_nh	[N;D1;z2;x0;h1:1]=[C;z2:2]	[N:1]=[C:2]	N=C1CCCCC1	CN=Cc1ccccc1,CC(=O)N,CC#N		HN=C, the free imine
 215	hydrazine	[N;z1;x1:1]-[N;z1;x1:2]		CN(C)N	CNC,CON,c1ccncc1		N-N single bond, both sp3.  A hydrazide matches this too and `hydrazide` names it more precisely
 216	n_hydroxylamine	[O;D1;z1;x1;h1:1]-[N;z1;x1:2]-[C;z1,a:3]		ON1CCCCC1	CON,CC(=O)NO,CC(C)=NO,CCO		HO-N with carbon on the nitrogen.  The carbon is stated to exclude the hydroxamic acid, whose nitrogen carries a carbonyl
@@ -534,3 +534,61 @@ id	name	smarts	precursor	example	decoys	site	description
 445	alkyl_hydroxylamine	[N;D2;z1;x1;h1:1](-[C;z1:2])-[O;D1;z1:3]	[N:1](-[C:2])-[O:3]	CC(C)(C)NO	NO,CNOC,CON		R-NH-OH, the N-alkyl hydroxylamine
 446	hetero_methanol	[O;D1;z1;x0:1]-[C;D2;x2;z1:2]-[P,S;M]	[O:1]-[C:2]	CCOP(=O)(CO)OCC	CCO,OCOC		HO-CH2 on P or S: diethyl hydroxymethylphosphonate
 447	tertiary_alcohol_not_tbu	[O;D1;z1;x0:1]-[C;D4;x1;z1:2](-[C;M])(-[C;M])-[C;D2,D3,D4;M]	[O:1]-[C:2]	CCC(C)(C)O	CC(C)(C)O,CC(C)O		R3C-OH with a substituent other than methyl: tBuOH esterifying an acid installs a protecting group and stays a `protect:` label
+# --- heterocumulenes, organometallics, ring-closure substrates, bis-electrophiles, azinium rings --------
+448	azine_n_oxide_alpha_ch	[C;a;D2:1]:[N;a;D3;+:2]-[O;D1;-]	[C:1]:[N;+:2]-[O;-]	[O-][n+]1ccccc1	c1ccncc1,C[n+]1ccccc1		the C-H beside the nitrogen of an azine N-oxide, the N numbered and the O leaving: deoxygenative alpha-substitution (POCl3)
+449	sulfonyl_isocyanate	[N;z2;x1;D2:1](-[S,P;M])=[C:2]=[O:3]	[N:1]=[C:2]=[O:3]	O=C=NS(=O)(=O)c1ccc(Cl)cc1	CCN=C=O,C[Si](C)(C)N=C=O		R-SO2-N=C=O and its phosphoryl kin; the heteroatom on N stays
+450	silyl_isocyanate	[Si;D4]-[N;z2;D2:1]=[C:2]=[O:3]	[Si](-[C])(-[C])(-[C])-[N:1]=[C:2]=[O:3]	C[Si](C)(C)N=C=O	CCN=C=O		TMS-N=C=O, the HNCO equivalent: the silicon leaves and the urea keeps an NH2
+451	amide_alpha_ch	[C;z1;x0;h1,h2:1]-[C;z2;x2;D3;M](=[O;z2;x0;M])-[N;M]	[C:1]	CCC(=O)N(C)C	CC(=O)OC,CC(C)=O		the alpha C-H of an amide or lactam
+452	n_hydroxy_imide	[O;D1;z1;x1:1]-[N;D3;z1:2](-[C;z2;M]=[O;M])-[C;z2;M]=[O;M]	[O:1]-[N:2]	ON1C(=O)CCC1=O	CC(=O)NO,CON1C(=O)CCC1=O		N-hydroxysuccinimide, N-hydroxyphthalimide: the active-ester alcohol
+453	o_aminoaryl_amide	[N;D1;z1;x0:1]-[C;a:2]:[C;a:3]-[C;z2;x2;D3:4](=[O:5])-[N;D1,D2;z1;x0:6]	[N:1]-[C:2]:[C:3]-[C:4](=[O:5])-[N:6]	NC(=O)c1ccccc1N	NC(=O)c1cccc(N)c1,CC(=O)Nc1ccccc1		anthranilamide and its heteroaryl kin: NH2 ortho to a primary or secondary carboxamide
+454	azine_hydrazine	[N;D1;z1;x1:1]-[N;D2;z1;x1:2]-[C;a:3]:[N;a;D2:4]	[N:1]-[N:2]-[C:3]:[N:4]	NNc1ccccn1	NNc1ccccc1		2-hydrazinylazine: the hydrazine beside a ring N
+455	azinyl_acylhydrazide	[C;a:1](:[N;a;D2:2])-[N;D2;z1;x1:3]-[N;D2;z1;x1:4]-[C;z2;x2;D3:5]=[O;D1:6]	[C:1](:[N:2])-[N:3]-[N:4]-[C:5]=[O:6]	O=C(NNc1ccccn1)c1ccccc1	O=C(NNc1ccccc1)c1ccccc1		N'-acyl 2-hydrazinylazine, the cyclodehydration substrate
+456	hydroximoyl_chloride	[Cl;D1]-[C;z2;D3:1]=[N;D2;x1:2]-[O;D1:3]	[Cl]-[C:1]=[N:2]-[O:3]	Cl/C(=N/O)c1ccccc1	CC=NO,ClC(=O)c1ccccc1		R-C(Cl)=N-OH, the nitrile oxide precursor
+457	distannane	[Sn;D4:1]-[Sn;D4]	[Sn:1]-[Sn](-[C])(-[C])-[C]	CCCC[Sn](CCCC)(CCCC)[Sn](CCCC)(CCCC)CCCC	CCCC[Sn](Cl)(CCCC)CCCC		R3Sn-SnR3: one tin is transferred
+458	trialkyltin_halide	[Cl,Br,I;D1]-[Sn;D4:1]	[Cl]-[Sn:1]	CCCC[Sn](Cl)(CCCC)CCCC	CCCC[Sn](CCCC)(CCCC)[Sn](CCCC)(CCCC)CCCC		R3SnCl, the stannyl electrophile for an organolithium
+459	activated_aza_ortho_sulfoxide	[C;z1]-[S;D3](=[O;D1])-;!@[C;a;r6:1]:[N;a;D2;h0;r6;M]	[C]-[S](=[O])-[C:1]	CS(=O)c1ncccn1	CS(=O)(=O)c1ncccn1,CS(=O)c1ccccc1		2-(alkylsulfinyl)azine, the SNAr electrophile
+460	activated_azole_sulfoxide	[C;z1]-[S;D3](=[O;D1])-;!@[C;a;r5:1](:[N;a;D2;h0;r5;M]):[N,O,S;a;r5;M]	[C]-[S](=[O])-[C:1]	CS(=O)c1nc2ccccc2o1	CS(=O)(=O)c1nc2ccccc2o1		2-(alkylsulfinyl)azole or benzazole, the SNAr electrophile
+461	secondary_amine_alpha_ch	[N;D2;z1;x0:1]-[C;z1;h1,h2:2]	[N:1]-[C:2]	C1CNc2ccccc21	CN(C)C,CC(=O)NC		a secondary amine N-H beside a C-H: the pair an oxidant takes to the imine
+462	fluoroalkyl_carbinol	[O;D1;z1:1]-[C;z1;h1,h2:2]-[C;D4;M](-[F;M])(-[F;M])-[F;M]	[O:1]-[C:2]	OC(C)C(F)(F)F	OC(C)C,OC(C)(C)C(F)(F)F		a carbinol beside CF3: its oxidation product is recorded as the gem-diol
+463	alkyl_lithium	[Li;D1]-[C;z1:1]	[Li]-[C:1]	CCCC[Li]	CCCC[Mg]Br		R-Li, the organolithium as a reagent
+464	aryl_lithium	[Li;D1]-[C;a:1]	[Li]-[C:1]	[Li]c1ccccc1	CCCC[Li]		Ar-Li
+465	o_aminoaryl_ester	[N;D1;z1;x0:1]-[C;a:2]:[C;a:3]-[C;z2;x2;D3:4](=[O:5])-[O;D2;x0]-[C;z1]	[N:1]-[C:2]:[C:3]-[C:4](=[O:5])-[O]-[C]	COC(=O)c1ccccc1N	COC(=O)c1cccc(N)c1,NC(=O)c1ccccc1N		an anthranilate ester and its heteroaryl kin, the alkoxy leaving
+466	phosphoryl_chloride	[Cl;D1]-[P;D4:1]=[O;D1:2]	[Cl]-[P:1]=[O:2]	CCOP(=O)(Cl)OCC	CCOP(=O)(OCC)OCC		R2P(=O)Cl, the phosphorochloridate or phosphoramidochloridate (ProTide) electrophile
+467	s_alkyl_isothiourea	[C;z1]-[S;D2;!R]-[C;z2;D3;x3:1](=[N:2])-[N:3]	[C]-[S]-[C:1](=[N:2])-[N:3]	CSC(=N)N	CSC(=O)N,NC(N)=S		S-alkyl isothiourea, the guanylating agent: the thiol leaves
+468	o_alkynyl_aniline	[N;D1,D2;z1;x0:1]-[C;a:2]:[C;a:3]-[C;z3:4]#[C;z3:5]	[N:1]-[C:2]:[C:3]-[C:4]#[C:5]	CC#Cc1ccccc1N	CC#Cc1cccc(N)c1		o-alkynyl aniline or aminoazine, the cyclization substrate for 2-substituted indoles
+469	o_haloaryl_carbonyl	[F,Cl;D1]-[C;a:1]:[C;a:2]-[C;z2;x1;D2,D3:3]=[O;D1:4]	[F]-[C:1]:[C:2]-[C:3]=[O:4]	O=Cc1ccccc1F	O=Cc1cccc(F)c1,OC(=O)c1ccccc1F		o-fluoro or o-chloro aryl aldehyde or ketone: SNAr then condensation
+470	beta_ketonitrile	[O;z2;x0:1]=[C;D3;x1;z2:2]-[C;z1;D2,D3;x0:3]-[C;z3;D2:4]#[N;D1:5]	[O:1]=[C:2]-[C:3]-[C:4]#[N:5]	CC(=O)CC#N	CC(=O)CC(=O)C,CCC#N		R-CO-CH2-CN, the 5-aminopyrazole partner of a hydrazine
+471	o_hydroxyanilide	[O;D1;z1:1]-[C;a:2]:[C;a:3]-[N;D2;z1;x0:4]-[C;z2;x2;D3:5]=[O;D1]	[O:1]-[C:2]:[C:3]-[N:4]-[C:5]=[O]	CC(=O)Nc1ccccc1O	CC(=O)Nc1cccc(O)c1		o-hydroxy anilide, the benzoxazole cyclodehydration substrate
+472	amine_alpha_ch2	[C;z1;M]-[N;D3;z1;x0:1](-[C;z1;M])-[C;z1;D2;h2;x1:2]	[N:1]-[C:2]	CN1CCCC1	CC(=O)N1CCCC1,CNC		a tertiary amine N-CH2, oxidized to the lactam by RuO4
+473	carbamate_alpha_ch2	[N;D3;z1:1](-[C;z2;x3;M](=[O;M])-[O;M])-[C;z1;D2;h2;x1:2]	[N:1]-[C:2]	O=C(OC)N1CCCC1	CN1CCCC1,CC(=O)N1CCCC1		an N-CH2 of a carbamate-protected amine, oxidized to the imide by RuO4
+474	n_amino_azinium_amine	[N;D1;z1;x1:1]-[N;a;D3;+:2]:[C;a:3]-[N;D1;z1;x0:4]	[N:1]-[N;+:2]:[C:3]-[N:4]	Nc1cccc[n+]1N	Nc1ccccn1,Nc1ccc[n+](N)c1		1,2-diaminoazinium, the N-amination product of a 2-aminoazine
+475	azinyl_acyl_thiourea	[C;a:1](:[N;a;D2:2])-[N;D2;z1:3]-[C;z2;D3:4](=[S;D1])-[N;D2;z1:5]-[C;z2;x3](=[O])-[O]-[C]	[C:1](:[N:2])-[N:3]-[C:4](=[S])-[N:5]-[C](=[O])-[O]-[C]	CCOC(=O)NC(=S)Nc1ccccn1	CCOC(=O)NC(=S)Nc1ccccc1		N-alkoxycarbonyl N'-(2-azinyl) thiourea; NH2OH closes it to the 2-amino[1,2,4]triazolo[1,5-a]azine
+476	o_acyl_amidoxime	[N;D1;z1:1]-[C;z2;D3:2]=[N;D2:3]-[O;D2:4]-[C;z2;x2;D3:5]=[O;D1]	[N:1]-[C:2]=[N:3]-[O:4]-[C:5]=[O]	CC(N)=NOC(C)=O	CC(N)=NO,CC(=O)OC		O-acyl amidoxime, the 1,2,4-oxadiazole cyclodehydration substrate
+477	sulfinyl_aldimine	[C;z2;D2:1]=[N;D2;z2:2]-[S;D3:3]=[O;D1:4]	[C:1]=[N:2]-[S:3]=[O:4]	CC(C)(C)S(=O)N=Cc1ccccc1	CC(C)(C)S(=O)N=C(C)c1ccccc1		an N-sulfinyl aldimine: its reduction makes no stereocentre
+478	isothiocyanato_acrylate	[S;D1:7]=[C;D2:1]=[N;D2:2]-[C;z2:3]=[C;z2:4]-[C;z2;x2;D3:5](=[O;D1:6])-[O;D2]-[C]	[S:7]=[C:1]=[N:2]-[C:3]=[C:4]-[C:5](=[O:6])-[O]-[C]	CCOC(=O)C(C)=C(C)N=C=S	CCOC(=O)C(C)=C(C)N,CCN=C=S		a beta-isothiocyanato alpha,beta-unsaturated ester: an amine closes the 2-thioxopyrimidin-4-one
+479	enamino_ester	[N;D1;z1:1]-[C;z2:2]=[C;z2:3]-[C;z2;x2;D3:4](=[O;D1:5])-[O;D2]-[C]	[N:1]-[C:2]=[C:3]-[C:4](=[O:5])-[O]-[C]	CCOC(=O)C=C(C)N	CCOC(=O)C=C(C)NC,CCOC(=O)CC(C)N		a beta-amino alpha,beta-unsaturated ester with an NH2, the alkoxy leaving
+480	n_amino_ring_n	[N;D1;z1;x1]-;!@[N;D3;R:1]	[N]-[N:1]	Nn1cccc1	NNc1ccccc1,CN(C)N		an N-amino ring nitrogen (N-amino azole, azinone, azinium): the NH2 leaves
+481	azolo_pyrazine	[N;a;D3;r5;r6:1]1:[C;a;R1;r6:2]:[C;a;R1;r6:3]:[N;a;D2;R1;r6:4]:[C;a;R1;r6:5]:[C;a;D3;r5;r6:6]:1	[N:1]1:[C:2]:[C:3]:[N:4]:[C:5]:[C:6]:1	c1cn2ccncc2n1	c1cn2ccccc2n1,c1cnc2ccccc2n1		the pyrazine ring of an azolo[1,2-a]pyrazine, the bridgehead N numbered 1
+482	pyrazine_ring	[N;a;D2;h0;R1:1]1:[C;a;R1:2]:[C;a;R1:3]:[N;a;D2;h0;R1:4]:[C;a;R1:5]:[C;a;R1:6]:1	[N:1]1:[C:2]:[C:3]:[N:4]:[C:5]:[C:6]:1	Cc1cnccn1	Cc1ccccn1,c1ccc2nccnc2c1		an unfused pyrazine
+483	benzo_pyridine_ring_c	[N;a;D2;h0;R1:1]1:[C;a;R1:2]:[C;a;R2:3]:[C;a;R2:4]:[C;a;R1:5]:[C;a;R1:6]:1	[N:1]1:[C:2]:[C:3]:[C:4]:[C:5]:[C:6]:1	c1ccc2cnccc2c1	c1ccc2ncccc2c1,Cc1ccccn1		the pyridine ring of an isoquinoline or its aza kin, the N one atom from the fusion
+484	pyridinium_ring	[N;a;D3;x0;+;R1:1]1:[C;a;R1:2]:[C;a;R1:3]:[C;a;R1:4]:[C;a;R1:5]:[C;a;R1:6]:1	[N;+:1]1:[C:2]:[C:3]:[C:4]:[C:5]:[C:6]:1	C[n+]1ccccc1	c1ccncc1,[O-][n+]1ccccc1		an unfused N-alkyl or N-aryl pyridinium, the counter-ion apart
+485	benzo_pyridinium_ring	[N;a;D3;x0;+;R1:1]1:[C;a;R1:2]:[C;a;R1:3]:[C;a;R1:4]:[C;a;R2:5]:[C;a;R2:6]:1	[N;+:1]1:[C:2]:[C:3]:[C:4]:[C:5]:[C:6]:1	C[n+]1cccc2ccccc21	c1ccc2ncccc2c1,C[n+]1ccccc1		an N-alkyl quinolinium
+486	carbonyl_alpha_ch2	[C;z1;h2:1]-[C;z2,z3;x1,x2;M]=,#[O,N;M]	[C:1]	CC(=O)CCC	CC(C)C(C)=O,CCCC		a CH2 beside a carbonyl or nitrile, the site of a double alkylation
+487	1_3_dihalopropane	[Cl,Br,I;D1]-[C;z1;D2;x1:1]-[C;z1:2]-[C;z1;D2;x1:3]-[Cl,Br,I;D1]	[Cl]-[C:1]-[C:2]-[C:3]-[Cl]	BrCCCBr	BrCCBr,BrCCCCBr		1,3-dihalopropane
+488	1_4_dihalobutane	[Cl,Br,I;D1]-[C;z1;D2;x1:1]-[C;z1:2]-[C;z1:3]-[C;z1;D2;x1:4]-[Cl,Br,I;D1]	[Cl]-[C:1]-[C:2]-[C:3]-[C:4]-[Cl]	BrCCCCBr	BrCCCBr,BrCCCCCBr		1,4-dihalobutane
+489	1_5_dihalopentane	[Cl,Br,I;D1]-[C;z1;D2;x1:1]-[C;z1:2]-[C;z1:3]-[C;z1:4]-[C;z1;D2;x1:5]-[Cl,Br,I;D1]	[Cl]-[C:1]-[C:2]-[C:3]-[C:4]-[C:5]-[Cl]	BrCCCCCBr	BrCCCCBr,BrCCN(CCBr)C		1,5-dihalopentane
+490	bis_haloethyl_heteroatom	[Cl,Br,I;D1]-[C;z1;D2;x1:1]-[C;z1;D2:2]-[N,O;z1;D2,D3:3]-[C;z1;D2:4]-[C;z1;D2;x1:5]-[Cl,Br,I;D1]	[Cl]-[C:1]-[C:2]-[N:3]-[C:4]-[C:5]-[Cl]	ClCCN(CCCl)Cc1ccccc1	ClCCNC,BrCCCCCBr		a bis(2-haloethyl) amine, carbamate or ether: the piperidine or tetrahydropyran ring former
+491	benzo_pyrrole_ring	[N;a;D2,D3;r5:1]1:[C;a;R1;r5:2]:[C;a;R1;r5:3]:[C;a;R2:4]:[C;a;R2:5]:1	[N:1]1:[C:2]:[C:3]:[C:4]:[C:5]:1	c1ccc2[nH]ccc2c1	c1ccc2[nH]ncc2c1,c1cc[nH]c1		the pyrrole ring of an indole or azaindole
+492	pyrrole_ring	[N;a;D2,D3;r5:1]1:[C;a;R1:2]:[C;a;R1:3]:[C;a;R1:4]:[C;a;R1:5]:1	[N:1]1:[C:2]:[C:3]:[C:4]:[C:5]:1	Cc1ccc[nH]1	c1ccc2[nH]ccc2c1,c1cn[nH]c1		an unfused pyrrole
+493	n_cyanoethyl_azole	[N;a:1]-;!@[C;D2;z1]-[C;D2;z1]-[C;z3]#[N;D1]	[N:1]-[C]-[C]-[C]#[N]	N#CCCn1ccnn1	N#CCCN(C)C,N#CCCc1ccccc1		a 2-cyanoethyl azole nitrogen: base removes it by retro-Michael
+494	n_hydroxymethyl_azole	[N;a:1]-;!@[C;D2;z1;x2]-[O;D1]	[N:1]-[C]-[O]	OCn1ccnc1	COCn1ccnc1,OCc1ccccc1		an N-hydroxymethyl azole: the formaldehyde adduct
+495	diacylhydrazine	[O;D1:1]=[C;z2;x2;D3:2]-[N;D2;z1:3]-[N;D2;z1:4]-[C;z2;x2;D3:5]=[O;D1]	[O:1]=[C:2]-[N:3]-[N:4]-[C:5]=[O]	CC(=O)NNC(=O)c1ccccc1	CC(=O)NNc1ccccc1,CC(=O)NC(C)=O		an N,N'-diacylhydrazine, the 1,3,4-oxadiazole cyclodehydration substrate
+496	acylamino_amide	[O;D1]=[C;z2;x2;D3:1]-[N;D2;z1:2]-[C;z1:3]-[C;z2;x2;D3:4](=[O;D1:5])-[N;D1,D2;z1;x0:6]	[O]=[C:1]-[N:2]-[C:3]-[C:4](=[O:5])-[N:6]	CC(=O)NC1(CC1)C(N)=O	CC(=O)NCC(=O)OC,CC(=O)NCCC(N)=O		an alpha-acylamino amide: base closes it to the imidazol-4(5H)-one
+497	n_substituted_amidine	[N;D1;x0:1]~[C;D3;z2;x2:2]~[N;D2;x0:3]-[C;M]	[N:1]=[C:2]-[N:3]	CC(N)=Nc1ccccc1	CC(N)=N,CC(=O)Nc1ccccc1		an N-substituted amidine with a free NH2
+498	beta_ketoester_ch	[O;D1;z2]=[C;z2;x1:1]-[C;z1;D2,D3;h1,h2:2]-[C;z2;x2:3](=[O;D1:4])-[O;D2;M]-[C;M]	[O]=[C:1]-[C:2]-[C:3]=[O:4]	CC(=O)CC(=O)OC	CC(=O)C(C)(C)C(=O)OC,CC(=O)CC(C)=O		a beta-ketoester with an alpha C-H, the alkoxy kept: the vinyl chloride substrate
+499	ester_alkoxy	[O;D1;z2;x0]=[C;D3;x2;z2]-;!@[O;D2;x0:1]-[C;z1:2]	[C](-[C])(=[O])-[O:1]-[C:2]	CC(=O)OCc1ccccc1	CC(=O)Oc1ccccc1,O=C1CCCO1,CC(=O)O		the alkyl oxygen of an acyclic ester, the acyl leaving
+500	vinyl_azine	[C;z2;D1:1]=[C;z2;D2:2]-[C;a:3]:[N;a;D2;M]	[C:1]=[C:2]-[C:3]	C=Cc1ccccn1	C=Cc1ccccc1,C=Cc1cccnc1		a 2-vinyl azine, the conjugate acceptor
+501	nitrile_alpha_ch	[C;z1;x0;h1,h2:1]-[C;z3;M]#[N;D1;M]	[C:1]	CCC#N	CC(C)(C)C#N,CCC(C)=O		the alpha C-H of a nitrile
+502	aryl_acetonitrile	[C;z1;D2;h2:1](-[C;a;M])-[C;z3;M]#[N;D1;M]	[C:1]	N#CCc1ccccc1	N#CCC,N#CC(C)c1ccccc1		Ar-CH2-CN, the arylogous active methylene
+503	azinyl_methyl	[C;D1;z1:1]-[C;a;M]:[N;a;D2;M]	[C:1]	Cc1ccccn1	Cc1ccccc1,Cc1cccnc1		the methyl alpha or gamma to a ring N
+504	anilinomethylene_ester	[C;a;D2:1]:[C;a:2]-[N;D2;z1:3]-[C;z2;D2:4]=[C;z2:5]-[C;z2;x2;D3:6](=[O;D1:7])-[O;D2]-[C]	[C:1]:[C:2]-[N:3]-[C:4]=[C:5]-[C:6](=[O:7])-[O]-[C]	CCOC(=O)C(=CNc1ccccc1)C(=O)OCC	CCOC(=O)C=CNC,CCOC(=O)CCNc1ccccc1		an anilinomethylene malonate or acrylate with a free ortho C-H: the Gould-Jacobs substrate

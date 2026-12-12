@@ -289,7 +289,7 @@ _DELIBERATE_DELETIONS = {
     'acid_chlorination': {1, 3},         # the acid hydroxyl O (:3) or the carboxylate O- (:1), replaced by Cl
     'deaminative_coupling': {1},         # the amine nitrogen, lost as the C-N bond becomes C-C
     'deaminative_bromination': {1},      # the amine nitrogen, replaced by Br
-    'deoxychlorination': {1},            # the hydroxyl O, replaced by Cl
+    'deoxychlorination': {1, 3},         # the hydroxyl O (:1) or the amide O (:3), replaced by Cl
     'acid_to_alcohol': {3},              # the carboxylic acid hydroxyl O, released as water
     'deoxygenative_coupling': {1},       # the alcohol oxygen, the whole point of the coupling
     'decarboxylative_coupling': {1, 2, 3},  # the carboxyl carbon and its oxygen, leaving as CO2 -- which
@@ -335,7 +335,30 @@ _DELIBERATE_DELETIONS = {
     'imidazopyridine': {1, 3},
     'benzimidazole': {1, 2, 3},
     'paal_knorr': {1, 6},
-    'oxadiazole': {2, 3},
+    'oxadiazole': {1, 2, 3},             # the acid or ester oxygens; an ester's carbonyl O is its :1
+    'benzoxazole': {1, 2, 3},
+    'hantzsch_thiazole': {1},            # the ketone oxygen
+    'oxazole_formation': {1},
+    'imidazole_formation': {1},
+    'aminopyrazole_formation': {1},
+    'indazole_formation': {4},           # the aryl carbonyl oxygen
+    'quinazolinone_formation': {1},      # the aldehyde oxygen
+    'triazolopyridine_formation': {1, 2, 3, 4, 6},  # the acid, acyl or aldehyde oxygens, or the NH2OH oxygen
+    'triazole_formation': {3},           # the amide oxygen
+    'amide_to_tetrazole': {3},
+    'reductive_lactamization': {2, 3, 4, 5},  # both nitro oxygens, and a carbamate's alkoxy (:4, :5)
+    'mannich': {1},                      # the formaldehyde oxygen
+    'carbene_cyclopropanation': {2, 3},  # the diazo nitrogens, leaving as N2
+    'azide_to_amine': {2, 3},            # the two terminal azide nitrogens, leaving as N2
+    'amide_dehydration': {3},            # the primary amide oxygen, leaving as water
+    'amidine_formation': {3},            # the amide oxygen, activated and displaced
+    'thionation': {1},                   # the carbonyl oxygen, replaced by sulfur
+    'n_oxide_reduction': {2},            # the N-oxide oxygen
+    'nitrile_to_aldehyde': {1},          # the nitrile nitrogen, hydrolysed off the imine
+    'n_hydroxy_esterification': {3},     # the acid hydroxyl O, activated and displaced
+    'grignard': {1},                     # the nitrile nitrogen, hydrolysed off the ketimine
+    'oxime_reduction': {1},              # the oxime oxygen
+    'deamination': {1},                  # the aniline nitrogen, leaving as N2 from the diazonium
 }
 
 

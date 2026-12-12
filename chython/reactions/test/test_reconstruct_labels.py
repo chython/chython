@@ -207,6 +207,7 @@ INSTALLED = [
     ('CI.CS(=O)(=O)NCc1ccccc1>>CN(Cc1ccccc1)S(C)(=O)=O', 'react:amide_n_alkylation'),
     ('CCOC(=O)C(F)(F)Br.Oc1ccccc1>>CCOC(=O)C(F)(F)Oc1ccccc1', 'react:difluoroalkylation'),
     ('FC(F)OS(=O)(=O)C(F)(F)F.Oc1ccccc1>>FC(F)Oc1ccccc1', 'react:difluoromethylation'),
+    ('COS(=O)(=O)OC.Oc1ccccc1>>COc1ccccc1', 'react:phenol_alkylation'),
     ('CS(=O)(=O)F.C1COCCN1>>CS(=O)(=O)N1CCOCC1', 'react:sulfonyl_fluoride_sulfonamide_formation'),
     ('CS(=O)(=O)OS(C)(=O)=O.OCC1CCCCC1>>CS(=O)(=O)OCC1CCCCC1', 'react:anhydride_sulfonylation'),
     ('C[C@@H]1CCC[C@H](Br)O1.OCc1ccccc1>>c1cc(ccc1)CO[C@@H]1CCC[C@@H](C)O1', 'react:glycosylation'),
@@ -219,7 +220,6 @@ INSTALLED = [
     ('CC(C)(C)[Si](C)(C)Cl.OCC1CCCCC1>>CC(C)(C)[Si](C)(C)OCC1CCCCC1', 'protect:hydroxyl_tbs'),
     ('C[Si](C)(C)CCOCCl.c1cn[nH]c1>>C[Si](C)(C)CCOCn1cccn1', 'protect:azole_sem'),
     ('C1=COCCC1.OCC1CCCCC1>>C(OC1CCCCO1)C1CCCCC1', 'protect:hydroxyl_thp'),
-    ('COS(=O)(=O)OC.Oc1ccccc1>>COc1ccccc1', 'protect:phenol_methyl'),
     # no reagent recorded: the protection answers
     ('Oc1ccccc1>>O=S(=O)(Oc1ccccc1)C(F)(F)F', 'protect:phenol_triflyl'),          # the row's agent, unrecorded
     ('O=C1CCCCC1>>O=S(=O)(OC1=CCCCC1)C(F)(F)F', 'protect:enol_triflyl'),

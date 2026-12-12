@@ -2063,3 +2063,241 @@ id	name	groups	product	ring_sizes	probe	description
 1948	mitsunobu	hetero_methanol,azolone	[A:2]-[A:101]-[A:102](-[A:103])=[A:104]		CCOP(=O)(CO)OCC.O=C1C=C(C)ON1>>O(CP(OCC)(OCC)=O)c1noc(C)c1	A hydroxymethyl phosphonate or sulfone onto the lactam O of an isoxazolone or pyrazolone (Mitsunobu)
 1949	mitsunobu	hetero_methanol,azolone_vinylogous	[A:2]-[A:101]-[A:102]=[A:103]-[A:104]=[A:105]		CCOP(=O)(CO)OCC.O=C1C=C(C)NN1C>>C(P(OCC)(OCC)=O)Oc1n(nc(c1)C)C	A hydroxymethyl phosphonate or sulfone onto the O of a 1-substituted pyrazol-5-one (Mitsunobu)
 1950	mitsunobu	hetero_methanol,enol	[A:2]-[A:101]-[A:102]=[A:103]		CCOP(=O)(CO)OCC.OC1=CC(=O)N(C)C=C1>>O=P(OCC)(COC=1C=CN(C(C=1)=O)C)OCC	A hydroxymethyl phosphonate or sulfone onto an enol, giving the enol ether (Mitsunobu)
+# --- azides, heterocumulene additions, boron, carbonylation, heterocycle closures, ring saturation ------
+1951	azidation	alkyl_halide	[A@~:1]-[N]=[N;+]=[N;-]		C[C@H](Br)CC>>[N-]=[N+]=N[C@@H](CC)C	RX -> RN3 (NaN3, SN2)
+1952	azidation	alkyl_sulfonate	[A@~:1]-[N]=[N;+]=[N;-]		C[C@@H](CC)OS(C)(=O)=O>>[N-]=[N+]=N[C@@H](CC)C	ROMs -> RN3 (NaN3, SN2)
+1953	azidation	aryl_halide	[A:1]-[N]=[N;+]=[N;-]		Ic1ccccc1>>c1cc(ccc1)N=[N+]=[N-]	ArX -> ArN3 (NaN3, Cu or SNAr)
+1954	sandmeyer	primary_aniline	[A:2]-[A:1]=[N;+]=[N;-]		Nc1ccccc1>>c1cc(ccc1)N=[N+]=[N-]	ArNH2 -> ArN3 through the diazonium (NaNO2 or tBuONO, then NaN3 or TMSN3)
+1955	diazo_transfer	primary_amine	[A:2]-[A:1]=[N;+]=[N;-]		CCCN>>C(N=[N+]=[N-])CC	RNH2 -> RN3 (imidazole-1-sulfonyl azide, FSO2N3, TfN3)
+1956	azide_to_amine	azide	[A:1]		CCCN=[N+]=[N-]>>C(N)CC	RN3 -> RNH2 (Staudinger PPh3/H2O, H2/Pd, Zn)
+1957	amide_dehydration	primary_amide	[A:2]#[A:1]		CCC(N)=O>>C(CC)#N	RCONH2 -> RCN (POCl3, TFAA, Burgess)
+1958	thionation	amide_carbonyl	[S]=[A:2]-[A:3]		CC(=O)NC>>CC(NC)=S	amide, lactam -> thioamide (Lawesson, P4S10)
+1959	thionation	ketone	[S]=[A:2]		CC(=O)CC>>C(C)C(C)=S	R2C=O -> R2C=S (Lawesson, P4S10)
+1960	thionation	alkoxy_ester	[S]=[A:2]-[A:3]		CCC(=O)OC>>C(C)C(=S)OC	RCOOR' -> RC(=S)OR' (Lawesson)
+1961	isothiocyanate_formation	primary_aniline	[A:2]-[A:1]=[C]=[S]		Nc1ccccc1>>C(=Nc1ccccc1)=S	ArNH2 -> ArNCS (thiophosgene, TCDI, CS2)
+1962	isothiocyanate_formation	primary_amine	[A:2]-[A:1]=[C]=[S]		CCCN>>C(CC)N=C=S	RNH2 -> RNCS
+1963	isocyanate_formation	primary_aniline	[A:2]-[A:1]=[C]=[O]		Nc1ccccc1>>C(=Nc1ccccc1)=O	ArNH2 -> ArNCO (triphosgene, phosgene)
+1964	isocyanate_formation	primary_amine	[A:2]-[A:1]=[C]=[O]		CCCN>>C(CC)N=C=O	RNH2 -> RNCO (triphosgene)
+1965	boronate_hydrolysis	aryl_boronic_ester	[A:1]-[B](-[O])-[O]		CC1(C)OB(c2ccccc2)OC1(C)C>>B(O)(c1ccccc1)O	ArBpin -> ArB(OH)2 (NaIO4, acid, KHF2 then hydrolysis)
+1966	boronate_hydrolysis	alkyl_boronic_ester	[A:1]-[B](-[O])-[O]		CC1(C)OB(CCCC)OC1(C)C>>B(O)(CCCC)O	RBpin -> RB(OH)2
+1967	boronic_oxidation	aryl_boronic_acid	[A:1]-[O]		OB(O)c1ccccc1>>c1c(O)cccc1	ArB(OH)2 -> ArOH (H2O2, oxone)
+1968	boronic_oxidation	aryl_boronic_ester	[A:1]-[O]		CC1(C)OB(c2ccccc2)OC1(C)C>>c1c(O)cccc1	ArBpin -> ArOH
+1969	boronic_oxidation	alkyl_boronic_acid	[A:1]-[O]		OB(O)CCCC>>C(O)CCC	RB(OH)2 -> ROH
+1970	boronic_oxidation	alkyl_boronic_ester	[A:1]-[O]		CC1(C)OB(CCCC)OC1(C)C>>C(O)CCC	RBpin -> ROH
+1971	protodeboronation	aryl_boronic_acid	[A:1]		OB(O)c1ccccc1>>c1ccccc1	ArB(OH)2 -> ArH
+1972	protodeboronation	aryl_boronic_ester	[A:1]		CC1(C)OB(c2ccccc2)OC1(C)C>>c1ccccc1	ArBpin -> ArH
+1973	n_oxide_reduction	azine_n_oxide	[A:1]		[O-][n+]1ccccc1>>c1ccccn1	pyridine N-oxide -> pyridine (PCl3, Zn, H2)
+1974	deoxychlorination	azine_n_oxide_alpha_ch	[Cl;D1]-[A:1]:[A:2]		[O-][n+]1ccccc1>>c1cccnc1Cl	pyridine N-oxide -> 2-chloropyridine (POCl3)
+1975	snar_activated	activated_aza_ortho_halide	[F;D1]-[A:1]		Clc1ccccn1>>c1cccnc1F	activated ArX -> ArF (KF, CsF): halide beside a ring N
+1976	snar_activated	activated_aza_para_halide	[F;D1]-[A:1]		Clc1ccncc1>>c1cc(F)ccn1	activated ArX -> ArF (KF, CsF): halide para to a ring N
+1977	snar_activated	activated_nitro_ortho_halide	[F;D1]-[A:1]		Clc1ccccc1[N+](=O)[O-]>>Fc1c([N+](=O)[O-])cccc1	activated ArX -> ArF (KF, CsF): halide ortho to a nitro
+1978	snar_activated	activated_nitro_para_halide	[F;D1]-[A:1]		Clc1ccc(cc1)[N+](=O)[O-]>>c1(F)ccc([N+]([O-])=O)cc1	activated ArX -> ArF (KF, CsF): halide para to a nitro
+1979	snar_activated	activated_azole_halide	[F;D1]-[A:1]		Clc1nc2ccccc2s1>>c1c2c(sc(F)n2)ccc1	activated ArX -> ArF (KF, CsF): a 2-haloazole
+1980	snar_activated	activated_aza_ortho_halide	[I;D1]-[A:1]		Clc1ccccn1>>c1cccnc1I	activated ArCl -> ArI (NaI, HI): halide beside a ring N
+1981	snar_activated	activated_aza_para_halide	[I;D1]-[A:1]		Clc1ccncc1>>c1cc(I)ccn1	activated ArCl -> ArI (NaI, HI): halide para to a ring N
+1982	cu_trifluoromethylation	aryl_iodide	[A:1]-[C](-[F])(-[F])-[F]		Ic1ccccc1>>c1c(C(F)(F)F)cccc1	ArI -> ArCF3 (FSO2CF2CO2Me/CuI, CF3Cu)
+1983	cu_trifluoromethylation	aryl_bromide	[A:1]-[C](-[F])(-[F])-[F]		Brc1ccccc1>>c1c(C(F)(F)F)cccc1	ArBr -> ArCF3
+1984	alkyne_desilylation	alkynyl_silane	[A:1]#[A:2]		C[Si](C)(C)C#CCC>>C(#C)CC	R-C#C-TMS -> R-C#CH (K2CO3/MeOH, TBAF)
+1985	ester_to_aldehyde	ester	[A:2]=[A:1]		CCC(=O)OC>>C(CC)=O	RCOOR' -> RCHO (DIBAL, -78 C)
+1986	weinreb_reduction	weinreb_amide	[A:2]=[A:1]		CCC(=O)N(C)OC>>C(CC)=O	RCON(OMe)Me -> RCHO (DIBAL, LiAlH4)
+1987	nitrile_to_aldehyde	nitrile	[A:2]=[O]		CCC#N>>C(CC)=O	RCN -> RCHO (DIBAL, Raney Ni/HCOOH)
+1988	difluoromethylation	phenol	[A:2]-[A:1]-[C](-[F])-[F]		Oc1ccccc1>>c1(ccccc1)OC(F)F	ArOH -> ArOCHF2 (ClCF2CO2Na, FSO2CF2CO2H, BrCF2PO(OEt)2)
+1989	difluoromethylation	primary_alcohol	[A:2]-[A:1]-[C](-[F])-[F]		OCC>>C(OCC)(F)F	RCH2OH -> RCH2OCHF2 (ClCF2CO2Na, FSO2CF2CO2H, BrCF2PO(OEt)2)
+1990	difluoromethylation	secondary_alcohol	[A:2]-[A:1]-[C](-[F])-[F]		OC(C)C>>O(C(F)F)C(C)C	R2CHOH -> R2CHOCHF2 (ClCF2CO2Na, FSO2CF2CO2H, BrCF2PO(OEt)2)
+1991	thiourea_synthesis	isothiocyanate,primary_amine	[A:1]-[A:2](=[A:3])-[A:101]-[A:102]		CCN=C=S.CCN>>N(CC)C(=S)NCC	RNCS + primary amine -> thiourea
+1992	thiourea_synthesis	isothiocyanate,secondary_amine	[A:1]-[A:2](=[A:3])-[A:101](-[A:102])-[A:103]		CCN=C=S.CNC>>S=C(NCC)N(C)C	RNCS + secondary amine -> thiourea
+1993	thiourea_synthesis	isothiocyanate,primary_aniline	[A:1]-[A:2](=[A:3])-[A:101]-[A:102]		CCN=C=S.Nc1ccccc1>>c1c(NC(NCC)=S)cccc1	RNCS + primary aniline -> thiourea
+1994	thiourea_synthesis	isothiocyanate,secondary_aniline	[A:1]-[A:2](=[A:3])-[A:101](-[A:102])-[A:103]		CCN=C=S.CNc1ccccc1>>c1ccc(N(C)C(NCC)=S)cc1	RNCS + secondary aniline -> thiourea
+1995	thiourea_synthesis	isothiocyanate,biaryl_aniline	[A:1]-[A:2](=[A:3])-[A:101](-[A:102])-[A:103]		CCN=C=S.c1ccc(Nc2ccccc2)cc1>>c1(ccccc1)N(c1ccccc1)C(=S)NCC	RNCS + biaryl aniline -> thiourea
+1996	urea_synthesis	sulfonyl_isocyanate,primary_amine	[A:1]-[A:2](=[A:3])-[A:101]-[A:102]		O=C=NS(=O)(=O)c1ccc(Cl)cc1.CCN>>C(NC(NS(=O)(=O)c1ccc(Cl)cc1)=O)C	RSO2NCO + primary amine -> sulfonylurea
+1997	urea_synthesis	sulfonyl_isocyanate,secondary_amine	[A:1]-[A:2](=[A:3])-[A:101](-[A:102])-[A:103]		O=C=NS(=O)(=O)c1ccc(Cl)cc1.CNC>>N(C(=O)N(C)C)S(c1ccc(Cl)cc1)(=O)=O	RSO2NCO + secondary amine -> sulfonylurea
+1998	urea_synthesis	sulfonyl_isocyanate,primary_aniline	[A:1]-[A:2](=[A:3])-[A:101]-[A:102]		O=C=NS(=O)(=O)c1ccc(Cl)cc1.Nc1ccccc1>>O=S(NC(Nc1ccccc1)=O)(c1ccc(Cl)cc1)=O	RSO2NCO + primary aniline -> sulfonylurea
+1999	urea_synthesis	sulfonyl_isocyanate,secondary_aniline	[A:1]-[A:2](=[A:3])-[A:101](-[A:102])-[A:103]		O=C=NS(=O)(=O)c1ccc(Cl)cc1.CNc1ccccc1>>O=S(=O)(c1ccc(Cl)cc1)NC(N(C)c1ccccc1)=O	RSO2NCO + secondary aniline -> sulfonylurea
+2000	urea_synthesis	sulfonyl_isocyanate,biaryl_aniline	[A:1]-[A:2](=[A:3])-[A:101](-[A:102])-[A:103]		O=C=NS(=O)(=O)c1ccc(Cl)cc1.c1ccc(Nc2ccccc2)cc1>>N(c1ccccc1)(c1ccccc1)C(=O)NS(=O)(c1ccc(Cl)cc1)=O	RSO2NCO + biaryl aniline -> sulfonylurea
+2001	urea_synthesis	silyl_isocyanate,primary_amine	[A:1]-[A:2](=[A:3])-[A:101]-[A:102]		C[Si](C)(C)N=C=O.CCN>>C(NCC)(N)=O	TMSNCO + primary amine -> the NH2 urea
+2002	urea_synthesis	silyl_isocyanate,secondary_amine	[A:1]-[A:2](=[A:3])-[A:101](-[A:102])-[A:103]		C[Si](C)(C)N=C=O.CNC>>C(N(C)C)(N)=O	TMSNCO + secondary amine -> the NH2 urea
+2003	urea_synthesis	silyl_isocyanate,primary_aniline	[A:1]-[A:2](=[A:3])-[A:101]-[A:102]		C[Si](C)(C)N=C=O.Nc1ccccc1>>c1c(NC(N)=O)cccc1	TMSNCO + primary aniline -> the NH2 urea
+2004	urea_synthesis	silyl_isocyanate,secondary_aniline	[A:1]-[A:2](=[A:3])-[A:101](-[A:102])-[A:103]		C[Si](C)(C)N=C=O.CNc1ccccc1>>c1ccccc1N(C(N)=O)C	TMSNCO + secondary aniline -> the NH2 urea
+2005	urea_synthesis	silyl_isocyanate,biaryl_aniline	[A:1]-[A:2](=[A:3])-[A:101](-[A:102])-[A:103]		C[Si](C)(C)N=C=O.c1ccc(Nc2ccccc2)cc1>>c1c(cccc1)N(c1ccccc1)C(=O)N	TMSNCO + biaryl aniline -> the NH2 urea
+2006	urea_synthesis	isocyanate,secondary_amide	[A:1]-[A:2](=[A:3])-[A:101]-[A:102]=[A:103]		CCN=C=O.O=C1CCN1>>C(NC(N1C(CC1)=O)=O)C	RNCO + an amide or lactam N-H -> acylurea
+2007	urea_synthesis	isocyanate,pyrrole	[A:1]-[A:2](=[A:3])-[A:101]		CCN=C=O.c1cc[nH]c1>>c1cn(cc1)C(NCC)=O	RNCO + an azole N-H -> azole-1-carboxamide
+2008	urea_synthesis	isocyanate,nh_sulfonamide	[A:1]-[A:2](=[A:3])-[A:101]-[A:102](=[A:103])=[A:104]		CCN=C=O.NS(=O)(=O)c1ccccc1>>c1cc(S(=O)(NC(=O)NCC)=O)ccc1	RNCO + a sulfonamide N-H -> sulfonylurea
+2009	difluoromethylation	azinone	[A:1](-[C](-[F])-[F])-[A:2](-[A:3])=[A:4]		O=C1C=CC=CN1>>c1ccnc(OC(F)F)c1	2-pyridone -> 2-(difluoromethoxy)pyridine
+2010	difluoromethylation	vinylogous_azinone	[A:1](-[C](-[F])-[F])-[A:2]=[A:3]-[A:4]=[A:5]		O=C1C=CNC=C1>>c1(ccncc1)OC(F)F	4-pyridone -> 4-(difluoromethoxy)pyridine
+2011	difluoromethylation	pyrazol_3_one	[A:1](-[C](-[F])-[F])-[A:2]=[A:3]		O=C1C=CN(C)N1>>n1(C)nc(OC(F)F)cc1	pyrazol-3-one -> 3-(difluoromethoxy)pyrazole
+2012	difluoromethylation	pyrazol_5_one	[A:1](-[C](-[F])-[F])-[A:2]=[A:5]-[A:4]=[A:3]		O=C1C=CNN1C>>n1n(c(OC(F)F)cc1)C	pyrazol-5-one -> 5-(difluoromethoxy)pyrazole
+2013	nucleophilic_fluorination	alkyl_halide	[F;D1]-[A@~:1]		C[C@H](Br)CC>>C(C)[C@H](F)C	RX -> RF (TBAF, KF/crown, [18F]KF)
+2014	alkoxycarbonylation	aryl_halide,methanol	[A:1]-[C](=[O])-[A:101]-[A:102]		Brc1ccccc1.CO>>c1(ccccc1)C(OC)=O	ArX + CO + MeOH -> ester (Pd)
+2015	alkoxycarbonylation	aryl_halide,primary_alcohol	[A:1]-[C](=[O])-[A:101]-[A:102]		Brc1ccccc1.OCC>>c1cccc(C(OCC)=O)c1	ArX + CO + RCH2OH -> ester (Pd)
+2016	alkoxycarbonylation	aryl_halide,secondary_alcohol	[A:1]-[C](=[O])-[A:101]-[A:102]		Brc1ccccc1.OC(C)C>>O=C(OC(C)C)c1ccccc1	ArX + CO + R2CHOH -> ester (Pd)
+2017	aminocarbonylation	aryl_halide,primary_amine	[A:1]-[C](=[O])-[A:101]-[A:102]		Brc1ccccc1.CCN>>c1c(cccc1)C(NCC)=O	ArX + CO + RNH2 -> amide (Pd)
+2018	aminocarbonylation	aryl_halide,secondary_amine	[A:1]-[C](=[O])-[A:101](-[A:102])-[A:103]		Brc1ccccc1.CNC>>O=C(c1ccccc1)N(C)C	ArX + CO + R2NH -> amide (Pd)
+2019	aminocarbonylation	aryl_halide,primary_aniline	[A:1]-[C](=[O])-[A:101]-[A:102]		Brc1ccccc1.Nc1ccccc1>>c1cccc(NC(c2ccccc2)=O)c1	ArX + CO + ArNH2 -> amide (Pd)
+2020	aminocarbonylation	aryl_halide,NO_dialkylhydroxylamine	[A:1]-[C](=[O])-[A:101](-[A:102])-[A:103]-[A:104]		Brc1ccccc1.CNOC>>c1ccc(C(=O)N(OC)C)cc1	ArX + CO + MeNHOMe -> amide (Pd)
+2021	n_hydroxy_esterification	carboxylic_acid,n_hydroxy_imide	[A:1](=[A:2])-[A:101]-[A:102]		CC(=O)O.ON1C(=O)CCC1=O>>O=C1N(C(CC1)=O)OC(=O)C	RCOOH + NHS or NHPI -> the active ester (EDC, DCC, T3P)
+2022	alpha_hydroxylation	alpha_ch_carbonyl	[A:1]-[O]		CCC(=O)CC>>C(C(=O)CC)(C)O	ketone alpha C-H -> C-OH (Davis oxaziridine, MoOPH, O2)
+2023	alpha_hydroxylation	amide_alpha_ch	[A:1]-[O]		CCC(=O)N(C)C>>O=C(N(C)C)C(C)O	amide or lactam alpha C-H -> C-OH (Davis oxaziridine)
+2024	orthoformate_tetrazole	primary_aniline	[A:2]-[A:1]1:[C]:[N]:[N]:[N]:1		Nc1ccccc1>>n1nnn(-c2ccccc2)c1	ArNH2 + HC(OEt)3 + NaN3 or TMSN3 -> 1-aryl-1H-tetrazole
+2025	orthoformate_tetrazole	primary_amine	[A:2]-[A:1]1:[C]:[N]:[N]:[N]:1		CCCN>>n1ncn(CCC)n1	RNH2 -> 1-alkyl-1H-tetrazole
+2026	amide_to_tetrazole	secondary_amide	[A:1]1:[A:2]:[N]:[N]:[N]:1		CC(=O)NC>>n1c(n(C)nn1)C	RCONHR' -> 1,5-disubstituted tetrazole (PCl5 or Tf2O, then TMSN3; DPPA)
+2027	triazole_formation	primary_amide	[A:2]1:[N]:[N]:[C]:[A:1]:1		NC(=O)c1ccccc1>>n1cnc(-c2ccccc2)[nH]1	RCONH2 + DMF-DMA, then N2H4 -> 3-substituted 1H-1,2,4-triazole
+2028	triazolopyridine_formation	azine_hydrazine,carboxylic_acid	[A:3]1:[A:4]:[A:101]:[A:1]:[A:2]:1		NNc1ccccn1.CC(=O)O>>n1nc(C)n2c1cccc2	2-hydrazinylazine + RCOOH -> 3-substituted [1,2,4]triazolo[4,3-a]azine (T3P, POCl3)
+2029	triazolopyridine_formation	azine_hydrazine	[A:3]1:[A:4]:[C]:[A:1]:[A:2]:1		NNc1ccccn1>>n1cn2c(cccc2)n1	2-hydrazinylazine + orthoformate -> [1,2,4]triazolo[4,3-a]azine
+2030	triazolopyridine_formation	azinyl_acylhydrazide	[A:1]1:[A:2]:[A:5]:[A:4]:[A:3]:1		O=C(NNc1ccccn1)c1ccccc1>>c1(ccccc1)-c1n2ccccc2nn1	N'-acyl 2-hydrazinylazine -> triazoloazine (POCl3, AcOH, Burgess)
+2031	triazolopyridine_formation	chloroazine,hydrazide	[A:1]1:[A:101]:[A:102]:[A:103]:[A:2]:1		Clc1ccccn1.NNC(=O)c1ccccc1>>c1(ccccc1)-c1n2ccccc2nn1	2-chloroazine + acyl hydrazide -> triazoloazine
+2032	quinazolinone_formation	o_aminoaryl_amide	[A:1]1=[C]-[A:6]-[A:4](=[A:5])-[A:3]:[A:2]-1		NC(=O)c1ccccc1N>>N=1c2c(C(NC=1)=O)cccc2	anthranilamide + orthoformate or formamide -> quinazolin-4(3H)-one
+2033	quinazolinone_formation	o_aminoaryl_amide,aldehyde	[A:1]1=[A:102]-[A:6]-[A:4](=[A:5])-[A:3]:[A:2]-1		NC(=O)c1ccccc1N.O=Cc1ccccc1>>c12c(cccc1)C(=O)NC(=N2)c1ccccc1	anthranilamide + RCHO, oxidant -> 2-substituted quinazolin-4(3H)-one
+2034	nitrile_oxide_cycloaddition	hydroximoyl_chloride,terminal_alkyne	[A:1]1:[A:2]:[A:3]:[A:102]:[A:101]:1		Cl/C(=N/O)c1ccccc1.C#CCC>>c1c(noc1CC)-c1ccccc1	R-C(Cl)=NOH + terminal alkyne -> 3,5-disubstituted isoxazole
+2035	nitrile_oxide_cycloaddition	hydroximoyl_chloride,terminal_alkene	[A:1]1=[A:2]-[A:3]-[A:102]-[A:101]-1		Cl/C(=N/O)c1ccccc1.C=CCC>>C1(CC)ON=C(c2ccccc2)C1	R-C(Cl)=NOH + terminal alkene -> 3,5-disubstituted 2-isoxazoline
+2036	nitrile_oxide_cycloaddition	aldoxime_ch,terminal_alkyne	[A:3]1:[A:2]:[A:1]:[A:102]:[A:101]:1		O/N=C/c1ccccc1.C#CCC>>c1c(noc1CC)-c1ccccc1	aldoxime + NCS or bleach, then terminal alkyne -> isoxazole
+2037	nitrile_oxide_cycloaddition	aldoxime_ch,terminal_alkene	[A:3]1=[A:2]-[A:1]-[A:102]-[A:101]-1		O/N=C/c1ccccc1.C=CCC>>C1(CC)ON=C(c2ccccc2)C1	aldoxime + NCS or bleach, then terminal alkene -> 2-isoxazoline
+2038	mannich	azole_ch,formaldehyde,secondary_amine	[A:1]-[A:102]-[A:201](-[A:202])-[A:203]		c1ccn2ccnc2c1.C=O.CNC>>CN(C)Cc1cnc2ccccn12	electron-rich azole C-H + CH2O + R2NH -> aminomethyl azole
+2039	mannich	ketone_alpha_ch,formaldehyde,secondary_amine	[A:1]=[A:2]-[A:3]-[A:102]-[A:201](-[A:202])-[A:203]		CC(=O)C.C=O.CNC>>C(CC(=O)C)N(C)C	ketone alpha C-H + CH2O + R2NH -> beta-amino ketone
+2040	weinreb	weinreb_amide,aryl_halide	[A:1]=[A:2]-[A:101]		CC(=O)N(C)OC.Brc1ccccc1>>c1(C(C)=O)ccccc1	ArX + BuLi or iPrMgCl, then the Weinreb amide -> aryl ketone
+2041	weinreb	weinreb_amide,azole_ch	[A:1]=[A:2]-[A:101]		CC(=O)N(C)OC.Cn1ccnc1>>CC(=O)c1nccn1C	azole C-H + BuLi or LDA, then the Weinreb amide -> azolyl ketone
+2042	weinreb	weinreb_amide,alkynyl_grignard	[A:1]=[A:2]-[A:101]#[A:102]		CC(=O)N(C)OC.C#C[Mg]Br>>C(C#C)(C)=O	alkynyl Grignard + Weinreb amide -> ynone
+2043	weinreb	weinreb_amide,terminal_alkyne	[A:1]=[A:2]-[A:101]#[A:102]		CC(=O)N(C)OC.C#CCC>>C(C)C#CC(C)=O	terminal alkyne + BuLi, then the Weinreb amide -> ynone
+2044	metalation_formylation	aryl_halide	[A:1]-[C]=[O]		Brc1ccccc1>>c1cc(ccc1)C=O	ArX + BuLi, then DMF -> ArCHO
+2045	metalation_formylation	azole_ch	[A:1]-[C]=[O]		Cn1ccnc1>>O=Cc1nccn1C	azole C-H + BuLi or LDA, then DMF -> azole carbaldehyde
+2046	metalation_alkylation	azole_ch,alkyl_halide	[A:1]-[A:101]		Cn1ccnc1.CI>>Cc1nccn1C	azole C-H + BuLi or LDA, then RX -> C-alkyl azole
+2047	grignard	nitrile,alkyl_grignard	[A:2](=[O])-[A:101]		CCC#N.CC[Mg]Br>>C(C(CC)=O)C	RCN + R'MgX, then hydrolysis -> ketone
+2048	grignard	nitrile,aryl_grignard	[A:2](=[O])-[A:101]		CCC#N.Br[Mg]c1ccccc1>>c1ccc(C(=O)CC)cc1	RCN + ArMgX -> aryl ketone
+2049	dmf_dma_condensation	primary_amine,dmf_dma	[A:2]-[A:1]=[A:101]-[N](-[C])-[C]		CCCN.COC(OC)N(C)C>>C(CC)N=CN(C)C	RNH2 + DMF-DMA -> N,N-dimethylformamidine
+2050	dmf_dma_condensation	primary_aniline,dmf_dma	[A:2]-[A:1]=[A:101]-[N](-[C])-[C]		Nc1ccccc1.COC(OC)N(C)C>>c1ccc(N=CN(C)C)cc1	ArNH2 + DMF-DMA -> N,N-dimethylformamidine
+2051	dmf_dma_condensation	primary_amide,dmf_dma	[A:3]=[A:2]-[A:1]=[A:101]-[N](-[C])-[C]		CCC(N)=O.COC(OC)N(C)C>>O=C(CC)N=CN(C)C	RCONH2 + DMF-DMA -> N,N-dimethylformamidine
+2052	disulfide_formation	thiol,thiol	[A:2]-[A:1]-[A:101]-[A:102]	1:5,6,7,8-60	CCS.CCCS>>C(SSCC)CC	RSH + R'SH -> RSSR' (I2, air, DMSO); intramolecular: the cyclic disulfide of a peptide
+2053	stannylation	aryl_halide,distannane	[A:1]-[A:101]		Brc1ccccc1.C[Sn](C)(C)[Sn](C)(C)C>>c1(ccccc1)[Sn](C)(C)C	ArX + R3Sn-SnR3 (Pd) -> ArSnR3
+2054	stannylation	aryl_halide,trialkyltin_halide	[A:1]-[A:101]		Brc1ccccc1.CCCC[Sn](Cl)(CCCC)CCCC>>c1cccc(c1)[Sn](CCCC)(CCCC)CCCC	ArX + BuLi, then R3SnCl -> ArSnR3
+2055	hantzsch_thiazole	alpha_haloketone,thioamide	[A:101]1:[A:3]:[A:2]:[A:103]:[A:102]:1		CC(=O)CBr.CC(N)=S>>s1cc(C)nc1C	alpha-haloketone + thioamide -> 2,4-disubstituted thiazole
+2056	hantzsch_thiazole	alpha_haloketone,nh_thiourea	[A:102]1(-[A:104]):[A:101]:[A:2]:[A:3]:[A:103]:1		CC(=O)CBr.NC(=S)Nc1ccccc1>>Cc1csc(Nc2ccccc2)n1	alpha-haloketone + thiourea -> 2-aminothiazole
+2057	snar_activated	activated_aza_ortho_sulfoxide,primary_amine	[A:1]-[A:101]-[A:102]		CS(=O)c1ncccn1.CCN>>c1(ncccn1)NCC	2-(methylsulfinyl)azine + primary amine, the sulfinate leaving
+2058	snar_activated	activated_aza_ortho_sulfoxide,secondary_amine	[A:1]-[A:101](-[A:102])-[A:103]		CS(=O)c1ncccn1.CNC>>c1cnc(N(C)C)nc1	2-(methylsulfinyl)azine + secondary amine, the sulfinate leaving
+2059	snar_activated	activated_aza_ortho_sulfoxide,primary_aniline	[A:1]-[A:101]-[A:102]		CS(=O)c1ncccn1.Nc1ccccc1>>n1c(nccc1)Nc1ccccc1	2-(methylsulfinyl)azine + primary aniline, the sulfinate leaving
+2060	snar_activated	activated_aza_ortho_sulfoxide,secondary_aniline	[A:1]-[A:101](-[A:102])-[A:103]		CS(=O)c1ncccn1.CNc1ccccc1>>N(c1ccccc1)(c1ncccn1)C	2-(methylsulfinyl)azine + secondary aniline, the sulfinate leaving
+2061	snar_activated	activated_aza_ortho_sulfoxide,ammonia	[A:1]-[A:101]		CS(=O)c1ncccn1.N>>c1ccnc(N)n1	2-(methylsulfinyl)azine + ammonia, the sulfinate leaving
+2062	snar_activated	activated_aza_ortho_sulfoxide,pyrrole	[A:1]-[A:101]		CS(=O)c1ncccn1.c1cc[nH]c1>>n1cccnc1-n1cccc1	2-(methylsulfinyl)azine + pyrrole, the sulfinate leaving
+2063	snar_activated	activated_azole_sulfoxide,primary_amine	[A:1]-[A:101]-[A:102]		CS(=O)c1nc2ccccc2o1.CCN>>c12c(cccc2)oc(NCC)n1	2-(methylsulfinyl)azole + primary amine, the sulfinate leaving
+2064	snar_activated	activated_azole_sulfoxide,secondary_amine	[A:1]-[A:101](-[A:102])-[A:103]		CS(=O)c1nc2ccccc2o1.CNC>>c1cccc2c1nc(N(C)C)o2	2-(methylsulfinyl)azole + secondary amine, the sulfinate leaving
+2065	snar_activated	activated_azole_sulfoxide,primary_aniline	[A:1]-[A:101]-[A:102]		CS(=O)c1nc2ccccc2o1.Nc1ccccc1>>c1ccc(Nc2nc3ccccc3o2)cc1	2-(methylsulfinyl)azole + primary aniline, the sulfinate leaving
+2066	snar_activated	activated_azole_sulfoxide,secondary_aniline	[A:1]-[A:101](-[A:102])-[A:103]		CS(=O)c1nc2ccccc2o1.CNc1ccccc1>>N(C)(c1ccccc1)c1oc2ccccc2n1	2-(methylsulfinyl)azole + secondary aniline, the sulfinate leaving
+2067	snar_activated	activated_azole_sulfoxide,ammonia	[A:1]-[A:101]		CS(=O)c1nc2ccccc2o1.N>>c1c2c(oc(N)n2)ccc1	2-(methylsulfinyl)azole + ammonia, the sulfinate leaving
+2068	snar_activated	activated_azole_sulfoxide,pyrrole	[A:1]-[A:101]		CS(=O)c1nc2ccccc2o1.c1cc[nH]c1>>c12oc(-n3cccc3)nc1cccc2	2-(methylsulfinyl)azole + pyrrole, the sulfinate leaving
+2069	benzylic_alkylation	benzylic_ch,alkyl_halide	[A:2]-[A:1]-[A:101]		CCc1ccccn1.CBr>>c1nc(ccc1)C(C)C	ArCH2R + strong base (LDA, LiHMDS), then R'X -> ArCHRR'
+2070	amine_dehydrogenation	secondary_amine_alpha_ch	[A:1]=[A:2]		CNCC>>N(C)=CC	R2CH-NHR' -> R2C=NR' (DDQ, MnO2, Cu/TBHP)
+2071	cyclopropanation	terminal_alkene	[A:1]1-[A:2]-[C]-1		C=CCC>>C1(CC)CC1	terminal C=C -> cyclopropane (CH2I2/Et2Zn, Simmons-Smith)
+2072	cyclopropanation	alkene	[A:1]1-[A:2]-[C]-1		CC=CC>>C1(C)C(C)C1	internal C=C -> cyclopropane (CH2I2/Et2Zn, Simmons-Smith)
+2073	cyclopropanation	heteroatom_terminal_alkene	[A:1]1-[A:2]-[C]-1		C=COC>>C1(CC1)OC	vinyl ether, enamide -> cyclopropane (CH2I2/Et2Zn, Simmons-Smith)
+2074	alcohol_to_ketone	fluoroalkyl_carbinol	[A:1]-[A:2]-[O]		OC(C)C(F)(F)F>>CC(C(F)(F)F)(O)O	CF3-CHR-OH -> CF3-CR(OH)2, the trifluoromethyl ketone recorded as its hydrate
+2075	weinreb	weinreb_amide,alkyl_lithium	[A:1]=[A:2]-[A:101]		CC(=O)N(C)OC.CCCC[Li]>>C(C)CCC(C)=O	RLi + Weinreb amide -> ketone
+2076	weinreb	weinreb_amide,aryl_lithium	[A:1]=[A:2]-[A:101]		CC(=O)N(C)OC.[Li]c1ccccc1>>c1(C(C)=O)ccccc1	ArLi + Weinreb amide -> aryl ketone
+2077	weinreb	weinreb_amide,alkyl_halide	[A:1]=[A:2]-[A:101]		CC(=O)N(C)OC.CCCCBr>>C(C)CCC(C)=O	RX + tBuLi, then the Weinreb amide -> ketone
+2078	quinazolinone_formation	anthranilic_acid,nitrile	[A:1]1=[A:102]-[A:101]-[A:4](=[A:5])-[A:3]:[A:2]-1		Nc1ccccc1C(=O)O.CC#N>>CC1=Nc2ccccc2C(=O)N1	anthranilic acid + RCN (HCl) -> 2-substituted quinazolin-4(3H)-one
+2079	quinazolinone_formation	o_aminoaryl_ester,nitrile	[A:1]1=[A:102]-[A:101]-[A:4](=[A:5])-[A:3]:[A:2]-1		COC(=O)c1ccccc1N.CC#N>>CC1=Nc2ccccc2C(=O)N1	anthranilate ester + RCN -> 2-substituted quinazolin-4(3H)-one
+2080	azole_n_alkylation	dimethyl_sulfate,pyrrole	[A:1]-[A:101]		COS(=O)(=O)OC.c1cc[nH]c1>>c1cccn1C	Me2SO4 + azole N-H -> N-methyl azole
+2081	amide_n_alkylation	dimethyl_sulfate,secondary_amide	[A:1]-[A:101]-[A:102]=[A:103]		COS(=O)(=O)OC.CC(=O)NC>>N(C)(C(C)=O)C	Me2SO4 + amide N-H -> N-methyl amide
+2082	phenol_alkylation	dimethyl_sulfate,phenol	[A:1]-[A:101]-[A:102]		COS(=O)(=O)OC.Oc1ccccc1>>c1cc(OC)ccc1	Me2SO4 + ArOH -> ArOMe
+2083	n_alkylation	dimethyl_sulfate,secondary_amine	[A:1]-[A:101](-[A:102])-[A:103]		COS(=O)(=O)OC.CNCC>>C(N(C)C)C	Me2SO4 + R2NH -> R2NMe
+2084	acid_alkylation	dimethyl_sulfate,carboxylic_acid	[A:1]-[A:103]-[A:101]=[A:102]		COS(=O)(=O)OC.CC(=O)O>>O=C(C)OC	Me2SO4 + RCOOH -> RCOOMe
+2085	phosphorylation	phosphoryl_chloride,primary_alcohol	[A:2]=[A:1]-[A:101]-[A:102]		CCOP(=O)(Cl)OCC.OCC>>O(P(OCC)(=O)OCC)CC	R2P(=O)Cl + RCH2OH -> phosphate or phosphoramidate ester
+2086	phosphorylation	phosphoryl_chloride,secondary_alcohol	[A:2]=[A:1]-[A:101]-[A:102]		CCOP(=O)(Cl)OCC.OC(C)C>>C(C)OP(OC(C)C)(OCC)=O	R2P(=O)Cl + R2CHOH -> phosphate or phosphoramidate ester
+2087	phosphorylation	phosphoryl_chloride,phenol	[A:2]=[A:1]-[A:101]-[A:102]		CCOP(=O)(Cl)OCC.Oc1ccccc1>>c1ccc(cc1)OP(=O)(OCC)OCC	R2P(=O)Cl + ArOH -> phosphate or phosphoramidate ester
+2088	carbonate_formation	chloroformate,primary_alcohol	[A:3]-[A:1](=[A:2])-[A:101]-[A:102]		ClC(=O)OCC.OCC>>CCOC(OCC)=O	ClCO2R + RCH2OH -> carbonate
+2089	carbonate_formation	chloroformate,secondary_alcohol	[A:3]-[A:1](=[A:2])-[A:101]-[A:102]		ClC(=O)OCC.OC(C)C>>O(CC)C(OC(C)C)=O	ClCO2R + R2CHOH -> carbonate
+2090	carbonate_formation	chloroformate,phenol	[A:3]-[A:1](=[A:2])-[A:101]-[A:102]		ClC(=O)OCC.Oc1ccccc1>>C(Oc1ccccc1)(=O)OCC	ClCO2R + ArOH -> carbonate
+2091	mixed_anhydride_formation	chloroformate,carboxylic_acid	[A:3]-[A:1](=[A:2])-[A:103]-[A:101]=[A:102]		ClC(=O)OCC.CC(=O)O>>O=C(OC(=O)OCC)C	ClCO2R + RCOOH -> the mixed carbonic anhydride
+2092	amidine_formation	nitrile,primary_amine	[A:1]=[A:2]-[A:101]-[A:102]	2:5,6,7	CC#N.CCN>>C(C)NC(C)=N	RCN + RNH2 -> amidine
+2093	amidine_formation	nitrile,secondary_amine	[A:1]=[A:2]-[A:101](-[A:102])-[A:103]	2:5,6,7	CC#N.CNC>>N(C)(C(C)=N)C	RCN + R2NH -> amidine
+2094	amidine_formation	nitrile,primary_aniline	[A:1]=[A:2]-[A:101]-[A:102]	2:5,6,7	CC#N.Nc1ccccc1>>c1(ccccc1)NC(C)=N	RCN + ArNH2 -> amidine
+2095	guanidine_formation	s_alkyl_isothiourea,primary_amine	[A:3]-[A:1](=[A:2])-[A:101]-[A:102]		CSC(=N)N.CCN>>C(N)(NCC)=N	S-methylisothiourea + RNH2 -> guanidine
+2096	guanidine_formation	s_alkyl_isothiourea,secondary_amine	[A:3]-[A:1](=[A:2])-[A:101](-[A:102])-[A:103]		CSC(=N)N.CNC>>C(N(C)C)(=N)N	S-methylisothiourea + R2NH -> guanidine
+2097	guanidine_formation	s_alkyl_isothiourea,primary_aniline	[A:3]-[A:1](=[A:2])-[A:101]-[A:102]		CSC(=N)N.Nc1ccccc1>>c1ccc(NC(N)=N)cc1	S-methylisothiourea + ArNH2 -> guanidine
+2098	guanidine_formation	s_alkyl_isothiourea,secondary_aniline	[A:3]-[A:1](=[A:2])-[A:101](-[A:102])-[A:103]		CSC(=N)N.CNc1ccccc1>>N(c1ccccc1)(C(N)=N)C	S-methylisothiourea + ArNHR -> guanidine
+2099	cyanation	alkyl_halide	[A@~:1]-[C]#[N]		C[C@H](Br)CC>>N#C[C@@H](CC)C	RX -> RCN (NaCN, TMSCN/CsF, SN2)
+2100	diazoketone_formation	acyl_chloride	[A:1](=[A:2])-[C]=[N;+]=[N;-]		CC(=O)Cl>>C(C=[N+]=[N-])(C)=O	RCOCl + TMSCHN2 or CH2N2 -> RCOCHN2
+2101	carbene_cyclopropanation	diazo,terminal_alkene	[A:1]1-[A:101]-[A:102]-1		[N-]=[N+]=CC(=O)OCC.C=CCC>>C(C1CC1CC)(=O)OCC	diazo ester + terminal C=C -> cyclopropane (Rh, Cu, Pd)
+2102	carbene_cyclopropanation	diazo,alkene	[A:1]1-[A:101]-[A:102]-1		[N-]=[N+]=CC(=O)OCC.CC=CC>>C(OCC)(=O)C1C(C1C)C	diazo ester + internal C=C -> cyclopropane (Rh, Cu, Pd)
+2103	carbene_cyclopropanation	diazo,heteroatom_terminal_alkene	[A:1]1-[A:101]-[A:102]-1		[N-]=[N+]=CC(=O)OCC.C=COC>>O=C(OCC)C1CC1OC	diazo ester + vinyl ether -> cyclopropane (Rh, Cu, Pd)
+2104	reductive_lactamization	nitro,ester	[A:1]-[A:102]=[A:101]	1:5,6,7	C[N+](=O)[O-].CC(=O)OC>>CC(NC)=O	nitro + ester (Fe/AcOH, H2/Pd) -> lactam, intramolecular
+2105	alkyne_indolization	o_alkynyl_aniline	[A:1]1:[A:5]:[A:4]:[A:3]:[A:2]:1		CC#Cc1ccccc1N>>c1ccc2c(cc(C)[nH]2)c1	o-alkynyl aniline -> 2-substituted indole (KOtBu, CuI, Pd)
+2106	indazole_formation	o_haloaryl_carbonyl,aryl_hydrazine	[A:1]1:[A:2]:[A:3]:[A:101]:[A:102]:1-[A:103]		O=Cc1ccccc1F.NNc1ccccc1>>c1cccc(-n2c3ccccc3cn2)c1	o-fluoro aryl carbonyl + ArNHNH2 -> 1-aryl-1H-indazole
+2107	indazole_formation	o_haloaryl_carbonyl,alkyl_hydrazine	[A:1]1:[A:2]:[A:3]:[A:101]:[A:102]:1-[A:103]		O=Cc1ccccc1F.CNN>>n1cc2c(n1C)cccc2	o-fluoro aryl carbonyl + RNHNH2 -> 1-alkyl-1H-indazole
+2108	benzotriazole_formation	o_diaminoarene	[A:1]1:[A:2]:[A:3]:[A:4]:[N]:1		Nc1ccccc1N>>c1c2nn[nH]c2ccc1	o-diaminoarene + NaNO2 or tBuONO -> benzotriazole
+2109	aminopyrazole_formation	beta_ketonitrile,hydrazine_nh2nh2	[A:4]1(-[A:5]):[A:3]:[A:2]:[A:101]:[A:102]:1		CC(=O)CC#N.NN>>c1([nH]nc(c1)N)C	beta-ketonitrile + hydrazine nh2nh2 -> 5-aminopyrazole
+2110	aminopyrazole_formation	beta_ketonitrile,alkyl_hydrazine	[A:4]1(-[A:5]):[A:3]:[A:2]:[A:101]:[A:102](-[A:103]):1		CC(=O)CC#N.CNN>>c1(nn(c(N)c1)C)C	beta-ketonitrile + alkyl hydrazine -> 5-aminopyrazole
+2111	aminopyrazole_formation	beta_ketonitrile,aryl_hydrazine	[A:4]1(-[A:5]):[A:3]:[A:2]:[A:101]:[A:102](-[A:103]):1		CC(=O)CC#N.NNc1ccccc1>>c1c(nn(-c2ccccc2)c1N)C	beta-ketonitrile + aryl hydrazine -> 5-aminopyrazole
+2112	aminopyrazole_formation	alkoxy_acrylonitrile,hydrazine_nh2nh2	[A:3]1(-[A:4]):[A:2]:[A:1]:[A:101]:[A:102]:1		CCOC=CC#N.NN>>c1[nH]nc(N)c1	(alkoxymethylene)nitrile + hydrazine nh2nh2 -> 5-aminopyrazole
+2113	aminopyrazole_formation	alkoxy_acrylonitrile,alkyl_hydrazine	[A:3]1(-[A:4]):[A:2]:[A:1]:[A:101]:[A:102](-[A:103]):1		CCOC=CC#N.CNN>>c1nn(c(N)c1)C	(alkoxymethylene)nitrile + alkyl hydrazine -> 5-aminopyrazole
+2114	aminopyrazole_formation	alkoxy_acrylonitrile,aryl_hydrazine	[A:3]1(-[A:4]):[A:2]:[A:1]:[A:101]:[A:102](-[A:103]):1		CCOC=CC#N.NNc1ccccc1>>c1(-n2c(ccn2)N)ccccc1	(alkoxymethylene)nitrile + aryl hydrazine -> 5-aminopyrazole
+2115	pyrimidinone_condensation	knorr_ketoester,thiourea	[A:1]1=[A:2]-[A:3](=[A:4])-[A:104]-[A:102](=[A:103])-[A:101]-1		CC(=O)CC(=O)OCC.NC(N)=S>>C1(=O)NC(=S)NC(C)=C1	beta-ketoester + thiourea -> 2-thioxo-2,3-dihydropyrimidin-4(1H)-one
+2116	oxazole_formation	alpha_haloketone,primary_amide	[A:103]1:[A:102]:[A:101]:[A:2]:[A:3]:1		CC(=O)CBr.NC(=O)c1ccccc1>>c1(-c2ccccc2)occ(n1)C	alpha-haloketone + RCONH2 -> 2,4-disubstituted oxazole
+2117	benzoxazole	o_aminophenol,carboxylic_acid	[A:1]1:[A:2]:[A:3]:[A:4]:[A:101]:1		Nc1ccccc1O.CC(=O)O>>c12ccccc1nc(C)o2	o-aminophenol + RCOOH (PPA) -> 2-substituted benzoxazole
+2118	benzoxazole	o_aminophenol,orthoester	[A:1]1:[A:2]:[A:3]:[A:4]:[A:101]:1		Nc1ccccc1O.CCOC(OCC)OCC>>c1cccc2ncoc12	o-aminophenol + orthoester -> benzoxazole
+2119	benzoxazole	o_aminophenol,aldehyde	[A:1]1:[A:2]:[A:3]:[A:4]:[A:102]:1		Nc1ccccc1O.O=Cc1ccccc1>>c12c(cccc2)oc(-c2ccccc2)n1	o-aminophenol + RCHO, oxidant -> 2-substituted benzoxazole
+2120	benzoxazole	o_hydroxyanilide	[A:1]1:[A:2]:[A:3]:[A:4]:[A:5]:1		CC(=O)Nc1ccccc1O>>c12ccccc1nc(C)o2	o-hydroxy anilide -> benzoxazole (PPh3/C2Cl6, TsOH, PPA)
+2121	oxadiazole	amidoxime,carboxylic_acid	[A:4]1:[A:101]:[A:1]:[A:2]:[A:3]:1		CC(=N)NO.CC(=O)O>>n1c(onc1C)C	amidoxime + RCOOH (CDI, EDC, T3P) -> 3,5-disubstituted 1,2,4-oxadiazole
+2122	oxadiazole	amidoxime,acyl_chloride	[A:4]1:[A:101]:[A:1]:[A:2]:[A:3]:1		CC(=N)NO.CC(=O)Cl>>n1c(onc1C)C	amidoxime + RCOCl -> 3,5-disubstituted 1,2,4-oxadiazole
+2123	oxadiazole	amidoxime,ester	[A:4]1:[A:102]:[A:1]:[A:2]:[A:3]:1		CC(=N)NO.CC(=O)OC>>n1c(onc1C)C	amidoxime + RCOOR' (NaOEt, K2CO3/DMSO) -> 3,5-disubstituted 1,2,4-oxadiazole
+2124	imine_reduction	imine	[A:1]-[A:2]		CN=Cc1ccccc1>>c1ccc(CNC)cc1	R-CH=N-R' -> R-CH2-NH-R' (NaBH4, NaBH3CN)
+2125	oxime_reduction	oxime	[A:3]-[A:2]		CC(C)=NO>>C(C)(N)C	R2C=NOH -> R2CH-NH2 (H2/Pd, LiAlH4, Zn)
+2126	deamination	primary_aniline	[A:2]		Nc1ccccc1>>c1ccccc1	ArNH2 -> ArH (tBuONO, NaNO2/H3PO2)
+2127	amine_oxidation	amine_alpha_ch2	[A:1]-[A:2]=[O]		CN1CCCC1>>C1N(C)C(=O)CC1	R2N-CH2R -> R2N-C(=O)R (RuO4: RuCl3/NaIO4)
+2128	amine_oxidation	carbamate_alpha_ch2	[A:1]-[A:2]=[O]		O=C(OC)N1CCCC1>>O=C(OC)N1C(CCC1)=O	N-CO2R-CH2 -> the imide (RuO4)
+2129	sonogashira	aryl_bromide_iodide,alkynyl_silane	[A:1]-[A:101]#[A:102]		Brc1ccccc1.C#C[Si](C)(C)C>>C#Cc1ccccc1	ArBr, ArI + R-C#C-SiR3 (Pd/Cu, TBAF or K2CO3/MeOH): coupling with the silyl removed
+2130	sonogashira	aryl_chloride,alkynyl_silane	[A:1]-[A:101]#[A:102]		Clc1ccncn1.C#C[Si](C)(C)C>>C#Cc1ccncn1	ArCl + R-C#C-SiR3 (Pd/Cu, TBAF or K2CO3/MeOH): coupling with the silyl removed
+2131	sonogashira	aryl_sulfonate,alkynyl_silane	[A:1]-[A:101]#[A:102]		O=S(=O)(Oc1ccccc1)C(F)(F)F.C#C[Si](C)(C)C>>C#Cc1ccccc1	ArOTf + R-C#C-SiR3 (Pd/Cu, TBAF or K2CO3/MeOH): coupling with the silyl removed
+2132	reductive_lactamization	nitro,carbamate	[A:1]-[A:102](=[A:103])-[A:101]	1:5,6,7	C[N+](=O)[O-].CNC(=O)OCC>>C(NC)(NC)=O	nitro + carbamate (Fe/AcOH) -> cyclic urea, intramolecular
+2133	triazolopyridine_formation	n_amino_azinium_amine,carboxylic_acid	[A:2]1:[A:1]:[A:101]:[A:4]:[A:3]:1		Nc1cccc[n+]1N.CC(=O)O>>c1(nc2ccccn2n1)C	1,2-diaminoazinium + RCOOH -> 2-substituted [1,2,4]triazolo[1,5-a]azine
+2134	triazolopyridine_formation	n_amino_azinium_amine,acyl_chloride	[A:2]1:[A:1]:[A:101]:[A:4]:[A:3]:1		Nc1cccc[n+]1N.CC(=O)Cl>>c1(nc2ccccn2n1)C	1,2-diaminoazinium + RCOCl -> 2-substituted [1,2,4]triazolo[1,5-a]azine
+2135	triazolopyridine_formation	n_amino_azinium_amine,aldehyde	[A:2]1:[A:1]:[A:102]:[A:4]:[A:3]:1		Nc1cccc[n+]1N.O=Cc1ccccc1>>n1c(nn2c1cccc2)-c1ccccc1	1,2-diaminoazinium + RCHO, oxidant -> 2-substituted [1,2,4]triazolo[1,5-a]azine
+2136	triazolopyridine_formation	azinyl_acyl_thiourea,hydroxylamine	[A:2]1:[A:101]:[A:4](-[A:5]):[A:3]:[A:1]:1		CCOC(=O)NC(=S)Nc1ccccn1.NO>>c12nc(N)nn2cccc1	N-ethoxycarbonyl N'-(2-pyridyl) thiourea + NH2OH -> 2-amino[1,2,4]triazolo[1,5-a]pyridine
+2137	oxadiazole	o_acyl_amidoxime	[A:4]1:[A:3]:[A:2]:[A:1]:[A:5]:1		CC(N)=NOC(C)=O>>n1c(onc1C)C	O-acyl amidoxime -> 1,2,4-oxadiazole (TBAF, heat, NaOAc)
+2138	imine_reduction	sulfinyl_aldimine	[A:1]-[A:2]-[A:3]=[A:4]		CC(C)(C)S(=O)N=Cc1ccccc1>>c1cc(ccc1)CNS(=O)C(C)(C)C	RCH=N-S(O)tBu -> RCH2-NH-S(O)tBu (NaBH4, L-Selectride)
+2139	hydrazone_reduction	hydrazone	[A:1]-[A:2]-[A:3]		CC(C)=NNC(=O)OC(C)(C)C>>N(NC(C)C)C(=O)OC(C)(C)C	R2C=N-NHR' -> R2CH-NH-NHR' (NaBH3CN, BH3)
+2140	oxazole_formation	alpha_haloketone,urea	[A:103]1:[A:102](-[A:104]):[A:101]:[A:2]:[A:3]:1		CC(=O)CBr.NC(N)=O>>c1(coc(N)n1)C	alpha-haloketone + urea -> 2-aminooxazole
+2141	pyrimidinone_condensation	isothiocyanato_acrylate,primary_amine	[A:1]1(=[A:7])-[A:2]-[A:3]=[A:4]-[A:5](=[A:6])-[A:101]-1-[A:102]		CCOC(=O)C(C)=C(C)N=C=S.CCN>>C1(C)=C(C)NC(=S)N(C1=O)CC	beta-isothiocyanato acrylate + RNH2 -> 3-substituted 2-thioxopyrimidin-4-one
+2142	pyrimidinone_condensation	isothiocyanato_acrylate,primary_aniline	[A:1]1(=[A:7])-[A:2]-[A:3]=[A:4]-[A:5](=[A:6])-[A:101]-1-[A:102]		CCOC(=O)C(C)=C(C)N=C=S.Nc1ccccc1>>CC=1C(=O)N(C(NC=1C)=S)c1ccccc1	beta-isothiocyanato acrylate + ArNH2 -> 3-substituted 2-thioxopyrimidin-4-one
+2143	pyrimidinone_condensation	enamino_ester,isothiocyanate	[A:1]1-[A:2]=[A:3]-[A:4](=[A:5])-[A:101]-[A:102](=[A:103])-1		CCOC(=O)C=C(C)N.S=C=Nc1ccccc1>>C=1(NC(=S)N(c2ccccc2)C(C=1)=O)C	beta-enamino ester + RNCS -> 3-substituted 2-thioxopyrimidin-4-one
+2144	n_deamination	n_amino_ring_n	[A:1]		Nn1cccc1>>c1c[nH]cc1	N-amino heterocycle -> N-H (NaNO2, tBuONO)
+2145	heteroarene_hydrogenation	azolo_pyrazine	[A:1]1-[A:2]-[A:3]-[A:4]-[A:5]-[A:6]:1		c1cn2ccncc2n1>>n1ccn2c1CNCC2	azolo[1,2-a]pyrazine -> 5,6,7,8-tetrahydro (H2/Pd, PtO2, NaBH4)
+2146	heteroarene_hydrogenation	pyrazine_ring	[A:1]1-[A:2]-[A:3]-[A:4]-[A:5]-[A:6]-1		Cc1cnccn1>>C1(NCCNC1)C	pyrazine -> piperazine (H2/Pd, PtO2)
+2147	heteroarene_hydrogenation	benzo_pyridine_ring_c	[A:1]1-[A:2]-[A:3]:[A:4]-[A:5]-[A:6]-1		c1ccc2cnccc2c1>>C1NCc2ccccc2C1	isoquinoline -> 1,2,3,4-tetrahydroisoquinoline (H2/PtO2, NaBH3CN)
+2148	heteroarene_hydrogenation	pyridinium_ring	[A:1]1-[A:2]-[A:3]-[A:4]-[A:5]-[A:6]-1		C[n+]1ccccc1>>C1CCCCN1C	N-alkyl pyridinium -> N-alkyl piperidine (H2/PtO2, NaBH4)
+2149	heteroarene_hydrogenation	benzo_pyridinium_ring	[A:1]1-[A:2]-[A:3]-[A:4]-[A:5]:[A:6]-1		C[n+]1cccc2ccccc21>>c1ccc2c(c1)N(C)CCC2	N-alkyl quinolinium -> N-alkyl 1,2,3,4-tetrahydroquinoline (H2/PtO2, NaBH3CN)
+2150	cycloalkylation	1_2_dihaloalkane,carbonyl_alpha_ch2	[A:101]1-[A:1]-[A:2]-1		BrCCBr.N#CCc1ccccc1>>c1ccc(C2(C#N)CC2)cc1	Ar-CH2-CN or a ketone, ester, amide CH2 + 1 2 dihaloalkane (NaH, LiHMDS, KOtBu) -> spiro cyclopropane
+2151	cycloalkylation	1_3_dihalopropane,carbonyl_alpha_ch2	[A:101]1-[A:1]-[A:2]-[A:3]-1		BrCCCBr.N#CCc1ccccc1>>c1cc(ccc1)C1(C#N)CCC1	Ar-CH2-CN or a ketone, ester, amide CH2 + 1 3 dihalopropane (NaH, LiHMDS, KOtBu) -> spiro cyclobutane
+2152	cycloalkylation	1_4_dihalobutane,carbonyl_alpha_ch2	[A:101]1-[A:1]-[A:2]-[A:3]-[A:4]-1		BrCCCCBr.N#CCc1ccccc1>>C(C1(c2ccccc2)CCCC1)#N	Ar-CH2-CN or a ketone, ester, amide CH2 + 1 4 dihalobutane (NaH, LiHMDS, KOtBu) -> spiro cyclopentane
+2153	cycloalkylation	1_5_dihalopentane,carbonyl_alpha_ch2	[A:101]1-[A:1]-[A:2]-[A:3]-[A:4]-[A:5]-1		BrCCCCCBr.N#CCc1ccccc1>>C(C1(CCCCC1)c1ccccc1)#N	Ar-CH2-CN or a ketone, ester, amide CH2 + 1 5 dihalopentane (NaH, LiHMDS, KOtBu) -> spiro cyclohexane
+2154	cycloalkylation	bis_haloethyl_heteroatom,carbonyl_alpha_ch2	[A:101]1-[A:1]-[A:2]-[A:3]-[A:4]-[A:5]-1		ClCCN(CCCl)Cc1ccccc1.N#CCc1ccccc1>>c1ccc(C2(CCN(Cc3ccccc3)CC2)C#N)cc1	Ar-CH2-CN or a ketone, ester, amide CH2 + bis haloethyl heteroatom (NaH, LiHMDS, KOtBu) -> spiro piperidine or oxane
+2155	heteroarene_hydrogenation	benzo_pyrrole_ring	[A:1]1-[A:2]-[A:3]-[A:4]:[A:5]-1		c1ccc2[nH]ccc2c1>>c12c(NCC2)cccc1	indole -> indoline (NaBH3CN/AcOH, Et3SiH/TFA, H2)
+2156	heteroarene_hydrogenation	pyrrole_ring	[A:1]1-[A:2]-[A:3]-[A:4]-[A:5]-1		CC(C)(C)OC(=O)n1cccc1>>C1CCCN1C(OC(C)(C)C)=O	N-Boc pyrrole -> N-Boc pyrrolidine (H2, Rh or Pt)
+2157	n_dealkylation	n_cyanoethyl_azole	[A:1]		N#CCCn1cncn1>>n1cnc[nH]1	2-cyanoethyl azole -> N-H azole (DBU, KOtBu)
+2158	n_dealkylation	n_hydroxymethyl_azole	[A:1]		OCn1ccnc1>>n1c[nH]cc1	N-hydroxymethyl azole -> N-H azole (base, NH3)
+2159	oxadiazole	diacylhydrazine	[A:1]1:[A:2]:[A:3]:[A:4]:[A:5]:1		CC(=O)NNC(=O)c1ccccc1>>o1c(nnc1-c1ccccc1)C	N,N'-diacylhydrazine -> 2,5-disubstituted 1,3,4-oxadiazole (TsCl, Burgess, POCl3)
+2160	oxadiazole	hydrazide,orthoester	[A:4]1:[A:3]:[A:2]:[A:1]:[A:101]:1		NNC(=O)c1ccccc1.COC(OC)(OC)C1CC1>>c1(-c2ccccc2)oc(C2CC2)nn1	acyl hydrazide + orthoester -> 1,3,4-oxadiazole
+2161	deoxychlorination	secondary_amide	[Cl;D1]-[A:2]=[A:1]		CC(=O)Nc1ccccc1>>ClC(=Nc1ccccc1)C	R-CO-NHR' -> R-C(Cl)=NR' (POCl3, PCl5)
+2162	deoxychlorination	beta_ketoester_ch	[Cl;D1]-[A:1]=[A:2]-[A:3]=[A:4]		CC(=O)CC(=O)OC>>C(=CC(OC)=O)(Cl)C	beta-ketoester -> beta-chloro acrylate (POCl3, (COCl)2)
+2163	amidine_formation	secondary_amide,primary_amine	[A:1]=[A:2]-[A:101]-[A:102]		O=C1CCCCN1.NCc1ccccc1>>C(c1ccccc1)NC=1CCCCN=1	lactam or amide + RNH2 -> amidine (BOP, PyBOP, Tf2O, Me3OBF4)
+2164	amidine_formation	secondary_amide,primary_aniline	[A:1]=[A:2]-[A:101]-[A:102]		O=C1CCCCN1.Nc1ccccc1>>C1CCN=C(C1)Nc1ccccc1	lactam or amide + ArNH2 -> amidine (BOP, PyBOP, Tf2O, Me3OBF4)
+2165	imidazolone_formation	acylamino_amide	[A:1]1=[A:2]-[A:3]-[A:4](=[A:5])-[A:6]-1		CC(=O)NC1(CC1)C(N)=O>>O=C1C2(CC2)N=C(N1)C	alpha-acylamino amide -> imidazol-4(5H)-one (NaOH, KOtBu)
+2166	imidazole_formation	alpha_haloketone,amidine_nh	[A:2]1:[A:3]:[A:101]:[A:102]:[A:103]:1		CC(=O)CBr.NC(=N)c1ccccc1>>c1cccc(-c2ncc([nH]2)C)c1	alpha-haloketone + amidine -> 2,4-disubstituted 1H-imidazole
+2167	imidazole_formation	alpha_haloketone,n_substituted_amidine	[A:2]1:[A:3]:[A:103]:[A:102]:[A:101]:1		CC(=O)CBr.CC(N)=Nc1ccccc1>>Cc1n(cc(C)n1)-c1ccccc1	alpha-haloketone + N-aryl amidine -> 1,2,4-trisubstituted imidazole
+2168	ester_hydrolysis	ester_alkoxy	[A:1]-[A:2]		CC(C)C(=O)OCc1ccccc1>>OCc1ccccc1	RCOOR' -> R'OH, the alcohol kept (LiOH, K2CO3/MeOH, NH3)
+2169	hydrazide_formation	carboxylic_acid,hydrazide	[A:1](=[A:2])-[A:101]-[A:102]-[A:103]=[A:104]		CC(=O)O.NNC(=O)c1ccccc1>>O=C(NNC(=O)c1ccccc1)C	RCOOH + an acyl hydrazide -> N,N'-diacylhydrazine (EDC, HATU, T3P)
+2170	hydrazide_formation	carboxylic_acid,carbazate	[A:1](=[A:2])-[A:101]-[A:102]-[A:103]		CC(=O)O.NNC(=O)OC(C)(C)C>>N(C(C)=O)NC(=O)OC(C)(C)C	RCOOH + a carbazate -> N'-acyl carbazate (EDC, HATU)
+2171	oxa_michael	enoyl,primary_alcohol	[A:102]-[A:101]-[A:1]-[A:2]-[A:3]=[A:4]		C=CC(=O)OC(C)(C)C.OCC>>C(CC(OC(C)(C)C)=O)OCC	RCH2OH + enoyl -> conjugate ether
+2172	oxa_michael	enoyl,methanol	[A:102]-[A:101]-[A:1]-[A:2]-[A:3]=[A:4]		C=CC(=O)OC(C)(C)C.CO>>C(CC(OC(C)(C)C)=O)OC	MeOH + enoyl -> conjugate ether
+2173	oxa_michael	alkenyl_nitrile,primary_alcohol	[A:102]-[A:101]-[A:1]-[A:2]-[A:3]#[A:4]		C=CC#N.OCC>>C(CC#N)OCC	RCH2OH + alkenyl nitrile -> conjugate ether
+2174	oxa_michael	alkenyl_nitrile,methanol	[A:102]-[A:101]-[A:1]-[A:2]-[A:3]#[A:4]		C=CC#N.CO>>C(CC#N)OC	MeOH + alkenyl nitrile -> conjugate ether
+2175	oxa_michael	vinyl_azine,primary_alcohol	[A:102]-[A:101]-[A:1]-[A:2]-[A:3]		C=Cc1ccccn1.OCC>>C(OCC)Cc1ccccn1	RCH2OH + vinyl azine -> conjugate ether
+2176	oxa_michael	vinyl_azine,methanol	[A:102]-[A:101]-[A:1]-[A:2]-[A:3]		C=Cc1ccccn1.CO>>c1(ncccc1)CCOC	MeOH + vinyl azine -> conjugate ether
+2177	sulfonamide_formation	sulfonyl_chloride,pyrrole	[A:1](=[A:2])(=[A:3])-[A:101]		Cc1ccc(cc1)S(Cl)(=O)=O.c1ccc2[nH]ccc2c1>>c1c(ccc(C)c1)S(=O)(n1c2ccccc2cc1)=O	RSO2Cl or R2NSO2Cl + azole N-H -> N-sulfonyl azole
+2178	iodination	ring_vinyl_ch	[A:1]-[I;D1]		O=C1NC=NC=C1>>O=C1NC=NC=C1I	ring C=C-H -> C-I (NIS, I2)
+2179	ch_borylation	arene_ch	[A:1]-[B](-[O])-[O]		c1ccncc1>>OB(O)c1cccnc1	ArH -> ArB(OH)2 (Ir/B2pin2 then hydrolysis; BuLi or LDA then B(OiPr)3)
+2180	carboxylation	arene_ch	[A:1]-[C](=[O])-[O;D1]		Fc1ccncc1>>OC(=O)c1cnccc1F	ArH + LDA or BuLi, then CO2 -> ArCOOH
+2181	carboxylation	azinyl_methyl	[A:1]-[C](=[O])-[O;D1]		Cc1ccccn1>>c1(ccccn1)CC(O)=O	azinyl-CH3 + LDA, then CO2 -> azinyl acetic acid
+2182	carboxylation	carbamate_alpha_ch	[A:1]-[C](=[O])-[O;D1]		CC(C)(C)OC(=O)N1CCCCC1>>N1(C(C(=O)O)CCCC1)C(OC(C)(C)C)=O	N-Boc alpha C-H + sBuLi/TMEDA, then CO2 -> alpha-amino acid
+2183	alpha_fluorination	alpha_ch_carbonyl	[A:1]-[F;D1]		CCC(=O)CC>>C(C(=O)CC)(C)F	ketone alpha C-H -> C-F (NFSI or Selectfluor, LDA or LiHMDS)
+2184	alpha_fluorination	nitrile_alpha_ch	[A:1]-[F;D1]		CCC#N>>C(C(C)F)#N	nitrile alpha C-H -> C-F (NFSI or Selectfluor, LDA or LiHMDS)
+2185	knoevenagel	aryl_acetonitrile,aldehyde	[A:1]=[A:102]		N#CCc1ccccc1.O=Cc1ccccc1>>c1cc(ccc1)C(=Cc1ccccc1)C#N	ArCH2CN + RCHO -> 2-aryl acrylonitrile
+2186	knoevenagel	azinyl_methyl,aldehyde	[A:1]=[A:102]		Cc1ccc2ccccc2n1.O=Cc1ccccc1>>c1(C=Cc2ccccc2)nc2c(cc1)cccc2	2-methylazine + ArCHO (Ac2O, TMSCl, heat) -> 2-styryl azine
+2187	gould_jacobs	anilinomethylene_ester	[A:6]1(=[A:7])-[A:5]=[A:4]-[A:3]-[A:2]:[A:1]-1		CCOC(=O)C(=CNc1ccccc1)C(=O)OCC>>C(=O)(C1=CNc2ccccc2C1=O)OCC	anilinomethylene malonate, heat (Ph2O, Dowtherm, PPA) -> 4-quinolone-3-carboxylate

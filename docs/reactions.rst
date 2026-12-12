@@ -1034,6 +1034,7 @@ is no ``oxidize()``, ``reduce()`` or ``transform()``, and ``~mol`` raises ``Type
     appel_chloride reactions:22 C(C)O>>C(C)Cl
     alcohol_to_aldehyde reactions:35 C(C)O>>C(C)=O
     appel_iodide reactions:400 C(C)O>>C(C)I
+    difluoromethylation reactions:1989 C(C)O>>C(OCC)(F)F
     deoxyfluorination reactions:1197 C(C)O>>C(C)F
     alcohol_to_acid reactions:1626 C(C)O>>C(C)(=O)O
 
@@ -1526,7 +1527,7 @@ there is to carry:
 
 .. testoutput::
 
-    445 89
+    502 89
     functional:22
     [O;D1;z1;x0:3][C;z2;x2;D3:1]=[O:2]
     ['aryl_chloride', 'aryl_bromide', 'aryl_iodide']
