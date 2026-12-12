@@ -485,8 +485,13 @@ not:
 * ``atom.map_numbers`` is ``True``, and a number is drawn only where ``map_number`` is non-zero, so an
   unmapped structure stays clean.
 * ``atom.stereo_groups`` is ``True``: an enhanced-stereo collection is written beside the member's anchor as
-  ``&N`` (AND -- racemic here), ``oN`` (OR -- one of these) or ``a`` (ABS).  Hiding it would draw a single
-  enantiomer where the file said otherwise.  A plain ``[C@H]`` is in no collection and gets no mark.
+  ``&N`` (AND -- racemic here), ``orN`` (OR -- one of these) or ``abs`` (ABS), the drawn spelling of
+  ChemDraw and Marvin rather than CXSMILES' ``oN`` and ``a``.  Hiding it would draw a single enantiomer
+  where the file said otherwise.  A plain ``[C@H]`` is in no collection and gets no mark.
+* ``atom.stereo_labels`` is ``False``.  When set, the **stored** CIP descriptor is drawn as ``(R)`` or
+  ``(S)`` beside the centre, before its group mark, a quarter-em apart.  Depiction never computes one -- run
+  ``assign_cip()`` first; a molecule that has not been assigned draws no descriptor.  Both marks are set at
+  ``label.stereo_scale``, three quarters of ``label.size``.
 
 .. testcode::
 
@@ -551,15 +556,23 @@ later one:
 
 What is never chosen is *how far* -- a row sits where the atom's own ink ends and no further, because a
 number half a bond out has stopped saying which atom it belongs to.  So where a sector is crowded the number
-stays put and the line gives way instead: a knock-out plate in the background colour is drawn under **every**
-annotation, over the bonds and under every glyph.  ``label.annotation_plate`` selects its shape --
-``'rounded'`` (the default; a disc for one digit, a stadium for three), ``'ellipse'``, or ``'none'`` to
-withhold the layer -- with ``label.annotation_plate_pad`` around the measured ink.  The colour follows
-``page.background``, and white where the page is transparent, since a knock-out has to be the colour of what
-is behind it; ``label.annotation_plate_colour`` states it outright when that guess is wrong.  Under every
-annotation and not only the ones a line crosses: a plate over the page knocks out nothing and is invisible,
-while a digit in the corridor between a ring's perimeter and its inner line crosses neither and is the hard
-one to read.
+stays put and the line gives way instead, around **every** annotation, ``label.annotation_plate_pad``
+beyond its measured ink.  ``label.annotation_plate`` chooses how:
+
+=============  ==============================================================================================
+``'gap'``      the default: the bonds, wedges and cross-links are clipped around the annotation and nothing
+               is painted, so the gap is whatever is behind it -- a transparent page on any background, a
+               highlight halo, a field band.  Highlights and fields are never clipped.
+``'rounded'``  a plate in the background colour over the bonds and under every glyph: a disc for one digit,
+               a stadium for three
+``'ellipse'``  the same plate as an ellipse through the corners of the ink box
+``'none'``     no knock-out
+=============  ==============================================================================================
+
+A painted plate takes ``page.background``, and white where the page is transparent;
+``label.annotation_plate_colour`` states it outright when that guess is wrong.  Every annotation and not
+only the ones a line crosses: a knock-out over the page is invisible, while a digit in the corridor between a
+ring's perimeter and its inner line crosses neither and is the hard one to read.
 
 .. testcode::
 
@@ -570,9 +583,9 @@ one to read.
 .. figure:: images/map-numbers.svg
    :width: 300px
 
-   Every atom of a mapped record carries a number, each on its own knock-out plate.  The ring's numbers
-   sit in the corridor between the perimeter and the dashed inner line, which is the case the plate
-   exists for.
+   Every atom of a mapped record carries a number, and the lines stop short of each.  The ring's numbers
+   sit in the corridor between the perimeter and the dashed inner line, which is the case the gap exists
+   for.
 
 
 Highlights

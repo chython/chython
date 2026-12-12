@@ -472,6 +472,10 @@ def _mapped(text):
     return mol
 
 
+# The painted knock-out, which the tests below are about; the default cuts the lines instead.
+_PLATED = DepictStyle().tuned(**{'label.annotation_plate': 'rounded'})
+
+
 def _plates(flat):
     """The knock-out plates: filled, unstroked paths.  The fixtures below carry no wedge and no radical,
     which are the other two filled shapes a molecule can produce."""
@@ -488,7 +492,7 @@ def test_EVERY_MAP_NUMBER_GETS_A_PLATE_UNDER_IT():
     White because `page.background` is None: a knock-out on an unpainted page has to assume the white the
     figure will be put on.
     """
-    flat = _flatten(molecule_scene(_mapped('c1ccc2c(c1)cccc2')))
+    flat = _flatten(molecule_scene(_mapped('c1ccc2c(c1)cccc2'), style=_PLATED))
     plates = _plates(flat)
     numbers = [n for n in flat if isinstance(n, Text) and ''.join(r.text for r in n.runs).isdigit()]
     assert len(numbers) == 10, numbers
@@ -506,15 +510,15 @@ def test_EVERY_MAP_NUMBER_GETS_A_PLATE_UNDER_IT():
 def test_A_STEREO_MARK_IS_PLATED_LIKE_A_NUMBER():
     """the other annotation row, on the fixtures whose marks land in the worst place there is
 
-    A stereo statement is `(R)`, `&1`, `o1` or `a` set above the atom point, in the same column a map
+    A stereo statement is `(R)`, `&1`, `or1` or `abs` set above the atom point, in the same column a map
     number is set below it -- so it is the same kind of mark over the same line work and gets the same
     knock-out.  A sugar has a mark on five adjacent centres and a wedge at each of them, so its stereo row
-    is the crowded case; a plate that reached only the numbers would leave every `a` on a hash line.
+    is the crowded case; a plate that reached only the numbers would leave every `abs` on a hash line.
 
     Asserted per annotation and by count: every stereo mark's ink is inside some plate, AND there are as
     many plates as there are annotations of both kinds, which is what "unconditional" means.
     """
-    style = DepictStyle().tuned(**{'atom.map_numbers': True, 'atom.stereo_labels': True})
+    style = _PLATED.tuned(**{'atom.map_numbers': True, 'atom.stereo_labels': True})
     for smi in ('OC[C@H]1O[C@@H](O)[C@H](O)[C@@H](O)[C@@H]1O |a:2,4,6,8,9|',
                 'C[C@H](N)[C@H](O)C |&1:1,3|', 'C[C@H](O)[C@@H](C)[C@H](C)O |o1:1,3,5|',
                 'C1[C@H]2CC[C@@H]1CC2 |a:1,4|'):
@@ -541,7 +545,7 @@ def test_a_plate_is_drawn_over_the_structure_and_under_every_glyph():
     Over the bonds or it knocks nothing out; under EVERY glyph and not just its own number, or a plate
     that happens to reach beneath a neighbouring symbol would erase the chemistry instead of the line.
     """
-    flat = _flatten(molecule_scene(_mapped('CC(=O)Nc1ccccc1')))
+    flat = _flatten(molecule_scene(_mapped('CC(=O)Nc1ccccc1'), style=_PLATED))
     plates = [i for i, node in enumerate(flat)
               if isinstance(node, Path) and node.fill and node.stroke is None]
     strokes = [i for i, node in enumerate(flat) if isinstance(node, Path) and node.stroke is not None]
@@ -558,13 +562,13 @@ def test_an_uncrowded_map_number_IS_PLATED_TOO():
     which is the whole reason it can be drawn always -- and the case a per-number test got wrong is the
     number a line comes NEAR rather than crosses, which is most of them in a ring.
     """
-    plates = _plates(_flatten(molecule_scene(smiles('[CH3:1][CH2:2][OH:3]'))))
+    plates = _plates(_flatten(molecule_scene(smiles('[CH3:1][CH2:2][OH:3]'), style=_PLATED)))
     assert len(plates) == 3, plates
 
 
 def test_the_plate_can_be_withheld():
     """the one control on a layer that is otherwise always drawn: a figure with no knock-outs in it"""
-    style = DepictStyle().tuned(**{'label.annotation_plate': 'none'})
+    style = _PLATED.tuned(**{'label.annotation_plate': 'none'})
     flat = _flatten(molecule_scene(_mapped('c1ccc2c(c1)cccc2'), style=style))
     assert not _plates(flat)
     assert [n for n in flat if isinstance(n, Text) and ''.join(r.text for r in n.runs).isdigit()], \
@@ -573,28 +577,27 @@ def test_the_plate_can_be_withheld():
 
 def test_the_plate_takes_the_pages_background_colour():
     """a knock-out is the colour of what it knocks out, so a painted page changes it"""
-    style = DepictStyle().tuned(**{'page.background': '#ffeecc'})
+    style = _PLATED.tuned(**{'page.background': '#ffeecc'})
     plates = _plates(_flatten(molecule_scene(_mapped('c1ccc2c(c1)cccc2'), style=style)))
     assert plates and all(plate.fill == '#ffeecc' for plate in plates), [p.fill for p in plates]
 
 
 def test_the_plate_colour_can_be_stated_outright():
     """for the figure whose background the page does not know -- a slide, a printed panel"""
-    style = DepictStyle().tuned(**{'page.background': '#ffeecc',
-                                   'label.annotation_plate_colour': '#112233'})
+    style = _PLATED.tuned(**{'page.background': '#ffeecc', 'label.annotation_plate_colour': '#112233'})
     plates = _plates(_flatten(molecule_scene(_mapped('c1ccc2c(c1)cccc2'), style=style)))
     assert plates and all(plate.fill == '#112233' for plate in plates), [p.fill for p in plates]
 
 
-def test_the_plate_has_two_shapes_and_the_rounded_one_is_the_default():
+def test_the_plate_has_two_shapes():
     """`'rounded'` is a stadium -- lines and corner arcs -- and `'ellipse'` is four arcs and nothing else
 
-    The default is the tighter of the two: an ellipse has to pass through the corners of the number's box
-    to keep the digits inside it, so it covers half again as much of the drawing.
+    An ellipse has to pass through the corners of the number's box to keep the digits inside it, so it
+    covers half again as much of the drawing.
     """
     mol = _mapped('c1ccc2c(c1)cccc2')
-    rounded = _plates(_flatten(molecule_scene(mol)))
-    style = DepictStyle().tuned(**{'label.annotation_plate': 'ellipse'})
+    rounded = _plates(_flatten(molecule_scene(mol, style=_PLATED)))
+    style = _PLATED.tuned(**{'label.annotation_plate': 'ellipse'})
     elliptic = _plates(_flatten(molecule_scene(mol, style=style)))
     assert rounded and len(elliptic) == len(rounded)
     verbs = {seg[0] for plate in rounded for sub in plate.subpaths for seg in sub}
@@ -603,6 +606,57 @@ def test_the_plate_has_two_shapes_and_the_rounded_one_is_the_default():
     assert verbs == {'M', 'C', 'Z'}, verbs
     for round_plate, ellipse_plate in zip(rounded, elliptic):
         assert ellipse_plate.bounds.width > round_plate.bounds.width
+
+
+def test_the_default_knock_out_cuts_the_lines_and_paints_nothing():
+    """`'gap'`: no filled plate anywhere, and the structure sits in ONE clipped group with a hole per number
+
+    Nothing painted is what lets the figure go on any background: the gap shows the page, a highlight
+    halo or a field band, where a plate has to guess their colour.
+    """
+    mol = _mapped('c1ccc2c(c1)cccc2')
+    scene = molecule_scene(mol)
+    flat = _flatten(scene)
+    assert not _plates(flat), 'a gap paints no plate'
+    clipped = [node for node in _groups(scene) if node.clip is not None]
+    assert len(clipped) == 1, clipped
+    clip = clipped[0].clip
+    assert clip.even_odd, 'the holes are holes only under even-odd'
+    numbers = [n for n in flat if isinstance(n, Text) and ''.join(r.text for r in n.runs).isdigit()]
+    holes = clip.subpaths[1:]
+    assert len(holes) <= len(numbers) and holes, 'one hole per annotation, fewer where two were merged'
+    for number in numbers:
+        ink = number.bounds
+        assert any(min(seg[1] for seg in hole if len(seg) > 1) <= ink.min_x and
+                   max(seg[1] for seg in hole if len(seg) > 1) >= ink.max_x for hole in holes), \
+            'every number sits in a hole'
+    assert all(isinstance(node, (Path, Text)) for node in clipped[0].children)
+
+
+def test_a_gap_leaves_a_highlight_whole():
+    """the highlight halo is under the structure but outside the clip, so a number cuts no hole in it"""
+    from chython.depict.overlay import Highlight
+
+    mol = _mapped('c1ccccc1')
+    scene = molecule_scene(mol, overlays=(Highlight(atoms=(1, 2, 3)),))
+    clipped = [node for node in _groups(scene) if node.clip is not None]
+    assert len(clipped) == 1
+    inside = set(map(id, _flatten(Scene(clipped[0].children))))
+    halos = [n for n in _flatten(scene) if isinstance(n, Path) and n.fill and n.stroke is None]
+    assert halos and not any(id(h) in inside for h in halos)
+
+
+def test_overlapping_knock_outs_merge_into_one_hole():
+    """even-odd turns two overlapping holes back into ink, so overlapping padded boxes are merged first"""
+    from chython.depict.figure import _annotation_gaps
+    from chython.depict.scene import TextRun
+
+    style = DepictStyle()
+    a = Text([TextRun('12', family='helvetica', size=.3)], x=0., y=0.)
+    b = Text([TextRun('34', family='helvetica', size=.3)], x=.1, y=.05)
+    c = Text([TextRun('5', family='helvetica', size=.3)], x=5., y=5.)
+    clip = _annotation_gaps([a, b, c], [], style)
+    assert len(clip.subpaths) == 3, 'the frame, one hole for the overlapping pair, one for the far number'
 
 
 def test_a_radical_dot_uses_the_elements_cpk_colour():
@@ -969,6 +1023,20 @@ def test_the_marks_being_off_reports_nothing():
     log = []
     _diene_with_a_bond_group().depict(log=log, style=DepictStyle().tuned(**{'atom.stereo_groups': False}))
     assert log == []
+
+
+def _groups(scene):
+    out = []
+
+    def walk(node):
+        if isinstance(node, Group):
+            out.append(node)
+            for child in node.children:
+                walk(child)
+
+    for child in scene.children:
+        walk(child)
+    return out
 
 
 def _flatten(scene):

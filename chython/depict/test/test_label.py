@@ -577,16 +577,16 @@ def test_an_and_group_is_written_as_an_ampersand_and_its_number():
     assert sorted(marks.values()) == ['&1', '&1'], marks
 
 
-def test_an_or_group_is_written_as_an_o_and_its_number():
+def test_an_or_group_is_written_as_or_and_its_number():
     """two collections at once, so neither mark can be a constant"""
     mol, marks = _group_marks('C[C@H](N)[C@H](O)C |o1:1,&2:3|')
-    assert sorted(marks.values()) == ['&2', 'o1'], marks
+    assert sorted(marks.values()) == ['&2', 'or1'], marks
 
 
-def test_an_abs_centre_is_written_as_a_bare_a():
-    """ABS carries group 0, so a numbered mark would read `a0` and mean nothing"""
+def test_an_abs_centre_is_written_as_abs():
+    """ABS carries group 0, so a numbered mark would read `abs0` and mean nothing"""
     mol, marks = _group_marks('C[C@H](N)O |a:1|')
-    assert list(marks.values()) == ['a'], marks
+    assert list(marks.values()) == ['abs'], marks
 
 
 def test_an_atom_in_no_stereo_group_gets_no_mark():
@@ -616,7 +616,7 @@ def test_an_axis_group_mark_appears_once_at_the_anchor():
             text = ''.join(r.text for r in ann.runs)
             if text and not text.isdigit():
                 out[sid] = text
-    assert list(out.values()) == ['o1'], out
+    assert list(out.values()) == ['or1'], out
     log = []
     mol.depict(log=log)
     assert not any(r.rule == 'depict:bond-stereo-groups-not-drawn' for r in log)
@@ -643,7 +643,7 @@ def test_an_allene_group_mark_appears_once_at_the_midpoint():
             text = ''.join(r.text for r in ann.runs)
             if text and not text.isdigit():
                 out[sid] = text
-    assert list(out.values()) == ['o1'], out
+    assert list(out.values()) == ['or1'], out
 
 
 def test_the_cip_descriptor_and_the_group_read_as_one_line():

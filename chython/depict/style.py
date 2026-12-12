@@ -105,7 +105,7 @@ class AtomStyle:
     radicals: bool = True
     map_numbers: bool = True              # drawn only where `map_number` is non-zero
     stereo_labels: bool = False           # the stored CIP descriptor beside a centre
-    stereo_groups: bool = True            # `&N` (AND), `oN` (OR), `a` (ABS) at each member's anchor
+    stereo_groups: bool = True            # `&N` (AND), `orN` (OR), `abs` (ABS) at each member's anchor
     query_marks: bool = True              # a query atom's primitives
     colour_by_element: bool = True
     carbon_colour: str = '#000000'
@@ -129,7 +129,7 @@ class LabelStyle:
     superscript_scale: float = .70
     subscript_drop: float = .28           # fraction of `size`, downward
     superscript_rise: float = .40
-    stereo_scale: float = .62
+    stereo_scale: float = .75
     stereo_italic: bool = True
     map_scale: float = .55
     map_colour: str = '#0000cc'
@@ -137,15 +137,15 @@ class LabelStyle:
     # Fixed, not negotiated -- a map number must not move because the atom also carries a descriptor.
     annotation_rise: float = .40          # fraction of `size`, upward
     annotation_drop: float = .40          # fraction of `size`, downward
-    # The knock-out UNDER an annotation: a plate in the background colour between the number and the line
-    # it would otherwise sit on.  An annotation STAYS BESIDE ITS ATOM -- a number far enough out to be
-    # clear of everything has stopped saying which atom it belongs to -- so the plate, not distance, is
-    # what makes the crowded one readable.  Drawn under every annotation and not per number measured
-    # against the paths; `_annotation_plates` in `figure.py` gives the reason.
-    annotation_plate: str = 'rounded'     # 'rounded' | 'ellipse' | 'none'
+    # The knock-out around an annotation, between the number and the line it would otherwise sit on.  An
+    # annotation STAYS BESIDE ITS ATOM -- a number far enough out to be clear of everything has stopped
+    # saying which atom it belongs to -- so the knock-out, not distance, is what makes the crowded one
+    # readable.  'gap' cuts the lines and paints nothing (`_annotation_gaps` in `figure.py`); 'rounded' and
+    # 'ellipse' paint a plate in the background colour (`_annotation_plates`); 'none' does neither.
+    annotation_plate: str = 'gap'         # 'gap' | 'rounded' | 'ellipse' | 'none'
     annotation_plate_pad: float = .02     # around the annotation's ink, molecule units
-    # None means `page.background`, and white where that is transparent, which is what a knock-out on an
-    # unpainted page has to assume: the plate's whole job is to be the colour of what is behind it.
+    # A painted plate only.  None means `page.background`, and white where that is transparent, which is
+    # what a plate on an unpainted page has to assume: its whole job is to be the colour of what is behind it.
     annotation_plate_colour: str | None = None
     pad: float = .05                      # inflation of the measured ink box, molecule units
     baseline_shift: float = .34           # fraction of `size` that centres a cap on the atom point
@@ -160,8 +160,8 @@ class LabelStyle:
                            _non_negative(self.annotation_rise, 'annotation rise'))
         object.__setattr__(self, 'annotation_drop',
                            _non_negative(self.annotation_drop, 'annotation drop'))
-        if self.annotation_plate not in ('rounded', 'ellipse', 'none'):
-            raise ValueError(f'annotation_plate must be rounded, ellipse or none, '
+        if self.annotation_plate not in ('gap', 'rounded', 'ellipse', 'none'):
+            raise ValueError(f'annotation_plate must be gap, rounded, ellipse or none, '
                              f'got {self.annotation_plate!r}')
         object.__setattr__(self, 'annotation_plate_pad',
                            _non_negative(self.annotation_plate_pad, 'annotation plate pad'))

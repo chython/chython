@@ -34,7 +34,7 @@ from .layout import molecule as _molecule_layout, reaction as _reaction_layout
 from .layout.cage import cages
 from .overlay import BondScale, bands_of, render_overlays, scale_of, tiled_swatches
 from .peptide import link_paths, routed_links
-from .scene import (Box, Path, Scene, Text, TextRun, WHITE, circle, ellipse, polyline, rounded_box)
+from .scene import (Box, Group, Path, Scene, Text, TextRun, WHITE, circle, ellipse, polyline, rounded_box)
 from .style import DepictStyle, get_depict_style
 from .wedge import wedge_paths
 
@@ -273,17 +273,63 @@ def _molecule_nodes(mol, plane, style: DepictStyle, log, overlays=(), found=None
             label_nodes.append(label.text)
         annotations.extend(label.annotations)
 
-    # Every plate before every glyph, not each plate before its own: a plate that reaches under a
-    # neighbouring symbol must not knock that symbol out, and the whole type layer is one painter's step.
-    plates = _annotation_plates(annotations, style)
-
     # The z-order is fixed -- no node carries a z and nothing is sorted.  Wedges come AFTER bonds
     # because a wedge's wide base overlaps the adjacent bonds at the shared vertex and must win that
     # overlap; `skip=claimed` only covers the wedge's own axis.
     link_nodes = link_paths(mol, plane, links, boxes, style) if links else []
-    under = [*overlay_under, *bond_nodes, *wedges, *link_nodes, *radical_nodes]
+    structure = [*bond_nodes, *wedges, *link_nodes]
+    if style.label.annotation_plate == 'gap':
+        clip = _annotation_gaps(annotations, structure, style)
+        if clip is not None:
+            structure = [Group(structure, clip=clip)]
+        plates = []
+    else:
+        # Every plate before every glyph, not each plate before its own: a plate that reaches under a
+        # neighbouring symbol must not knock that symbol out, and the whole type layer is one painter's step.
+        plates = _annotation_plates(annotations, style)
+    under = [*overlay_under, *structure, *radical_nodes]
     over = [*plates, *label_nodes, *annotations, *overlay_over]
     return under, over
+
+
+def _annotation_gaps(annotations, structure, style: DepictStyle) -> Path | None:
+    """The clip that cuts the structure's lines around EVERY annotation, or None when nothing is annotated.
+
+    `label.annotation_plate = 'gap'`: the bonds, wedges and cross-links stop `label.annotation_plate_pad`
+    short of each annotation's ink, as they stop short of an atom symbol.  Nothing is painted, so the gap
+    is the colour of whatever is behind it -- a transparent page on any background, a highlight halo, a
+    field band -- where a filled plate has to guess that colour.  Highlights and fields are not clipped.
+
+    One even-odd path: a frame around everything, then one stadium per hole.  Even-odd needs the holes
+    disjoint, so overlapping padded boxes -- a descriptor row over its atom's map number -- are merged into
+    their bounding box first.
+    """
+    pad = style.label.annotation_plate_pad
+    holes = [text.bounds.inflate(pad) for text in annotations if has_ink(text.bounds)]
+    if not holes:
+        return None
+    merged = True
+    while merged:
+        merged = False
+        for i in range(len(holes)):
+            for j in range(i + 1, len(holes)):
+                a, b = holes[i], holes[j]
+                if a.min_x < b.max_x and b.min_x < a.max_x and a.min_y < b.max_y and b.min_y < a.max_y:
+                    holes[i] = a.union(b)
+                    del holes[j]
+                    merged = True
+                    break
+            if merged:
+                break
+    frame = holes[0]
+    for node in [*structure, *holes[1:]]:
+        frame = frame.union(node if isinstance(node, Box) else node.bounds)
+    frame = frame.inflate(1.)
+    corners = [(frame.min_x, frame.min_y), (frame.max_x, frame.min_y),
+               (frame.max_x, frame.max_y), (frame.min_x, frame.max_y)]
+    subpaths = [polyline(corners, closed=True)]
+    subpaths.extend(rounded_box(box, min(box.width, box.height) / 2.) for box in holes)
+    return Path(subpaths, fill='#000000', even_odd=True)
 
 
 def _annotation_plates(annotations, style: DepictStyle) -> list[Path]:
@@ -296,7 +342,8 @@ def _annotation_plates(annotations, style: DepictStyle) -> list[Path]:
     UNCONDITIONAL, and not per number measured against the drawn paths.  A plate over nothing is invisible,
     a plate the line merely grazes is the one a reader needs, and "does the ink touch" is not the question a
     reader asks: a digit in the corridor between a ring's perimeter and its inner line touches neither and
-    is still unreadable.  `label.annotation_plate = 'none'` withholds the whole layer.
+    is still unreadable.  `label.annotation_plate = 'none'` withholds the whole layer, and `'gap'` (the
+    default) cuts the lines instead -- `_annotation_gaps`.
     """
     label = style.label
     if label.annotation_plate == 'none' or not annotations:

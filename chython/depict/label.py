@@ -48,10 +48,10 @@ _DEGENERATE_SPAN = 0.01
 # The typographic minus, not a hyphen: at 8 pt the two are visibly different lengths and heights.
 MINUS = '−'
 
-# CXSMILES' own vocabulary, so the picture and the `|&1:...|` the file carried spell it the same way.
 HYDRIDE_FIRST = frozenset(('O', 'S', 'Se', 'Te', 'Po', 'F', 'Cl', 'Br', 'I', 'At'))   # groups 16 and 17
 
-_GROUP_MARKS = {STEREO_AND: '&', STEREO_OR: 'o'}
+# The drawn vocabulary of ChemDraw and Marvin, which a chemist reads; CXSMILES' `a` and `o1` are file syntax.
+_GROUP_MARKS = {STEREO_AND: '&', STEREO_OR: 'or'}
 
 # Below this the annotation column's direction is vertical enough that a left/right anchor would hang the
 # text off to one side of the sector it was placed in; it is centred on the direction instead.
@@ -488,8 +488,8 @@ def _crowding(column: tuple[Text, ...], segments, boxes) -> float:
 def _stereo_runs(atom, style, group_marks) -> list:
     """The stereo row's runs: the stored CIP descriptor, then the enhanced-stereo group mark.
 
-    One `Text` and not two, because `(R)&1` is one statement about one centre and reads as one line.  The
-    group id is upright: it is a label, not a descriptor.
+    One `Text` and not two, because `(R)&1` is about one centre and reads as one line.  The group mark is
+    upright: it is a label, not a descriptor.
     """
     label = style.label
     size = label.size * label.stereo_scale
@@ -500,12 +500,14 @@ def _stereo_runs(atom, style, group_marks) -> list:
     if style.atom.stereo_groups:
         mark = _stereo_group_mark(atom.n, group_marks)
         if mark is not None:
-            runs.append(TextRun(mark, family=label.family, size=size))
+            # a quarter-em after the descriptor: run together, `(S)abs` reads as one word.  An
+            # advance and not a space character, which SVG collapses at the start of a <tspan>
+            runs.append(TextRun(mark, family=label.family, size=size, dx=size * .25 if runs else 0.))
     return runs
 
 
 def _stereo_group_mark(atom_n, group_marks) -> str | None:
-    """`&N` for AND, `oN` for OR, `a` for ABS, or None when the atom is not a collection anchor.
+    """`&N` for AND, `orN` for OR, `abs` for ABS, or None when the atom is not a collection anchor.
 
     One mark per collection member, at the anchor its byte lives at -- the one atom
     `stereo_group_anchor_of` returns.  `group_marks` is the per-depiction anchor dict built by
@@ -516,7 +518,7 @@ def _stereo_group_mark(atom_n, group_marks) -> str | None:
         return None
     kind, group = result
     if kind == STEREO_ABS:
-        return 'a'
+        return 'abs'
     mark = _GROUP_MARKS.get(kind)
     return None if mark is None else f'{mark}{group}'
 
