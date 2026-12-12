@@ -46,6 +46,7 @@ seen as the cage is, the view the one whose shortest projected bond is longest; 
 | bicyclo[3.2.1]octane | tropane |
 | bicyclo[3.3.1]nonane | granatane; fused to a ring, pseudopelletierine |
 | galanthamine | the benzofuro-benzazepine of galanthamine, lycoramine |
+| tricyclo[7.2.1.0(4,10)]dodecane | a bicyclo[3.2.1]octane butano-bridged across its three-atom bridge |
 | bicyclo[1.1.1]pentane, bicyclo[2.1.1]hexane, adamantane, twistane, cubane, prismane, tetrahedrane | |
 """
 from functools import lru_cache
@@ -198,6 +199,19 @@ MODELS = {
             (0.5146, 0.2167, -0.2549), (-0.0392, -0.4321, 0.4342), (-0.2667, -0.2791, -0.4772),
             (-0.2086, 0.4945, 0.2979),
         ]),
+    'tricyclo[7.2.1.0(4,10)]dodecane': ('C12CC3CCC1CCCCC2C3', (
+            (-0.3152, -0.0456, -0.9479),
+            (0.2281, 0.2975, 0.9271),
+            (0.5770, 0.4863, 0.6562),
+            (0.3922, -0.2495, 0.8854),
+            (0.6303, -0.5662, -0.5312),
+            (-0.6954, 0.4839, 0.5312),
+        ), [
+            (-0.0902, -0.0578, -0.7328), (-1.0514, -0.2480, -0.9335), (-1.3848, -0.4849, -0.0273),
+            (-1.4183, 0.3414, 0.5428), (-0.5355, 0.8083, 0.6189), (-0.0439, 0.8253, -0.2545),
+            (0.8833, 1.1943, -0.1948), (1.5436, 0.7034, 0.3614), (1.6846, -0.2472, 0.1052),
+            (0.9465, -0.8357, 0.4121), (0.1557, -0.8699, -0.1919), (-0.6896, -1.1291, 0.2942),
+        ]),
 }
 
 
@@ -268,6 +282,10 @@ DRAWN = {                # name: (reference SMILES, its ring atoms' points in th
         (-0.285, -2.433), (-1.126, -1.958), (-1.126, -0.97), (-1.77, -0.019), (-1.126, 0.953), (-0.285, 0.471),
         (0.549, 0.953), (1.324, 0.273), (0.549, 1.941), (-0.285, 2.431), (-1.126, 1.941),
     ], 'Wikimedia Commons Galanthamine.svg'),
+    'tricyclo[7.2.1.0(4,10)]dodecane': ('C12CC3CCC1CCCCC2C3', [
+        (0.019, -0.01), (0.348, 1.056), (0.741, 1.544), (-0.176, 1.778), (-0.829, 0.824), (-0.982, 0.126),
+        (-1.529, -0.895), (-0.991, -1.65), (0.085, -1.981), (0.894, -1.156), (0.985, -0.328), (1.435, 0.693),
+    ], 'a view of its model, the butano ring below the bicyclo[3.2.1]octane'),
     'bicyclo[3.3.1]nonane': ('C1CCC2CCCC1C2', [
         (-1.264, -0.973), (-0.765, -0.106), (0.206, -0.383), (1.163, -0.113), (1.163, 0.892),
         (0.199, 1.163), (-0.3, 0.296), (-0.3, -0.695), (0.663, -0.973),

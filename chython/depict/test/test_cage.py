@@ -280,3 +280,36 @@ def test_a_stereo_read_bicycle_keeps_its_bridge_in_front(text):
     (bridge,) = [x for x in cage.atoms if x not in heads and set(mol.neighbors_of(x)) <= heads]
     assert cage.gaps and all(bridge not in g for g, _ in cage.gaps)
     assert heads <= cage.shows
+
+
+def test_a_gem_pair_on_a_cage_atom_turns_one_onto_the_open_face():
+    """A benzo-fused 2,5-diazabicyclo[2.2.2]octanone with a gem-difluoro bridge carbon: one fluorine turned onto the
+    face projecting longest, its bond stretched past the cage bond it crosses, the other centred in the gap left; each
+    at least 0.85 L from every other atom and every bond it does not hold."""
+    from math import hypot
+    from chython.depict.layout.lattice import L
+    mol, plane = _drawn('CN1CC2NC(C1=O)C(F)(F)c1ccccc12')
+
+    def seg(p, a, b):
+        dx, dy = b[0] - a[0], b[1] - a[1]
+        t = max(0., min(1., ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / (dx * dx + dy * dy)))
+        return hypot(p[0] - a[0] - t * dx, p[1] - a[1] - t * dy)
+    for f in (n for n in mol if mol.atom(n).atomic_symbol == 'F'):
+        (c,) = mol.neighbors_of(f)
+        assert all(hypot(plane[f][0] - plane[y][0], plane[f][1] - plane[y][1]) >= .85 * L for y in plane
+                   if y not in (f, c)), f
+        assert all(seg(plane[f], plane[b.n], plane[b.m]) >= .85 * L for b in mol.bonds()
+                   if {f, c}.isdisjoint((b.n, b.m))), f
+
+
+@pytest.mark.parametrize('text', ['C12CC3CNC1CCCCC2N3', 'C12CC3CCC1CCCCC2C3'])
+def test_a_butano_bridged_bicyclooctane_is_drawn_as_its_cage(text):
+    """A bicyclo[3.2.1]octane butano-bridged across its three-atom bridge, a tricyclo[7.2.1.0(4,10)]dodecane: drawn
+    from a view of its model, a cage, no two atoms within half a bond."""
+    from math import hypot
+    from chython.depict.layout.lattice import L
+    mol, plane = _drawn(text)
+    (cage,) = cages(mol, plane)
+    assert len(cage.atoms) == 12
+    pts = list(plane.values())
+    assert min(hypot(p[0] - q[0], p[1] - q[1]) for i, p in enumerate(pts) for q in pts[:i]) >= L / 2

@@ -84,6 +84,15 @@ AWAY = .8 * L           # a shape's: past it, the direction straight out of the 
 CLEAR = .3 * L          # clearance below which a substituent-out exit gives way to the most room
 STRETCH = .25 * L       # the step a blocked substituent-out exit stretches by, up to `L` more
 SMALL = 4               # the most atoms a stretched substituent holds: a nitro, a carboxyl, a sulfonyl
+FACE = .8               # the least plane length of a cage face a lone substituent of a non-stereo atom turns onto
+
+
+def _seg_dist(p, a, b):
+    """Distance of the point `p` from the segment `a`-`b`."""
+    dx, dy = b[0] - a[0], b[1] - a[1]
+    h = dx * dx + dy * dy
+    t = 0. if h < 1e-12 else max(0., min(1., ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / h))
+    return ((p[0] - a[0] - t * dx) ** 2 + (p[1] - a[1] - t * dy) ** 2) ** .5
 
 
 def _crosses(mol, drawing):
@@ -359,8 +368,12 @@ class Initial:
         s = sign(mol, plane, z, units)
         out = set()
         for a in sorted(z, key=rank.__getitem__):
-            if a not in units or any(y in block and y not in z for y in mol.neighbors_of(a)):
-                continue                                # no stereocentre, or one a fused ring holds
+            if any(y in block and y not in z for y in mol.neighbors_of(a)):
+                continue                                # one a fused ring holds
+            if a not in units:
+                if self._gem(children, below, block, z, s, a):
+                    out.update((a, x) for x in children.get(a, ()) if x not in block)
+                continue
             kids = [x for x in children.get(a, ()) if x not in block]
             if not kids or len(kids) != sum(y not in block for y in mol.neighbors_of(a)):
                 continue
@@ -381,6 +394,62 @@ class Initial:
             plane.update(moved)
             out.update((a, x) for x in kids)
         return out
+
+    def _gem(self, children, below, block, z, s, a):
+        """Turn one of the two lone atoms on the cage atom `a` of two cage bonds onto the face projecting longest, its
+        bond stretched by `STRETCH` up to `L` more until it is `CLEAR` of every bond it does not hold and `L / 2` of
+        every atom, the other on the middle of the widest gap left between `a`'s bonds; True when one is, the lone
+        atom the move charges less taken, then the one leaving the other's bond the wider angle from every other bond
+        of `a`."""
+        from .cage import faces
+        mol, plane = self.mol, self.plane
+        kids = [x for x in children.get(a, ()) if x not in block]
+        fs = faces(mol, plane, z, a, s)
+        if len(kids) != 2 or any(below[x] != {x} for x in kids) or fs is None or len(fs) != 2:
+            return False
+        e = max(fs, key=lambda f: f[0] * f[0] + f[1] * f[1])
+        if e[0] * e[0] + e[1] * e[1] < FACE ** 2:
+            return False
+        t = atan2(e[1], e[0])
+        if any(abs((atan2(plane[x][1] - plane[a][1], plane[x][0] - plane[a][0]) - t + pi) % (2 * pi) - pi) < APART
+               for x in kids):
+            return False                                # already there, or the other would have to give way
+        bonds = [(b.n, b.m) for b in mol.bonds() if b.n in plane and b.m in plane and a not in (b.n, b.m)]
+        best = None
+        for x in kids:
+            for k in range(5):
+                d = L + k * STRETCH
+                q = (plane[a][0] + d * cos(t), plane[a][1] + d * sin(t))
+                if all(((q[0] - plane[y][0]) ** 2 + (q[1] - plane[y][1]) ** 2) ** .5 >= L / 2
+                       for y in plane if y not in (a, x)) and \
+                        all(_seg_dist(q, plane[u], plane[v]) >= CLEAR for u, v in bonds if x not in (u, v)):
+                    break
+            else:
+                continue
+            fixed = plane[x]
+            plane[x] = q
+            o = next(y for y in kids if y != x)
+            to = atan2(plane[o][1] - plane[a][1], plane[o][0] - plane[a][0])
+            room = min(abs((atan2(plane[y][1] - plane[a][1], plane[y][0] - plane[a][0]) - to + pi) % (2 * pi) - pi)
+                       for y in mol.neighbors_of(a) if y != o)
+            cost = (delta_terms(self.scope, plane, {x: q})[0], -round(room, 3))
+            plane[x] = fixed
+            if best is None or cost < best[0]:
+                best = (cost, x, q)
+        if best is None:
+            return False
+        plane[best[1]] = best[2]
+        o = next(y for y in kids if y != best[1])
+        around = sorted(atan2(plane[y][1] - plane[a][1], plane[y][0] - plane[a][0]) for y in mol.neighbors_of(a)
+                        if y != o)
+        gaps = [((around[(i + 1) % len(around)] - t) % (2 * pi), t) for i, t in enumerate(around)]
+        width, start = max(gaps)
+        d = ((plane[o][0] - plane[a][0]) ** 2 + (plane[o][1] - plane[a][1]) ** 2) ** .5
+        q = (plane[a][0] + d * cos(start + width / 2), plane[a][1] + d * sin(start + width / 2))
+        if all(((q[0] - plane[y][0]) ** 2 + (q[1] - plane[y][1]) ** 2) ** .5 >= L / 2
+               for y in plane if y not in (a, o)):
+            plane[o] = q                                # the other on the middle of the widest gap left
+        return True
 
     def _hinges(self, tree):
         """`[(a, x, y, part)]`: of each spiro atom `a` of four bonds, all its two rings', the ring system on its side
