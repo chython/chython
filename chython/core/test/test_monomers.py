@@ -151,3 +151,16 @@ def test_a_ring_closed_through_a_side_chain_runs_round_on_the_backbone():
                  any(mol.atom(y).atomic_symbol == 'O' for y in mol.neighbors_of(x))]
     host = next(i for i, m in enumerate(p.members) if acetyl in m and i in p.main)
     assert p.residues[host].kind == 'alpha'
+
+
+def test_a_thioether_closure_links_at_its_sulfur():
+    """ClAc-Phe-Ala-Ala-Ala-Cys-NH2 closed on the cysteine's thiol: the link is the S-C bond the closure made, the
+    acetyl the cap of the phenylalanine it acylates, not the amide to that nitrogen."""
+    mol = smiles('O=C1CSC[C@@H](C(N)=O)NC(=O)[C@H](C)NC(=O)[C@H](C)NC(=O)[C@H](C)NC(=O)[C@H](Cc2ccccc2)N1')
+    p = monomers(mol)
+    (link,) = p.crosslinks
+    assert sorted(mol.element_of(x) for x in link) == [6, 16]
+    cap = next(x for x in link if mol.element_of(x) == 6)
+    carbonyl = next(y for y in mol.neighbors_of(cap) if y not in link)
+    n = next(y for y in mol.neighbors_of(carbonyl) if mol.element_of(y) == 7)
+    assert any({cap, carbonyl, n} <= m for m in p.members)

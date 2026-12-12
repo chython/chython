@@ -116,10 +116,12 @@ def _axis(px, py, qx, qy, t=0.):
 class Initial:
     """A component's start, built once: its scope, tree embedding with templates, and every tree bond's subtree."""
     __slots__ = ('mol', 'scope', 'plane', 'root', 'edges', 'anchor', 'rigid', 'shaped', 'inherent', 'upright', 'terms',
-                 'ct', 'depth', 'faced', 'projected', 'hinges')
+                 'ct', 'depth', 'faced', 'projected', 'hinges', 'bend', 'bent')
 
-    def __init__(self, mol, atoms, rank=None):
+    def __init__(self, mol, atoms, rank=None, bend=True):
+        """`bend=False` keeps every substituent-out exit on its direction, the most room never taken."""
         rank = mol.canonical_order() if rank is None else rank
+        self.bend, self.bent = bend, 0                  # exits turned to the most room, kept
         tree = tree_embedding(Scope(mol, atoms, rank, []))
         self.mol = mol
         self.scope = Scope(mol, atoms, rank, tree.closures)
@@ -232,12 +234,21 @@ class Initial:
         return k
 
     def _directions(self, a, block, k):
-        """`k` exit directions of the template atom `a`, substituent out: the widest outside gap split evenly; at a
-        fusion atom with no such gap and one exit, the extension of the fused bond; None when neither holds."""
+        """`k` exit directions of the template atom `a`, substituent out: the widest outside gap split evenly; at an
+        atom of three or more template bonds with no such gap and one exit, a bridgehead drawn flat, away from its
+        template neighbours when that leaves every ring through it; at a fusion atom, the extension of the fused bond;
+        None when none holds."""
+        from .quality import _inside
         scope, plane = self.scope, self.plane
         dirs = outside_angles(scope, plane, a, k, ring=block)
         if dirs:
             return dirs
+        if k == 1 and sum(y in block for y in scope.adj[a]) > 2:
+            t = self._away(a, block)
+            if t is not None:
+                probe = plane[a][0] + .5 * L * cos(t), plane[a][1] + .5 * L * sin(t)
+                if not any(_inside(probe, [plane[z] for z in r]) for r in scope.rings if a in r):
+                    return [t]
         if k == 1:
             fused = [y for y in scope.adj[a] if y in block and sum(a in r and y in r for r in scope.rings) > 1]
             if fused:
@@ -325,7 +336,7 @@ class Initial:
                 self._turn_part(below[x], a, t - atan2(plane[x][1] - plane[a][1], plane[x][0] - plane[a][0]))
             for x in kids:                              # substituent out, unless the most room has fewer defects
                 if self._room(below[x], a, 0.) >= CLEAR or self._clear_by_flip(tree, below, held | block, a, x) or \
-                        self._clear_by_stretch(tree, below, held | block, a, x):
+                        self._clear_by_stretch(tree, below, held | block, a, x) or not self.bend:
                     continue
                 fixed = {y: plane[y] for y in below[x]}
                 self._roomiest(tree, below, held, a, [x], outside=True)
@@ -333,6 +344,7 @@ class Initial:
                 plane.update(fixed)
                 if delta_terms(self.scope, plane, moved)[0] < 0:
                     plane.update(moved)
+                    self.bent += 1
 
     def _faces(self, children, below, block):
         """Turn each substituent of a wedged stereocentre of the shape `block` not already reading as stated onto the

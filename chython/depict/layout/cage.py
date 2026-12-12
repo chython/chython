@@ -31,8 +31,9 @@ bonds about their outward bisector; of a bridgehead, of three, the one opposite 
 nearest its bond, an implicit hydrogen on the face left, the parity in 3D by `core.wedge.tetrahedral_parity`; None \
 when two faces project within `SPLIT` of each other or one shorter than `SHORT`, a ring seen edge or face on, or a \
 drawn bond is not `READ` nearer its face than the other, between them |
-| sign | `sign`: the depth under which the cage's bridgehead stereocentres read as stated; on a tie, with no one-atom \
-bridge in front already, the one bringing the substituted atoms forward: a bridgehead has one face, so the cage alone \
+| sign | `sign`: the depth under which the cage's bridgehead stereocentres read as stated; on a tie `convention`: a \
+bicycle's one-atom bridges in front; then the one putting the steeper of each two crossing bonds in front, by more \
+than `STEEP` summed; then the one bringing the substituted atoms forward: a bridgehead has one face, so the cage alone \
 decides it; a bridgehead coupled to one that reads as stated is shown with it, the \
 cage stating both |
 | crossing | a substituted stereocentre within `CROSS` of a crossing of two cage bonds is not read from its face, its \
@@ -54,6 +55,7 @@ SHORT = .3              # the shortest projection of a face, in bonds, a reader 
 READ = radians(15)      # a drawn substituent this much nearer its face than the other reads, else it is between
 CROSS = .55             # a substituted stereocentre this near a crossing of the cage's bonds, in bonds, is unread
 MATCH = .02 * L         # root mean square distance of a plane's cage atoms from a shape drawing found in it
+STEEP = .1              # the least summed steepness, front less rear over a cage's crossings, that picks its depth
 
 
 def _unit(v):
@@ -155,9 +157,8 @@ def reads(mol, plane, z, a, sign=1, units=None):
 
 
 def sign(mol, plane, z, units=None):
-    """The depth sign under which the cage's bridgehead stereocentres read as stated; when none decides and the cage
-    has no one-atom bridge, which the drawing already puts in front, the one bringing its substituted atoms forward;
-    else `+1`."""
+    """The depth sign under which the cage's bridgehead stereocentres read as stated; when none decides,
+    `convention`'s."""
     units = _units(mol) if units is None else units
     votes = 0
     for a in z:
@@ -167,9 +168,21 @@ def sign(mol, plane, z, units=None):
                     votes += s
     if votes:
         return -1 if votes < 0 else 1
+    return convention(mol, plane, z)
+
+
+def convention(mol, plane, z):
+    """The depth sign a cage is read by when no stereocentre decides: a bicycle's one-atom bridges in front; else the
+    one putting the steeper of each two crossing bonds in front; else the one bringing its substituted atoms
+    forward; else `+1`."""
     heads = {x for x in z if sum(y in z for y in mol.neighbors_of(x)) == 3}
-    if any(x not in heads and set(y for y in mol.neighbors_of(x) if y in z) <= heads for x in z):
-        return 1                                        # a one-atom bridge: in front already
+    if len(heads) == 2:
+        bridge = sum(z[x] for x in z if x not in heads and set(y for y in mol.neighbors_of(x) if y in z) <= heads)
+        if abs(bridge) > 1e-9:
+            return 1 if bridge > 0 else -1
+    upright = sum(_steep(plane, front) - _steep(plane, rear) for front, rear, _ in _crossings(mol, plane, z))
+    if abs(upright) > STEEP:                            # of two crossing bonds, the steeper in front
+        return 1 if upright > 0 else -1
     forward = sum(z[x] for x in z if any(y not in z for y in mol.neighbors_of(x)))
     return -1 if forward < -1e-9 else 1
 
@@ -266,6 +279,18 @@ def _similar(src, dst):
 def _rear(mol, plane, z):
     """`[((n, m), point)]`: of each two bonds of the cage `z` crossing in `plane`, the one behind, and where it is
     crossed."""
+    return [(rear, point) for _, rear, point in _crossings(mol, plane, z)]
+
+
+def _steep(plane, bond):
+    """`|sin|` of `bond`'s angle to the horizontal in `plane`: 1 vertical, 0 level."""
+    (x1, y1), (x2, y2) = plane[bond[0]], plane[bond[1]]
+    return abs(y2 - y1) / (hypot(x2 - x1, y2 - y1) or 1.)
+
+
+def _crossings(mol, plane, z):
+    """`[(front, rear, point)]`: each two bonds of the cage `z` crossing in `plane`, the one in front, the one behind,
+    and where they cross."""
     bonds = sorted({(min(x, y), max(x, y)) for x in z for y in mol.neighbors_of(x) if y in z})
     out = []
     for i, (a, b) in enumerate(bonds):
@@ -281,8 +306,9 @@ def _rear(mol, plane, z):
             if not (0 < t < 1 and 0 < u < 1):
                 continue
             front = z[a] + t * (z[b] - z[a]) >= z[c] + u * (z[d] - z[c])
-            out.append(((c, d) if front else (a, b), (x1 + t * (x2 - x1), y1 + t * (y2 - y1))))
+            point = (x1 + t * (x2 - x1), y1 + t * (y2 - y1))
+            out.append(((a, b), (c, d), point) if front else ((c, d), (a, b), point))
     return out
 
 
-__all__ = ['Cage', 'cages', 'faces', 'place', 'reads', 'sign']
+__all__ = ['Cage', 'cages', 'convention', 'faces', 'place', 'reads', 'sign']

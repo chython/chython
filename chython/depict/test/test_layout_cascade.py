@@ -661,6 +661,49 @@ def test_a_medium_ring_fused_to_small_rings_is_a_regular_polygon():
     assert max(radii) < 1.02 * min(radii)
 
 
+def test_a_medium_rings_trans_double_bond_is_dented_into_the_polygon():
+    """A 12-membered lactam with a trans double bond, fused to a tetrahydropyran: the dodecagon keeps every bond,
+    one alkene atom reflected across its neighbours' chord, so the double bond reads trans and the pyran stays a
+    regular hexagon outward."""
+    from math import hypot
+    from chython.depict.layout.relax import _ct_broken, _frames
+    mol = smiles('C1C/C=C/CC2COCCC2NC(=O)CNC1=O')
+    plane = cascade_layout(mol)
+    assert not _ct_broken(mol, plane, _frames(mol, plane), set(mol))
+    for ring in mol.sssr:
+        sides = [hypot(plane[a][0] - plane[b][0], plane[a][1] - plane[b][1]) for a, b in zip(ring, ring[1:] + ring[:1])]
+        assert max(sides) < 1.02 * min(sides), len(ring)
+
+
+def test_a_large_ring_round_two_fused_sets_joins_them_by_a_stretched_bond():
+    """A 12-membered ring round a pyridone-fused hexagon and a dibenzocycloheptene, the two bonded across it: no
+    circle leaves the benzo off the pyridone, so each set is drawn regular, the joining bond stretched on the
+    cycloheptene's exterior bisector, the large ring's free run a curve leaving each end near its bisector; every ring
+    of seven or fewer atoms keeps its angles within 3 degrees of regular, every hexagon atom of three bonds its angles
+    within 20 of 120, and no two atoms come within half a bond."""
+    from math import atan2, degrees, hypot, pi
+    from chython.depict.layout.lattice import L
+    mol = smiles('O=C1C=CN2C(C(=O)N3CCC4CC4CCc5cccc6CCc7ccccc7C(c56)N2C3)=C1')
+    plane = cascade_layout(mol)
+    for small in mol.sssr:
+        if len(small) > 7:
+            continue
+        ring = [small[0]]
+        while len(ring) < len(small):
+            ring.append(next(y for y in mol.neighbors_of(ring[-1]) if y in small and y not in ring[-2:]))
+        for u, x, v in zip(ring[-1:] + ring[:-1], ring, ring[1:] + ring[:1]):
+            turn = abs(atan2(plane[u][1] - plane[x][1], plane[u][0] - plane[x][0]) -
+                       atan2(plane[v][1] - plane[x][1], plane[v][0] - plane[x][0]))
+            assert abs(degrees(min(turn, 2 * pi - turn)) - 180 * (len(ring) - 2) / len(ring)) < 3, (len(ring), x)
+    for x in {x for r in mol.sssr if len(r) == 6 for x in r}:
+        turns = sorted(atan2(plane[y][1] - plane[x][1], plane[y][0] - plane[x][0]) for y in mol.neighbors_of(x))
+        if len(turns) == 3:
+            gaps = (turns[1] - turns[0], turns[2] - turns[1], 2 * pi - turns[2] + turns[0])
+            assert all(abs(degrees(g) - 120) < 20 for g in gaps), x
+    pts = list(plane.values())
+    assert min(hypot(p[0] - q[0], p[1] - q[1]) for i, p in enumerate(pts) for q in pts[:i]) >= L / 2
+
+
 def test_two_substituents_take_the_slots_leaving_both_more_room():
     """PubChem 14530699: the dioxane's quaternary carbons place their two substituents in the order leaving more room,
     so the drawing needs no stretched bond."""
@@ -766,13 +809,13 @@ def test_a_component_past_the_size_cap_is_drawn_by_smiles_drawer(monkeypatch):
     from math import hypot
     from chython.depict.layout import cascade
     from chython.depict.layout.lattice import L
-    fitted, real = [], cascade.fit
+    fitted, real = [], cascade._fitted
 
     def fit(initial):
         fitted.append(len(initial.scope.atoms))
         return real(initial)
     monkeypatch.setattr(cascade, 'LARGE', 8)
-    monkeypatch.setattr(cascade, 'fit', fit)
+    monkeypatch.setattr(cascade, '_fitted', fit)
     mol = smiles('CC(=O)Oc1ccccc1C(=O)O.CCO')               # aspirin, ethanol
     plane = cascade.cascade_layout(mol)
     assert fitted == [3]

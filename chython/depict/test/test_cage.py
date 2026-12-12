@@ -172,6 +172,40 @@ def test_a_cage_fused_to_a_saturated_ring_draws_in_perspective():
     assert len(set(imide) & cage.atoms) == 2 and all(isinstance(q[0], float) for q in mids)
 
 
+def test_a_cage_fused_to_two_rings_in_a_row_draws_them_in_its_perspective():
+    """A naphthoquinone fused on a 2,8-dioxabicyclo[3.2.1]octene's edge: both of its rings in the cage's
+    perspective, the benzene a regular hexagon in the quinone's plane, seen as the quinone is: opposite atoms about
+    one centre."""
+    from math import hypot
+    from chython.depict.layout.lattice import L
+    mol, plane = _drawn('C12CC3=C(C(=O)c4ccccc4C3=O)C(CO1)O2')
+    (cage,) = cages(mol, plane)
+    assert len(cage.atoms) == 8
+    ring = next(r for r in mol.sssr if len(r) == 6 and not set(r) & cage.atoms)
+    mids = [((plane[ring[k]][0] + plane[ring[k + 3]][0]) / 2, (plane[ring[k]][1] + plane[ring[k + 3]][1]) / 2)
+            for k in range(3)]
+    assert max(hypot(m[0] - mids[0][0], m[1] - mids[0][1]) for m in mids) < .02 * L
+
+
+@pytest.mark.parametrize('text', ['CN1C2CCCC1CCC2', 'NC12CCCC(CCC1)C2O'])
+def test_a_bare_bicyclononane_takes_no_degenerate_view(text):
+    """9-Methylgranatane and a 1-amino-bicyclo[3.3.1]nonan-9-ol: drawn from the adamantane drawing less a methylene,
+    no cage bond shorter than `CLEAR` and no two bonds of a cage atom opening past 170 degrees."""
+    from math import acos, degrees, hypot
+    from chython.depict.layout.shapes import CLEAR
+    mol, plane = _drawn(text)
+    (cage,) = cages(mol, plane)
+    for x in cage.atoms:
+        ends = [y for y in mol.neighbors_of(x) if y in cage.atoms]
+        assert all(hypot(plane[x][0] - plane[y][0], plane[x][1] - plane[y][1]) >= CLEAR for y in ends)
+        for i, a in enumerate(ends):
+            for b in ends[i + 1:]:
+                u = (plane[a][0] - plane[x][0], plane[a][1] - plane[x][1])
+                v = (plane[b][0] - plane[x][0], plane[b][1] - plane[x][1])
+                cos = (u[0] * v[0] + u[1] * v[1]) / (hypot(*u) * hypot(*v))
+                assert degrees(acos(max(-1., min(1., cos)))) <= 170
+
+
 def test_a_bridgeless_cage_brings_its_substituted_bridge_forward():
     """Bicyclo[2.2.2]oct-5-ene-2,3-dicarboxylic acid, no stereocentre to decide and no one-atom bridge: the bridge
     bearing the acids is read in front, so the broken bond at the crossing is the alkene's side."""
@@ -213,3 +247,36 @@ def test_a_substituent_between_its_faces_is_not_read():
         t = atan2(plane[exo[0]][1] - plane[a][1], plane[exo[0]][0] - plane[a][0])
         d = sorted(abs((t - atan2(f[1], f[0]) + pi) % (2 * pi) - pi) for f in fs)
         assert d[1] - d[0] >= READ
+
+
+def test_a_crossing_with_no_stereocentre_keeps_its_steeper_bond_in_front():
+    """Amantadine, no stereocentre to decide the depth: of the two bonds crossing in the projection, the steeper is
+    read in front and the flatter is the one broken."""
+    from chython.depict.layout.cage import _crossings, _steep
+    mol, plane = _drawn('NC12CC3CC(CC(C3)C1)C2')
+    (cage,) = cages(mol, plane)
+    found = _crossings(mol, plane, cage.z)
+    assert found and all(_steep(plane, front) > _steep(plane, rear) for front, rear, _ in found)
+
+
+def test_a_flat_drawn_bridgeheads_exit_leaves_the_cage():
+    """Morpholino(1-methyl-2-oxabicyclo[2.1.1]hexan-4-yl)methanone: the bicyclohexane drawn with no crossing, its
+    bridgehead's three ring bonds leave no gap outside every ring, and the amide leaves away from the cage, crossing
+    none of its bonds."""
+    from chython.depict.layout.peptide import _cross
+    mol, plane = _drawn('O=C(N1CCOCC1)C12CC(C)(C1)OC2')
+    a, b = 2, 9                                 # the carbonyl carbon and the bridgehead it hangs on
+    assert not any(len({a, b, c.n, c.m}) == 4 and _cross(plane[a], plane[b], plane[c.n], plane[c.m])
+                   for c in mol.bonds())
+
+
+@pytest.mark.parametrize('text', ['N[C@H]1C[C@@H]2CC[C@H]1C2', 'N[C@@H]1C[C@@H]2CC[C@H]1C2'])
+def test_a_stereo_read_bicycle_keeps_its_bridge_in_front(text):
+    """2-Aminonorbornane, exo and endo: its bridgeheads would read as stated only with the bridge behind, so the drawing
+    is mirrored instead; the bridge passes in front and every stereocentre still reads from the cage."""
+    mol, plane = _drawn(text)
+    (cage,) = cages(mol, plane)
+    heads = {x for x in cage.atoms if sum(y in cage.atoms for y in mol.neighbors_of(x)) == 3}
+    (bridge,) = [x for x in cage.atoms if x not in heads and set(mol.neighbors_of(x)) <= heads]
+    assert cage.gaps and all(bridge not in g for g, _ in cage.gaps)
+    assert heads <= cage.shows

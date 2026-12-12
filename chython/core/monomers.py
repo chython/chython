@@ -30,6 +30,8 @@ a link beside an acyclic C=C moves a bond off it |
 | chain link | a cut from residue A's exit to residue B's entry, each used once |
 | main chain | the chain with most non-`other` residues; fewer than `MIN_RESIDUES` is not a peptide |
 | branch | an attached chain of >= `MIN_BRANCH` residues; a shorter one merges into its host residue |
+| thioether | a cross-link amide whose carbonyl reaches a thioether sulfur through sp3 carbons, a chloroacetyl or \
+bromopropionyl closure: the link is the S-C bond the closure made, the acyl atoms the cap of the nitrogen they acylate |
 | side-chain ring | the last exit linked into an earlier residue's group: that path opens the chain, closed head to \
 tail, the residues before it hung from its group |
 | order | every choice and every walk goes by `canonical_order()` rank, so the result ignores atom numbering |
@@ -44,6 +46,7 @@ __all__ = ['PeptideBranch', 'Peptide', 'Residue', 'monomers', 'MIN_RESIDUES', 'M
 
 MIN_RESIDUES = 4
 MIN_BRANCH = 3
+THIOETHER = 3           # sp3 carbons at most between a thioether closure's carbonyl and its sulfur
 _KINDS = {3: 'alpha', 4: 'beta', 5: 'gamma'}
 
 
@@ -133,7 +136,9 @@ def monomers(mol, library=None) -> Peptide | None:
         p0, p1 = residues[main[0]].path, residues[main[1]].path
         if p0 and p1 and p0[0] in mol.neighbors_of(p1[0]):
             backbone = list(p0[::-1]) + backbone[len(p0):]
-    crosslinks = [_to_backbone(mol, members, set(backbone), link, rank) for link in crosslinks]
+    on = set(backbone)
+    crosslinks = [_thioether(mol, members, on, link, rank) or _to_backbone(mol, members, on, link, rank)
+                  for link in crosslinks]
     if cyclic:
         crosslinks.append((residues[main[-1]].exit, residues[main[0]].entry))
     if library:
@@ -338,6 +343,43 @@ def _residues(mol, cuts, units, rank):
                  owner[b.n] != owner[b.m]]
         crosslinks.extend(sorted(links, key=lambda t: (rank[t[0]], rank[t[1]])))
     return residues, crosslinks
+
+
+def _thioether(mol, members, backbone, link, rank):
+    """The S-C bond of a thioether closure in place of the amide `link`, or None: the amide's carbonyl carbon, off the
+    backbone, reaches through up to `THIOETHER` sp3 carbons a sulfur of two carbon neighbours, the thioether an
+    acetyl or propionyl closure forms; the atoms on the carbonyl's side of that bond go to the group of the amide's
+    nitrogen, the cap it acylates, and the link is the bond the closure made."""
+    a, b = link
+    c, n = (a, b) if _carbonyl(mol, a) and mol.element_of(b) == 7 else (b, a)
+    if not _carbonyl(mol, c) or mol.element_of(n) != 7 or c in backbone or n not in backbone:
+        return None
+    group = {x: i for i, m in enumerate(members) for x in m}
+    path, x = [c], c
+    for _ in range(THIOETHER):
+        nxt = [y for y in _heavy(mol, x) if y not in path and y != n and mol.order_of(x, y) == 1 and
+               (mol.element_of(y) == 16 or mol.element_of(y) == 6 and mol.hybridization_of(y) == 1)]
+        if len(nxt) != 1:
+            return None
+        (y,) = nxt
+        if mol.element_of(y) == 16:
+            if x == c or sum(mol.element_of(z) == 6 for z in _heavy(mol, y)) != 2 or len(_heavy(mol, y)) != 2:
+                return None
+            side, stack = set(), [c]
+            while stack:                                    # the carbonyl's side: the cap
+                z = stack.pop()
+                if z in side or z == y or z == n or z in backbone:
+                    continue
+                side.add(z)
+                stack.extend(mol.neighbors_of(z))
+            if any(z not in members[group[c]] for z in side):
+                return None
+            members[group[c]] -= side
+            members[group[n]] |= side
+            return tuple(sorted((x, y), key=rank.__getitem__))
+        path.append(y)
+        x = y
+    return None
 
 
 def _to_backbone(mol, members, backbone, link, rank):

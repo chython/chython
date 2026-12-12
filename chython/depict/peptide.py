@@ -24,7 +24,7 @@ A link is routed only when the backbone lies on the 120-degree lattice and the l
 | Kind | Drawing |
 | --- | --- |
 | `bracket` | both ends on one side of the backbone: a leg from each, a bar `BAR` past the atoms it spans |
-| `head_to_tail` | a bracket past every atom, below or above, whichever its legs clear with fewer crossings |
+| `head_to_tail` | a bracket past every atom, on the side its legs clear with fewer crossings, below unless `NEARER` |
 | `teleport` | a dashed stub ending in a numbered badge at each end |
 
 Corners are circular arcs, one cubic each: a sharp bend would read as a carbon.  A bracket leg runs straight
@@ -40,7 +40,7 @@ from typing import NamedTuple
 
 from ..core.chains import Chain, perceive
 from .bonds import ray_box_exit, segment_hits_box
-from .layout.peptide import ROUTE
+from .layout.peptide import NEARER, ROUTE
 from .scene import Path, Text, TextRun, circle, curve, line, move
 
 
@@ -356,9 +356,11 @@ def _paths(mol, plane, links, boxes, style, number):
                 ua, ub = _headings(mol, plane, a, s, xb, keys), _headings(mol, plane, b, s, xa, keys)
                 (na, la), (nb, lb) = _leg(mol, plane, a, ua, s * level, ink, keys), \
                     _leg(mol, plane, b, ub, s * level, ink, keys)
-                if best is None or na + nb < best[0]:
-                    best = (na + nb, la, lb)
-            _, la, lb = best
+                path = [(xa, ya), *la, *lb[::-1], (xb, yb)]
+                run = sum(hypot(p[0] - q[0], p[1] - q[1]) for p, q in zip(path, path[1:]))
+                if best is None or na + nb < best[0] or na + nb == best[0] and run + NEARER < best[1]:
+                    best = (na + nb, run, la, lb)
+            _, _, la, lb = best
             pts = clip([(xa, ya), *la, *lb[::-1], (xb, yb)], a, b)
             out.append(Path([rounded(pts, BEND)], stroke=colour, width=width, cap=bond.cap, join='round'))
         elif k.kind == 'bracket':

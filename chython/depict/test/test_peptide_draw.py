@@ -378,6 +378,24 @@ def test_a_cycle_closure_leaves_along_free_slots_and_crosses_nothing(name):
             < .1
 
 
+def test_a_head_to_tail_bar_takes_the_shorter_side_when_both_clear():
+    """An 11-membered lactam drawn as a chain along the top with a hexyl hanging below: legs clear on either side,
+    so the bar runs above, nearer both ends, not round the hexyl below."""
+    from math import sqrt
+    from chython.depict.peptide import Link
+    mol = smiles('O=C1CCCC(CCCCCC)CCCCN1')       # C2 to N17 the backbone, C6 bearing the hexyl C7-C12
+    h = sqrt(3) / 2 * .825
+    chain = [2, 3, 4, 5, 6, 13, 14, 15, 16, 17]
+    plane = {x: (i * h, .4125 * (i % 2)) for i, x in enumerate(chain)}
+    plane[1] = (-h, -.4125)                         # the carbonyl oxygen down-left of C2
+    for k, x in enumerate(range(7, 13)):            # the hexyl straight down from C6
+        plane[x] = (plane[6][0], plane[6][1] - .825 * (k + 1))
+    style = get_depict_style()
+    (path,) = [n for n in link_paths(mol, plane, (Link(2, 17, 'head_to_tail'),), labels(mol, plane, style), style)
+               if isinstance(n, Path)]
+    assert min(p[1] for p in _points(path)) > max(p[1] for p in plane.values()) - .825
+
+
 def test_a_leg_from_a_level_slot_leaves_down_its_diagonal():
     """A level free direction turns 45 degrees toward the bar: the leg leaves on the diagonal and turns once, by 45
     degrees, into the vertical, rather than a level stub and a right-angle corner."""

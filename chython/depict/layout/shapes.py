@@ -35,8 +35,8 @@ to it, the bare skeleton keeping its model's views |
 aligned to the drawing by orthographic Procrustes over the skeleton's symmetries and the model's mirror image; read \
 the way round that puts a one-atom bridge in front |
 | drawing | `shape(mol, atoms)`: the matched shape and its mirror image in plane coordinates, or None |
-| fused | `fused3d(mol, atoms, rings)`: a ring system of a shape and one more ring on one of its edges, a benzo- or \
-pyrrolidino-fused cage: all of it in perspective, the ring a regular polygon in 3D \
+| fused | `fused3d(mol, atoms, rings)`: a ring system of a shape and ortho-fused rings on one of its edges, a benzo-, \
+pyrrolidino- or naphthoquinono-fused cage: all of it in perspective, the rings regular polygons in one plane in 3D \
 seen as the cage is, the view the one whose shortest projected bond is longest; any other fused system is flat |
 
 | shape | skeletons it draws |
@@ -49,8 +49,8 @@ seen as the cage is, the view the one whose shortest projected bond is longest; 
 | bicyclo[1.1.1]pentane, bicyclo[2.1.1]hexane, adamantane, twistane, cubane, prismane, tetrahedrane | |
 """
 from functools import lru_cache
-from itertools import islice
-from math import atan2, cos, pi, sin, tan
+from itertools import combinations, islice
+from math import atan2, cos, pi, radians, sin, tan
 
 from ...core import MoleculeContainer, smiles
 from .lattice import L
@@ -62,8 +62,11 @@ EDGE = .08               # an atom this near its drawing's outline, in bonds, is
 CROSS = .55              # an atom this near a crossing of two of its drawing's bonds, in bonds, is at it
 SAMPLES = 96             # view directions a fused cage of a model skeleton is tried along
 BESIDE = {'pseudopelletierine'}    # drawings kept for fused cages: the bare skeleton keeps its model's views
+FALLBACK = {'bicyclo[3.3.1]nonane'}  # drawings ranked after the model's views: taken where those are degenerate
 CLEAR = .6 * L           # a fused cage's view leaves every bond and unbonded pair at least this long
+STRAIGHT = cos(radians(170))    # and no two bonds of an atom opening wider: the cosine
 MAPPINGS = 48            # skeleton symmetries tried for a molecule's substituents
+TAIL = 8                # rings of a system past which `fused3d` tries no tail of more than one ring
 HANDED = .2              # a bridgehead's signed volume, in bonds cubed, once turned to its model's handedness
 
 
@@ -265,6 +268,10 @@ DRAWN = {                # name: (reference SMILES, its ring atoms' points in th
         (-0.285, -2.433), (-1.126, -1.958), (-1.126, -0.97), (-1.77, -0.019), (-1.126, 0.953), (-0.285, 0.471),
         (0.549, 0.953), (1.324, 0.273), (0.549, 1.941), (-0.285, 2.431), (-1.126, 1.941),
     ], 'Wikimedia Commons Galanthamine.svg'),
+    'bicyclo[3.3.1]nonane': ('C1CCC2CCCC1C2', [
+        (-1.264, -0.973), (-0.765, -0.106), (0.206, -0.383), (1.163, -0.113), (1.163, 0.892),
+        (0.199, 1.163), (-0.3, 0.296), (-0.3, -0.695), (0.663, -0.973),
+    ], 'the adamantane drawing less one methylene'),
     'pseudopelletierine': ('CN1C2CCCC1CC(=O)C2', [
         (-0.031, 1.361), (-0.217, -0.103), (-1.308, -0.275), (-1.132, -0.896), (-0.727, 0.282),
         (0.385, 0.445), (1.175, 0.209), (1.175, -0.757), (0.681, -0.265),
@@ -488,7 +495,8 @@ def shape3d(mol, atoms, rank=None):
 
 def _ranked(mol, atoms, rank=None, fused=False):
     """`[(score, {atom: (x, y)}, {atom: z})]` of every drawing and mapping of the shape of `atoms`, best first: of a
-    `fused` cage its `BESIDE` drawing alone when it has one, of a bare one every other drawing."""
+    `fused` cage its `BESIDE` drawing alone when it has one, of a bare one every other drawing, a `FALLBACK` one after
+    the model's views; a `_degenerate` one last."""
     rank = mol.canonical_order() if rank is None else rank
     skel, order = skeleton(mol, atoms)
     found = _shapes().get(skel.canonical_bytes)
@@ -502,19 +510,34 @@ def _ranked(mol, atoms, rank=None, fused=False):
     for k, (name, ref, pts, inner, bearing, crossed, depth) in enumerate(found):
         for mapping in islice(ref.as_query().get_mapping(skel), MAPPINGS):
             subs = {i for i, x in mapping.items() if x in mine}
-            score = (sum(mapping[i] in wedged for i in crossed), -len(subs & bearing), len(subs & inner), k,
-                     tuple(rank[order[mapping[i] - 1]] for i in sorted(mapping)))
             plane = {order[mapping[i] - 1]: (p[0] * L, p[1] * L) for i, p in pts.items()}
+            score = (_degenerate(mol, plane), sum(mapping[i] in wedged for i in crossed), -len(subs & bearing),
+                     len(subs & inner), k + len(found) * (name in FALLBACK),
+                     tuple(rank[order[mapping[i] - 1]] for i in sorted(mapping)))
             out.append((score, plane, {order[mapping[i] - 1]: depth[i] * L for i in pts}))
     out.sort(key=lambda t: t[0])
     return out
 
 
+def _degenerate(mol, plane):
+    """True when a projected cage bond is shorter than `CLEAR`, or two cage bonds of an atom open past `STRAIGHT`:
+    a view reading as a chain through that atom."""
+    for x, (px, py) in plane.items():
+        ends = [plane[y] for y in mol.neighbors_of(x) if y in plane]
+        if any(((px - q[0]) ** 2 + (py - q[1]) ** 2) ** .5 < CLEAR for q in ends):
+            return True
+        for i, (ax, ay) in enumerate(ends):
+            for bx, by in ends[i + 1:]:
+                u, v = (ax - px, ay - py), (bx - px, by - py)
+                if u[0] * v[0] + u[1] * v[1] < STRAIGHT * (u[0] ** 2 + u[1] ** 2) ** .5 * (v[0] ** 2 + v[1] ** 2) ** .5:
+                    return True
+    return False
+
 def fused3d(mol, atoms, rings, rank=None):
     """`(core, [({atom: (x, y)}, {atom: z})])`: the ring system `atoms` of `rings` as a shape and its mirror image,
     `core` the atoms the shape draws and the only ones with a depth: the system itself when a shape draws it whole,
-    or all its rings but one fused on one edge.  That ring is a regular
-    polygon in 3D, in the plane its fusion atoms' cage bonds make with their edge, seen as the cage is: of the
+    or its rings but a `_tails` tail fused on one edge.  The tail is regular polygons in one plane in 3D, the plane
+    its fusion atoms' cage bonds make with their edge, seen as the cage is: of the
     cage's drawings and `SAMPLES` views of its model, the one leaving fewest wedged stereocentres at a crossing, then
     whose shortest projected bond and nearest two unbonded atoms are `CLEAR`, then fewest one-atom bridges inside
     its outline, a camphor's bridge standing out of it, then the clearest.  None otherwise."""
@@ -523,16 +546,14 @@ def fused3d(mol, atoms, rings, rank=None):
         return frozenset(atoms), whole
     if len(rings) < 3:
         return None
-    for i, ring in enumerate(rings):
-        core = frozenset().union(*(r for k, r in enumerate(rings) if k != i))
-        if len(core & set(ring)) != 2:
-            continue
+    for tail in _tails(rings):
+        core = frozenset().union(*(r for r in rings if not any(r is t for t in tail)))
         bonds = [(b.n, b.m) for b in mol.bonds() if b.n in atoms and b.m in atoms]
         heads = {x for x in core if sum(y in core for y in mol.neighbors_of(x)) == 3}
         bridges = [x for x in core if x not in heads and sum(y in heads for y in mol.neighbors_of(x)) == 2]
         best = None
         for score, plane, z in _ranked(mol, core, rank, True) + _sampled(mol, core, rank):
-            added = _ring3d(mol, plane, z, ring)
+            added = _ring3d(mol, plane, z, tail[0]) if len(tail) == 1 else _tail3d(mol, plane, z, tail)
             if added is None:
                 continue
             full = {**plane, **added}
@@ -647,6 +668,62 @@ def _ring3d(mol, plane, z, ring):
         return None
     return added
 
+
+def _tails(rings):
+    """Each tail of `rings` for `fused3d`, fewest rings first: rings, the first holding both atoms of the one edge
+    they share with the others' union, the rest fused onto it, leaving two rings or more for the cage."""
+    out = []
+    for k in range(1, len(rings) - 1 if len(rings) <= TAIL else 2):
+        for picked in combinations(range(len(rings)), k):
+            tail = [rings[i] for i in picked]
+            core = set().union(*(r for i, r in enumerate(rings) if i not in picked))
+            edge = set().union(*(core & set(r) for r in tail))
+            seeds = [r for r in tail if edge <= set(r)]
+            if len(edge) != 2 or len(seeds) != 1:
+                continue
+            out.append([seeds[0]] + [r for r in tail if r is not seeds[0]])
+    return out
+
+
+def _tail3d(mol, plane, z, tail):
+    """`{atom: (x, y)}` of the atoms the rings `tail` add to the cage `plane` at depth `z`: its first ring as
+    `_ring3d` places it, the others fused on as `_polygons` does in that ring's plane, all projected as the cage is;
+    None when `_ring3d` or `_polygons` refuses, or an atom lands within half a bond of the cage."""
+    first = _ring3d(mol, plane, z, tail[0])
+    if first is None:
+        return None
+    ring = tail[0]
+    n = len(ring)
+    i, j = [k for k, x in enumerate(ring) if x in plane]
+    if (j - i) % n != 1:
+        i, j = j, i
+    a, b = ring[i], ring[j]
+    pa = (plane[a][0], plane[a][1], z[a])
+    pb = (plane[b][0], plane[b][1], z[b])
+    side = sum((u - v) ** 2 for u, v in zip(pa, pb)) ** .5
+    e = tuple((v - u) / side for u, v in zip(pa, pb))
+    apothem, r = side / (2 * tan(pi / n)), side / (2 * sin(pi / n))
+    tb = atan2(-apothem, side / 2)
+    local = {a: (0., 0.), b: (side, 0.)}                # the ring's plane: e along a-b, w toward its centre
+    for k in range(1, n - 1):
+        t = tb + 2 * pi * k / n
+        local[ring[(j + k) % n]] = (side / 2 + r * cos(t), apothem + r * sin(t))
+    flat = _polygons(mol, dict(local), tail[1:])
+    if flat is None:
+        return None
+    # w from any placed atom of the first ring: its 3D point is pa + u e + v w
+    x = ring[(j + 1) % n]
+    u, v = local[x]
+    p3 = (first[x][0], first[x][1])
+    w = ((p3[0] - pa[0] - u * e[0]) / v, (p3[1] - pa[1] - u * e[1]) / v)
+    added = dict(first)
+    for y, (u, v) in flat.items():
+        if y not in local:
+            added[y] = (pa[0] + u * e[0] + v * w[0], pa[1] + u * e[1] + v * w[1])
+    extra = [p for y, p in added.items() if y not in first]
+    if any(((p[0] - q[0]) ** 2 + (p[1] - q[1]) ** 2) ** .5 < L / 2 for p in extra for q in plane.values()):
+        return None
+    return added
 
 def _polygons(mol, plane, rest):
     """`plane` with each ring of `rest` added as a regular polygon on the one edge it shares with `plane`, on the side

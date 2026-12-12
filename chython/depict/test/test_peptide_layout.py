@@ -539,6 +539,61 @@ def test_a_link_ends_methyl_steps_aside_for_its_leg():
     assert plane[me][0] < 0 and facing(plane) > before
 
 
+@pytest.mark.parametrize('first', [False, True])
+def test_a_head_to_tail_ends_carbonyl_steps_aside_for_its_leg(first):
+    """A head-to-tail closure ending in a carbonyl whose oxygen holds the end's outward slot has the oxygen mirrored
+    across the backbone bond: the free slot then turns outward along the chain and down toward the bar, so the leg
+    leaves straight.  At the C end the oxygen takes the inward slot; at the N end, the upward one."""
+    from math import sqrt
+    from types import SimpleNamespace
+    from chython.depict.layout.peptide import _open_cycle_ends
+    mol = smiles('CC(=O)N')                     # backbone C1-C2, C2=O, the closure C2-N
+    c1, c2, o, n = sorted(mol)
+    if first:                                   # the N end: C1 up-right of C2, O straight down, the chain rightward
+        plane = {c1: (L * sqrt(3) / 2, L / 2), c2: (0., 0.), o: (0., -L), n: (4 * L, 0.)}
+        backbone = (c2, c1, n)
+    else:                                       # the C end: C1 straight below C2, O up-right, the chain leftward
+        plane = {c1: (0., -L), c2: (0., 0.), o: (L * sqrt(3) / 2, L / 2), n: (-4 * L, 0.)}
+        backbone = (n, c1, c2)
+    pep = SimpleNamespace(head_to_tail=True, backbone=backbone, crosslinks=((c2, n),))
+    _open_cycle_ends(mol, plane, pep)
+    if first:
+        assert plane[o][1] > 0                  # the oxygen up, the slot down
+    else:
+        assert plane[o][0] < 0                  # the oxygen inward, the slot outward
+
+
+def test_a_head_to_tail_end_blocked_both_ways_swaps_with_its_neighbours_side_atom():
+    """A head-to-tail end whose free slot runs into an atom, and whose mirrored oxygen would turn the slot into
+    another, trades places with its backbone neighbour's methyl across the bond before them: its leg then leaves
+    clear."""
+    from math import sqrt
+    from types import SimpleNamespace
+    from chython.depict.layout.peptide import _open_cycle_ends
+    mol = smiles('CC(C)C(=O)O.C.C')             # backbone C1-C2-C4, C2 methyl C3, C4=O5, the closure C4-O6
+    c1, c2, c3, c4, o5, o6, k1, k2 = sorted(mol)
+    h = L * sqrt(3) / 2
+    plane = {c1: (0., 0.), c2: (0., L), c3: (-h, 1.5 * L), c4: (h, 1.5 * L), o5: (h, 2.5 * L), o6: (-6 * L, 0.),
+             k1: (h + 1.2 * h, 1.5 * L - .6 * L),  # on the slot as drawn
+             k2: (h, 4. * L)}                    # on the slot the mirrored oxygen leaves
+    pep = SimpleNamespace(head_to_tail=True, backbone=(o6, c1, c2, c4), crosslinks=((c4, o6),))
+    _open_cycle_ends(mol, plane, pep)
+    assert plane[c4] == pytest.approx((-h, 1.5 * L)) and plane[c3] == pytest.approx((h, 1.5 * L))
+
+
+def test_two_exits_of_a_sugar_walk_apart():
+    """A group's acyclic exits from one ring are walked independently, so a reflection about an acyclic single bond
+    on the way to the anchor parts any two atoms that land nearer than `CLOSE`: the 2-O-acetyl and the
+    3-dimethylamino of a desosamine-like glycoside."""
+    from chython.depict.layout.molecule import _tile_fn
+    from chython.depict.layout.peptide import CLOSE, _Tiles, _group_tile
+    mol = smiles('CO[C@@H]1O[C@H](C)C[C@@H]([C@H]1OC(C)=O)N(C)C')
+    rank = mol.canonical_order()
+    pts, _ = _group_tile(mol, set(mol) - {1}, 1, _ring_systems(mol, [frozenset(mol)]), _Tiles(mol, _tile_fn('chython')),
+                         [], rank)
+    assert min(hypot(pts[x][0] - pts[y][0], pts[x][1] - pts[y][1]) for x in pts for y in pts if x < y) >= CLOSE
+
+
 def test_a_lattice_turn_keeps_its_anchor_at_120_degrees():
     """Shortening a link, a side chain turns only onto a slot no nearer than 120 degrees to its anchor's other drawn
     bonds: at a backbone atom of two drawn bonds the group keeps the exterior bisector."""

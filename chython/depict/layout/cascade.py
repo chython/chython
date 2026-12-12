@@ -53,7 +53,8 @@ The ring systems: each drawn once, by kind, its drawing and mirror image in plan
 | --- | --- |
 | shape | `shapes.fused3d`: a predefined cage, rings fused to it on one edge each as regular polygons |
 | circle | a crown `cycles` calls a `Circle`: `templates.crown`, its edge-fused rings regular polygons outward; a ring \
-of `MEDIUM` atoms with smaller rings fused on its edges: the regular polygon, those outward (`_medium`) |
+of `MEDIUM` atoms with smaller rings fused on its edges: the regular polygon, those outward (`_medium`); a ring of \
+`WRAP` atoms sharing a path with fused smaller rings: those regular, the ring an arc round them (`_wrap`) |
 | ring | one ring of up to `TEMPLATE` atoms: its regular polygon |
 | system | rings of up to `TEMPLATE` atoms: the first clean `edits._block_drawings` drawing, else the first; an \
 ortho-fused system's the most regular of the first `REGULAR` clean ones, its rings evened by `relax.regularize` |
@@ -116,6 +117,16 @@ KIND = {'flip': 0, 'rotate': 1, 'stretch': 2}
 GOLDEN = Path(__file__).resolve().parents[3] / 'test' / 'layout_golden.tsv'
 DIGITS = 4              # decimals of `L` a drawing hash keeps: platform noise below them is not a change
 MEDIUM = (10, 12)       # a fused ring this size is a regular polygon, off the lattice
+WRAP = (10, 16)         # a ring this size sharing a path with fused smaller rings is drawn round them
+JOIN = tuple(1 + k / 10 for k in range(21))           # `_joined`: the stretches of the joining bond, least first
+TURNS = tuple(sorted(range(-90, 91, 5), key=abs))     # and its turns off the far atom's bisector, in degrees
+BEND = 1                # degrees: `_joined` ranks walks by their `bend` in steps this wide
+SPREAD = (.85, 1.25)    # in `L`, the bonds a `_walk` may take
+TILTED = 3              # the best `_joined` poses whose walks are tried with their ends shaped by `TILTS`
+# a `_walk`'s ends: degrees off their bisectors, and how much harder it leaves the first than it reaches the second
+TILTS = tuple(sorted(((u, v, w) for u in range(-30, 31, 10) for v in range(-30, 31, 10) for w in (.5, .7, 1, 1.4, 2)),
+                     key=lambda t: (abs(t[0]) + abs(t[1]), abs(t[2] - 1))))
+CURVE = 48              # the samples of a `_walk`'s cubic
 
 
 def system_drawing(mol, atoms, rings, rank):
@@ -129,6 +140,8 @@ def system_drawing(mol, atoms, rings, rank):
         found = _medium(mol, atoms, rings)
     if found is None:
         found = _peri(mol, atoms, rings)
+    if found is None:
+        found = _wrap(mol, atoms, rings)
     if found is not None:
         return 'circle', [found, {x: (-p[0], p[1]) for x, p in found.items()}]
     if len(rings) == 1:
@@ -227,6 +240,7 @@ def _medium(mol, atoms, rings):
     n = len(big)
     r = L / (2 * sin(pi / n))
     plane = {x: (r * cos(2 * pi * i / n), r * sin(2 * pi * i / n)) for i, x in enumerate(big)}
+    _dent(mol, plane, big, rings)
     plane = _polygons(mol, plane, [q for q in rings if q is not big])
     if plane is None or set(plane) != set(atoms):
         return None
@@ -241,6 +255,30 @@ def _medium(mol, atoms, rings):
                 probe[y] = (plane[x][0] + ux / d * L, plane[x][1] + uy / d * L)
     return None if _ct_broken(mol, probe, _frames(mol, probe), set(probe)) else plane
 
+
+def _dent(mol, plane, big, rings):
+    """Each stated trans double bond of the polygon `big` that `plane` draws cis made trans, in place: one of its
+    atoms reflected across the chord of its two ring neighbours, every bond kept; the atom in no other ring and with
+    fewer substituents first.  A regular polygon draws every ring double bond cis."""
+    from .relax import _ct_broken, _frames
+    n = len(big)
+    at = {x: i for i, x in enumerate(big)}
+    for unit in _frames(mol, plane):
+        _, (_, u, v, _), _ = unit
+        if u not in at or v not in at or (at[u] - at[v]) % n not in (1, n - 1) or not _ct_broken(mol, plane, [unit],
+                                                                                                  {u, v}):
+            continue
+        for x in sorted((u, v), key=lambda x: (sum(x in q for q in rings), mol.degree_of(x))):
+            if sum(x in q for q in rings) > 1:
+                continue
+            a, b = big[(at[x] - 1) % n], big[(at[x] + 1) % n]
+            (ax, ay), (bx, by), (px, py) = plane[a], plane[b], plane[x]
+            ex, ey = bx - ax, by - ay
+            k = ((px - ax) * ex + (py - ay) * ey) / (ex * ex + ey * ey)
+            dented = {**plane, x: (2 * (ax + k * ex) - px, 2 * (ay + k * ey) - py)}
+            if not _ct_broken(mol, dented, [unit], {u, v}):
+                plane.update(dented)
+                break
 
 def _peri(mol, atoms, rings):
     """A block whose largest ring, of 7 to `TEMPLATE` atoms, closes round an ortho-fused set of smaller rings at a
@@ -261,9 +299,20 @@ def _peri(mol, atoms, rings):
     plane = _polygons(mol, plane, small[1:])
     if plane is None:
         return None
+    added = _arc(plane, big)
+    if added is None:
+        return None
+    plane.update(added)
+    return plane if set(plane) == set(atoms) else None
+
+
+def _arc(plane, big):
+    """`{atom: (x, y)}` for the atoms of the ring `big` not in `plane`, one contiguous run, an arc of equal bonds `L`
+    from one placed atom to the other bulging away from the drawn atoms' centroid; None when the run is not one, its
+    chord is too long, or an arc atom lands within `L / 2` of a drawn one."""
     k = len(big)
     free = [i for i, x in enumerate(big) if x not in plane]
-    if not free:
+    if not free or len(free) == k:
         return None
     start = next(i for i in range(k) if big[i] in plane and big[(i + 1) % k] not in plane)
     path = [big[start]]
@@ -300,8 +349,238 @@ def _peri(mol, atoms, rings):
     added = {x: (cx + r * cos(ta + step * j), cy + r * sin(ta + step * j)) for j, x in enumerate(path[1:-1], 1)}
     if any(hypot(q[0] - p[0], q[1] - p[1]) < L / 2 for q in added.values() for p in plane.values()):
         return None
-    plane.update(added)
-    return plane if set(plane) == set(atoms) else None
+    return added
+
+
+def _wrap(mol, atoms, rings):
+    """A block whose one ring of `WRAP` atoms shares a path of two bonds or more with an ortho-fused set of smaller
+    rings, `{atom: (x, y)}`, or None: that set regular polygons each fused on one edge, the large ring's free atoms an
+    `_arc` round, the shared path's inner atoms inside it, and every ring left fused on by `_outward`; `_joined` when
+    two such sets share the large ring; None when the set reaches the large ring off that path or anything lands on
+    the drawing."""
+    from .shapes import _polygons
+    big = max(rings, key=len)
+    small = [r for r in rings if r is not big]
+    if not WRAP[0] <= len(big) <= WRAP[1] or not small or any(len(r) > TEMPLATE for r in small):
+        return None
+    on = set(big)
+    seed = [r for r in small if len(on.intersection(r)) >= 3]
+    if len(seed) != 1:
+        return _joined(mol, atoms, big, small)
+    core, shared = [seed[0]], on.intersection(seed[0])
+    grown = True
+    while grown:
+        grown = False
+        for r in small:
+            if r not in core and on.intersection(r) <= shared and \
+                    any(len(set(r) & set(q)) == 2 for q in core):
+                core.append(r)
+                grown = True
+    plane = _polygons(mol, _regular(core[0]), core[1:])
+    if plane is None:
+        return None
+    added = _arc(plane, big)
+    if added is not None:
+        got = _outward(mol, {**plane, **added}, [r for r in small if r not in core])
+        if got is not None and set(got) == set(atoms) and _closest(got) >= L / 2:
+            return got
+    return _joined(mol, atoms, big, small)
+
+
+def _joined(mol, atoms, big, small):
+    """A large ring round two ortho-fused sets of smaller rings, each sharing a path of two bonds or more with it and
+    bonded to the other across it, `{atom: (x, y)}`, or None: each set regular polygons, the bond joining them on the
+    exterior bisector of one end, stretched by one of `JOIN` and turned at the other end by one of `TURNS`, the large
+    ring's free atoms a `_walk` round from bisector to bisector with no atom inside the ring and none within `3 L / 4`
+    of another; of those, the walk turning most evenly, then the least stretch and turn, its ends then shaped by
+    `TILTS` where that rounds it further."""
+    on = set(big)
+    units = []
+    for r in small:
+        hit = [u for u in units if any(len(set(r) & set(q)) >= 2 for q in u)]
+        units = [u for u in units if all(u is not h for h in hit)] + [[r, *(q for h in hit for q in h)]]
+    two = [u for u in units if len(on.intersection(x for r in u for x in r)) >= 3]
+    if len(two) != 2:
+        return None
+    rest = [r for u in units if all(u is not t for t in two) for r in u]
+    drawn = []
+    for unit in two:
+        seed = max(unit, key=lambda r: len(on.intersection(r)))
+        plane = _outward(mol, _regular(seed), [r for r in unit if r is not seed])
+        if plane is None:
+            return None
+        drawn.append(plane)
+    joints = [(x, y) for x in drawn[0] if x in on for y in mol.neighbors_of(x) if y in on and y in drawn[1]]
+    if len(joints) != 1:
+        return None
+    (a, b), = joints
+    ends = ((drawn[0], a, drawn[1], b), (drawn[1], b, drawn[0], a))
+    def finish(plane, tilt):
+        walked = _walk(mol, plane, big, tilt)
+        if walked is None:
+            return None
+        bend, added = walked
+        got = _outward(mol, {**plane, **added}, rest)
+        if got is None or set(got) != set(atoms) or _closest(got) < 3 * L / 4:
+            return None
+        ring = [got[x] for x in big]
+        if any(_inside(got[x], ring) for x in got if x not in on):
+            return None
+        return round(bend / BEND), got
+
+    poses = []
+    for stretch in JOIN:
+        for turn in TURNS:
+            for fixed, f, moved, g in ends:
+                dx, dy = _bisector(mol, fixed, f)
+                jx, jy = fixed[f][0] + stretch * L * dx, fixed[f][1] + stretch * L * dy
+                for mirror in (1, -1):
+                    flip = {x: (p[0], mirror * p[1]) for x, p in moved.items()}
+                    ex, ey = _bisector(mol, flip, g)
+                    t = atan2(-dy, -dx) - atan2(ey, ex) + turn * pi / 180
+                    c, s = cos(t), sin(t)
+                    gx, gy = flip[g]
+                    plane = {**fixed, **{x: (jx + (p[0] - gx) * c - (p[1] - gy) * s,
+                                             jy + (p[0] - gx) * s + (p[1] - gy) * c) for x, p in flip.items()}}
+                    if _closest(plane) < 3 * L / 4:
+                        continue
+                    done = finish(plane, TILTS[0])
+                    if done is not None:
+                        poses.append((done[0], len(poses), plane, done[1]))
+    best = None
+    for score, n, plane, got in sorted(poses, key=lambda p: p[:2])[:TILTED]:
+        if best is None or score < best[0]:
+            best = (score, got)
+        for tilt in TILTS[1:]:                          # the run's ends let off their bisectors to round it
+            done = finish(plane, tilt)
+            if done is not None and (best is None or done[0] < best[0]):
+                best = done
+    return None if best is None else best[1]
+
+
+def _walk(mol, plane, big, tilt):
+    """`(bend, {atom: (x, y)})` for the one run of `big`'s atoms not in `plane`, or None: atoms at equal steps along
+    the cubic from one placed end to the other, leaving and reaching them on their exterior bisectors turned by
+    `tilt[0]` and `tilt[1]` degrees, its first tangent `tilt[2]` times its last, as long as the run's bonds `L`;
+    `bend` in degrees the root mean square of what the run's ends leave their bisectors and each turn inside it a
+    regular polygon's; None when the run is not one or a bond leaves `SPREAD`."""
+    k = len(big)
+    start = next((i for i in range(k) if big[i] in plane and big[(i + 1) % k] not in plane), None)
+    if start is None:
+        return None
+    path = [big[start]]
+    i = (start + 1) % k
+    while big[i] not in plane:
+        path.append(big[i])
+        i = (i + 1) % k
+    path.append(big[i])
+    if len(path) - 2 != sum(x not in plane for x in big):
+        return None
+    (ax, ay), (bx, by) = plane[path[0]], plane[path[-1]]
+    (sx, sy), (ex, ey) = _bisector(mol, plane, path[0]), _bisector(mol, plane, path[-1])
+    ends = [(ax - sx * L, ay - sy * L), (ax, ay)], [(bx, by), (bx - ex * L, by - ey * L)]
+    u, v = tilt[0] * pi / 180, tilt[1] * pi / 180
+    sx, sy = sx * cos(u) - sy * sin(u), sx * sin(u) + sy * cos(u)
+    ex, ey = ex * cos(v) - ey * sin(v), ex * sin(v) + ey * cos(v)
+    m = len(path) - 1
+    f0, f1 = tilt[2] ** .5, tilt[2] ** -.5
+
+    def curve(h):
+        out = []
+        for n in range(CURVE + 1):
+            t = n / CURVE
+            t2, t3 = t * t, t * t * t
+            p0, m0, p1, m1 = 2 * t3 - 3 * t2 + 1, (t3 - 2 * t2 + t) * h * f0, 3 * t2 - 2 * t3, (t3 - t2) * h * f1
+            out.append((p0 * ax + m0 * sx + p1 * bx - m1 * ex, p0 * ay + m0 * sy + p1 * by - m1 * ey))
+        return out
+
+    def length(pts):
+        return sum(hypot(p[0] - q[0], p[1] - q[1]) for p, q in zip(pts, pts[1:]))
+    lo, hi = 0., 4 * m * L
+    if length(curve(lo)) > m * L or length(curve(hi)) < m * L:
+        return None
+    for _ in range(24):
+        h = (lo + hi) / 2
+        if length(curve(h)) < m * L:
+            lo = h
+        else:
+            hi = h
+    dense = curve(h)
+    step = length(dense) / m
+    pts, run, want = [], 0., step
+    for p, q in zip(dense, dense[1:]):
+        d = hypot(q[0] - p[0], q[1] - p[1])
+        while run + d >= want and len(pts) < m - 1:
+            f = (want - run) / d
+            pts.append((p[0] + f * (q[0] - p[0]), p[1] + f * (q[1] - p[1])))
+            want += step
+        run += d
+    chain = [*ends[0], *pts, *ends[1]]
+    if any(not SPREAD[0] * L <= hypot(p[0] - q[0], p[1] - q[1]) <= SPREAD[1] * L for p, q in zip(chain[1:], pts)):
+        return None
+    turns = [(atan2(r[1] - q[1], r[0] - q[0]) - atan2(q[1] - p[1], q[0] - p[0]) + pi) % (2 * pi) - pi
+             for p, q, r in zip(chain, chain[1:], chain[2:])]
+    inner = turns[1:-1]
+    even = (2 * pi / k) if sum(inner) > 0 else (-2 * pi / k)     # the turn of a regular `k`-gon
+    off = [turns[0], turns[-1], *(t - even for t in inner)]
+    return (sum(t * t for t in off) / len(off)) ** .5 * 180 / pi, dict(zip(path[1:-1], pts))
+
+
+def _regular(ring):
+    """`{atom: (x, y)}`: `ring` a regular polygon of side `L` round the origin."""
+    n = len(ring)
+    rad = L / (2 * sin(pi / n))
+    return {x: (rad * cos(2 * pi * i / n), rad * sin(2 * pi * i / n)) for i, x in enumerate(ring)}
+
+
+def _bisector(mol, plane, x):
+    """The unit vector from `x` away from its neighbours drawn in `plane`."""
+    vx = vy = 0.
+    for y in mol.neighbors_of(x):
+        if y in plane:
+            vx += plane[y][0] - plane[x][0]
+            vy += plane[y][1] - plane[x][1]
+    h = hypot(vx, vy) or 1.
+    return -vx / h, -vy / h
+
+
+def _closest(plane):
+    pts = list(plane.values())
+    return min(hypot(p[0] - q[0], p[1] - q[1]) for i, p in enumerate(pts) for q in pts[:i])
+
+
+def _inside(point, polygon):
+    """Whether `point` lies inside `polygon`, a list of `(x, y)`, by ray crossings."""
+    x, y = point
+    hit = False
+    for (x1, y1), (x2, y2) in zip(polygon[-1:] + polygon[:-1], polygon):
+        if (y1 > y) != (y2 > y) and x < x1 + (y - y1) * (x2 - x1) / (y2 - y1):
+            hit = not hit
+    return hit
+
+
+def _outward(mol, plane, rest):
+    """`plane` with each ring of `rest` fused on: a regular polygon on the one edge it shares, an `_arc` from a
+    longer shared path; None when a ring is neither or lands on the drawing."""
+    from .shapes import _polygons
+    rest = list(rest)
+    while rest:
+        for r in rest:
+            on = sum(x in plane for x in r)
+            if on == 2:
+                got = _polygons(mol, plane, [r])
+            elif 2 < on < len(r):
+                got = _arc(plane, r)
+                got = None if got is None else {**plane, **got}
+            else:
+                continue
+            if got is not None:
+                break
+        else:
+            return None
+        plane = got
+        rest.remove(r)
+    return plane
 
 
 def _key(mol, atoms):
@@ -458,10 +737,15 @@ def fit(initial):
     substituent on its bisector, the better by `_judge` winning, the flips on a tie; when the winner leaves a defect or
     a broken cis/trans, the fit allowing atoms off even is run too, and the one leaving less wins; when it leaves a bond
     `_cramped`, that fit is run too and wins when `_judge` weighs it better."""
+    return _fitted(initial)[0]
+
+
+def _fitted(initial):
+    """`(plane, judged)`: `fit`'s plane and its `_judge`."""
     flips, left = _fit(initial, True, False)
     judged = _judge(initial, flips, left)
     if judged == ((0, 0), 0, 0, 0, 0, False, 0.):       # nothing a stretch could better
-        return flips
+        return flips, judged
     plane, rest = _fit(initial, True)
     stretched = _judge(initial, plane, rest)
     if judged <= stretched:
@@ -471,12 +755,13 @@ def fit(initial):
     if rest > (0, 0):
         other, more = _fit(initial, False)
         if more < rest:
-            return other
+            return other, _judge(initial, other, more)
     elif judged[2]:                                     # a bond cramped onto its ring: the fit off even may free it
         other, more = _fit(initial, False)
-        if _judge(initial, other, more) < judged:
-            return other
-    return plane
+        weighed = _judge(initial, other, more)
+        if weighed < judged:
+            return other, weighed
+    return plane, judged
 
 
 def _judge(initial, plane, left):
@@ -1091,7 +1376,12 @@ def cascade_layout(mol, log=None):
             pts = _large(mol, c)
         else:
             initial = Initial(mol, c, rank)
-            pts = fit(initial)
+            pts, judged = _fitted(initial)
+            if initial.bent:                            # an exit turned to the most room: the fit may do without
+                unbent = Initial(mol, c, rank, bend=False)
+                other, weighed = _fitted(unbent)
+                if weighed[:4] < judged[:4] and weighed[6] <= judged[6]:    # fewer atoms off even, no bond longer
+                    initial, pts = unbent, other
         if not large and not initial.upright:
             rings = [r for b, rs in blocks if b <= c for r in rs]
             level(pts)
@@ -1102,6 +1392,8 @@ def cascade_layout(mol, log=None):
             if not rings:
                 straight(mol, pts, rank)
             upright(mol, c, pts, orbit)
+        if not large:
+            _against(mol, c, pts)
         xs = [p[0] for p in pts.values()]
         ys = [p[1] for p in pts.values()]
         dx, dy = x0 - min(xs), -(min(ys) + max(ys)) / 2
@@ -1109,6 +1401,21 @@ def cascade_layout(mol, log=None):
             plane[a] = (x + dx, y + dy)
         x0 = max(xs) + dx + GAP
     return plane
+
+
+def _against(mol, atoms, pts):
+    """Mirror the component's `pts` left to right, in place, when the stereocentres of a cage with a crossing read it
+    against `cage.convention`: the mirror read with the depth turned round states the same configurations, its
+    one-atom bridge in front."""
+    from .cage import _units, cages, convention, sign
+    sub = mol.substructure(atoms) if len(atoms) < len(mol) else mol
+    found = cages(sub, pts)
+    if not found:
+        return
+    units = _units(sub)
+    if any(c.gaps and sign(sub, pts, c.z, units) != convention(sub, pts, c.z) for c in found):
+        for a, (x, y) in pts.items():
+            pts[a] = (-x, y)
 
 
 def _large(mol, atoms):

@@ -108,13 +108,16 @@ def _corners(ring):
 
 def outside_angles(scope, plane, x, k, ring=None):
     """`k` directions splitting evenly the widest gap at `x` between its bonds to `ring` (default: its ring bonds)
-    that is no ring's corner, nor inside the ring of its two bonds; empty when `x` has fewer than two such bonds."""
+    that is no ring's corner, nor inside the ring of its two bonds or, with more, inside any ring through `x`: a
+    bridgehead's gap may be a corner of no smallest ring yet lie inside one drawn flat; empty when `x` has fewer than
+    two such bonds."""
     nb = [y for y in scope.adj[x] if (y in ring if ring is not None else frozenset((x, y)) in scope.ring_bonds)]
     if len(nb) < 2 or not k:
         return []
     dirs = [_dir(plane, x, y) for y in nb]
     polys = [[plane[z] for z in r] for r in scope.rings if (x, frozenset(nb)) in _corners(r) and
-             all(z in plane for z in r)] if len(nb) == 2 else []
+             all(z in plane for z in r)] if len(nb) == 2 else \
+        [[plane[z] for z in r] for r in scope.rings if x in r and all(z in plane for z in r)]
     best = None
     for s, w, i, j in _gaps(dirs):
         if len(nb) > 2 and (x, frozenset((nb[i], nb[j]))) in scope.corners:

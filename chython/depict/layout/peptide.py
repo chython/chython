@@ -66,6 +66,9 @@ REACHES = (0., .2, .4, .6, .8, 1.)                        # and its root bond's 
 SHIFTS = (1.5, 2., 2.5, 3.)                                # and the bulkier group's, once the link closes
 TRIALS = 2000           # closing a link: collision counts spent on its pose pairs
 SHORTEN = 256           # and on the poses of a group shortening a link to a fixed end
+OUTWARD = .5            # a head-to-tail end's free slot: weight of pointing outward along the chain, against down
+OPENS = .2              # and the least gain a pose of the end takes
+NEARER = 2 * L          # a head-to-tail bar leaves below for above when that is this much nearer its ends
 
 
 # --- lattice ----------------------------------------------------------------------------------------------
@@ -505,7 +508,61 @@ def _group_tile(mol, group, a, rings, tiles, cis_trans, rank, linked=frozenset()
             if order[u] > order[v]:
                 u, v = v, u
             _reflect(pts, _subtree(mol, v, group, {u}) - {v}, pts[u], pts[v])
+    _unclash(mol, group, a, pts, rank)
     return pts, spiro
+
+
+def _clashes(pts):
+    """`(pairs, depth)`: the pairs of `pts` nearer than `CLOSE` and the sum of how much nearer."""
+    xs = list(pts)
+    ds = [d for i, x in enumerate(xs) for y in xs[:i]
+          if (d := hypot(pts[x][0] - pts[y][0], pts[x][1] - pts[y][1])) < CLOSE]
+    return len(ds), round(sum(CLOSE - d for d in ds), 6)
+
+
+def _unclash(mol, group, a, pts, rank):
+    """While two atoms of a walked group meet nearer than `CLOSE`, reflect the subtree beyond one acyclic single
+    bond on either atom's path to `a`, or beyond two when no one bond does: the choice leaving fewest and shallowest
+    such pairs, fewer atoms moved first; in place.  Two exits of one ring walk the lattice blind to each other, so
+    an acetate and a dimethylamine on adjacent sugar atoms put a methyl on the carbonyl oxygen."""
+    par, queue = {a: None}, deque([a])
+    while queue:
+        x = queue.popleft()
+        for y in _neighbors(mol, x, rank):
+            if y in group and y not in par:
+                par[y] = x
+                queue.append(y)
+    count = _clashes(pts)
+    for _ in range(len(group)):
+        if not count[0]:
+            return
+        xs = list(pts)
+        near = {z for i, x in enumerate(xs) for y in xs[:i]
+                if hypot(pts[x][0] - pts[y][0], pts[x][1] - pts[y][1]) < CLOSE for z in (x, y)}
+        moves = set()
+        for z in near:
+            while par.get(z) is not None:
+                u = par[z]
+                if mol.order_of(u, z) == 1 and not mol.bond_in_ring(u, z):
+                    sub = frozenset(_subtree(mol, z, group, {u}) - {z})
+                    if sub:
+                        moves.add((rank[z], u, z, sub))
+                z = u
+        moves = sorted(moves, key=lambda t: t[0])
+        best = None
+        for combo in [(m,) for m in moves] + [(m, n) for i, m in enumerate(moves) for n in moves[i + 1:]]:
+            if best is not None and best[0][0] < count and len(combo) > 1:
+                break                                   # one bond does: no pair is tried
+            got = dict(pts)
+            for _, u, v, sub in combo:
+                _reflect(got, sub, got[u], got[v])
+            key = (_clashes(got), sum(len(t[3]) for t in combo), [t[0] for t in combo])
+            if best is None or key < best[0]:
+                best = key, got
+        if best is None or best[0][0] >= count:
+            return
+        count = best[0][0]
+        pts.update(best[1])
 
 
 def _torsions(mol, group, a, rank):
@@ -1009,6 +1066,7 @@ def peptide_layout(mol, peptide, tile, *, choose=None, _check=None):
         return None
     plane = _polish(mol, peptide, *best)
     _open_ends(mol, plane, peptide)
+    _open_cycle_ends(mol, plane, peptide)
     return plane
 
 
@@ -1088,6 +1146,100 @@ def _open_ends(mol, plane, peptide):
                    if z not in moved and z != x):
                 continue
             plane.update(moved)
+
+
+def _open_cycle_ends(mol, plane, peptide):
+    """Pose each backbone end of a head-to-tail closure, in place, so its free slot faces the bar's side clear of
+    atoms: the closing leg leaves the end straight rather than between two bonds or into a ring.
+
+    | Pose | Move |
+    | --- | --- |
+    | mirror | the end's one terminal atom across the backbone bond |
+    | swap | the end and its backbone neighbour's one side atom exchanged across the bond before them |
+    | swap, mirror | both |
+
+    The side is the one more ends clear, then above when `NEARER` both ends, as `depict.peptide` routes it: a leg
+    clears when `ON_BOND` is free along its slot for 2 L and from there straight past every atom.  A pose scores its
+    slot toward that side, outward along the chain at `OUTWARD` weight; one that clears beats one that does not,
+    and otherwise has to gain more than `OPENS`.  A pose landing an atom within `CLOSE` of another is not taken."""
+    if not peptide.head_to_tail:
+        return
+    bb = peptide.backbone
+    middle = sum(plane[x][0] for x in bb) / len(bb)
+    a, b = peptide.crosslinks[-1]
+    ends = []
+    for x, y in ((a, b), (b, a)):
+        if x in (bb[0], bb[-1]) and len(bb) > 2:
+            poses = _end_poses(mol, plane, bb, x, y)
+            if poses:
+                ends.append((x, 1. if plane[x][0] >= middle else -1., poses))
+
+    def clears(x, pose, s):                            # the leg: 2 L along the slot, then straight to the bar
+        (fx, fy), pts = pose[2], pose[1]
+        if fy * s <= 0:
+            return False
+        q = (pts[x][0] + 2 * L * fx, pts[x][1] + 2 * L * fy)
+        bar = (q[0], s * (max(s * c[1] for c in pts.values()) + L))
+        near = set(mol.neighbors_of(x)) | {x}
+        return all(_seg_dist(c, pts[x], q) >= ON_BOND and _seg_dist(c, q, bar) >= ON_BOND
+                   for z, c in pts.items() if z not in near)
+
+    def score(x, out, pose, s):
+        fx, fy = pose[2]
+        return clears(x, pose, s), OUTWARD * out * fx + s * fy
+
+    def reach(s):                                       # the legs' run from both ends to the bar on side `s`
+        level = s * (max(s * c[1] for c in plane.values()) + L)
+        return sum(abs(level - plane[x][1]) for x in (a, b))
+    up = sum(any(clears(x, q, 1) for q in poses) for x, _, poses in ends)
+    down = sum(any(clears(x, q, -1) for q in poses) for x, _, poses in ends)
+    s = 1 if up > down or up == down and reach(1) + NEARER < reach(-1) else -1
+    for x, out, poses in ends:
+        keep = score(x, out, poses[0], s)
+        best = max(poses[1:], key=lambda q: score(x, out, q, s), default=None)
+        if best is None:
+            continue
+        got = score(x, out, best, s)
+        if got[0] > keep[0] or got[0] == keep[0] and got[1] > keep[1] + OPENS:
+            plane.update(best[1])
+
+
+def _end_poses(mol, plane, bb, x, y):
+    """`[(moved, points, slot)]` of the backbone end `x` closing to `y`: as drawn first, then each pose of
+    `_open_cycle_ends` that lands clear; `slot` is the unit free direction at `x`, `points` the whole plane."""
+    p, pp = (bb[1], bb[2]) if x == bb[0] else (bb[-2], bb[-3])
+    ns = [t for t in mol.neighbors_of(x) if t != y]
+    ends = [t for t in ns if t != p and mol.degree_of(t) == 1]
+    if len(ns) != 2 or p not in ns or len(ends) != 1:
+        return []
+    (t,) = ends
+    backbone = set(bb)
+
+    def slot(pts):
+        u = _norm((pts[p][0] - pts[x][0], pts[p][1] - pts[x][1]))
+        v = _norm((pts[t][0] - pts[x][0], pts[t][1] - pts[x][1]))
+        return _norm((-u[0] - v[0], -u[1] - v[1]))
+
+    def clear(pts, moved):
+        return all(hypot(pts[z][0] - c[0], pts[z][1] - c[1]) >= CLOSE for z in moved
+                   for w, c in pts.items() if w not in moved and w not in mol.neighbors_of(z) and w != z)
+    poses = [(frozenset(), plane, slot(plane))]
+    mirror = dict(plane)
+    _reflect(mirror, {t}, plane[p], plane[x])
+    swaps = []
+    sides = [z for z in mol.neighbors_of(p) if z not in (x, pp)]
+    if len(sides) == 1 and sides[0] not in backbone and mol.order_of(p, x) == 1 and mol.order_of(p, sides[0]) == 1:
+        moved = _subtree(mol, x, set(mol), {p, y}) | _subtree(mol, sides[0], set(mol), {p})
+        if not moved & (backbone - {x}):
+            swap = dict(plane)
+            _reflect(swap, moved, plane[pp], plane[p])
+            both = dict(swap)
+            _reflect(both, {t}, swap[p], swap[x])
+            swaps = [(frozenset(moved), swap), (frozenset(moved | {t}), both)]
+    for moved, pts in [(frozenset({t}), mirror)] + swaps:
+        if clear(pts, moved):
+            poses.append((moved, pts, slot(pts)))
+    return poses
 
 
 def _tangled(mol, plane, peptide, near=None):
