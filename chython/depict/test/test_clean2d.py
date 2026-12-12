@@ -16,7 +16,7 @@
 #  You should have received a copy of the GNU Lesser General Public License
 #  along with this program; if not, see <https://www.gnu.org/licenses/>.
 #
-"""Gates on the default 2D layout backend, `clean2d_engine = 'smilesdrawer'`.
+"""Gates on the shipped JavaScript 2D layout backend, `clean2d_engine = 'smilesdrawer'`, set for this module.
 
 A layout is unchanged by rotation, reflection and translation and the bundle picks arbitrarily between
 symmetric alternatives, so literal coordinates are not a property of the algorithm.  What is asserted is
@@ -24,10 +24,10 @@ that every molecule gets a layout, that no two atoms share a point, and that rin
 """
 from math import dist, fsum, hypot
 from re import findall
-from pytest import approx, mark, raises, skip
+from pytest import approx, fixture, mark, raises, skip
 from chython.core import ReactionContainer, read_smiles as smiles
 from chython.depict.layout import molecule as layout_molecule
-from chython.depict._config import get_clean2d_engine, get_js_runtime, set_js_runtime
+from chython.depict._config import get_clean2d_engine, get_js_runtime, set_clean2d_engine, set_js_runtime
 from chython.depict.layout.molecule import ctx, v8, _clean2d_tree
 from chython.exceptions import ImplementationError
 
@@ -36,7 +36,15 @@ from chython.exceptions import ImplementationError
 # `chython.depict` for `ctx` is what registers `clean2d` onto the container.
 
 
-def test_the_default_engine_is_loaded():
+@fixture(autouse=True, scope='module')
+def _smilesdrawer():
+    before = get_clean2d_engine()
+    set_clean2d_engine('smilesdrawer')
+    yield
+    set_clean2d_engine(before)
+
+
+def test_the_javascript_engine_is_loaded():
     """`quickjs-ng` is a required dependency, so a context that failed to build is a failure here.
 
     This is a diagnostic and not a safety net: with `quickjs` made unimportable, 123 of this file's
@@ -45,7 +53,7 @@ def test_the_default_engine_is_loaded():
     `Exception` around the context build so that an install without the engine still imports, which
     means the other 123 report a missing layout rather than a missing engine.
     """
-    assert get_clean2d_engine() == 'smilesdrawer', 'the default engine is the shipped one'
+    assert get_clean2d_engine() == 'smilesdrawer', 'this module runs the shipped JavaScript engine'
     assert ctx is not None, ('quickjs did not load, so `clean2d_engine = \'smilesdrawer\'` raises: '
                              'either quickjs-ng is not installed or it is built against an '
                              'incompatible libquickjs')

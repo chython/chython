@@ -1006,7 +1006,7 @@ def test_a_wedge_is_written_with_its_narrow_end_first():
     on the fixture: it failing means the layout or the chooser moved and this test covers nothing.
     """
     mol = read_smiles('C[C@H](Br)CC')
-    mol.clean2d()
+    mol.clean2d(engine='smilesdrawer')
     (narrow, wide, _), = wedges_for_write(mol, [])[0]
     assert narrow > wide, (narrow, wide)
 

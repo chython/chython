@@ -12,7 +12,7 @@ Configuration Reference
     import chython
 
     # 2D layout engine — validated at assignment
-    chython.clean2d_engine = 'smilesdrawer'  # default
+    chython.clean2d_engine = 'chython'  # default
     # Options: 'rdkit', 'smilesdrawer', 'cdk', 'obabel', 'indigo', 'chython'
 
     # JavaScript runtime under 'smilesdrawer' — validated at assignment

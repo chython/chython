@@ -158,12 +158,13 @@ collapsed tightly enough that dividing by its mean would be a singularity.
 Layout Engines
 ~~~~~~~~~~~~~~
 
-Five engines, one interface.  Only the default needs nothing beyond a plain install:
+Six engines, one interface.  The first two need nothing beyond a plain install:
 
 ================  ==============================  =================================================
 ``engine=``       needs                           notes
 ================  ==============================  =================================================
-``smilesdrawer``  ``quickjs-ng``; V8 optional      the default; a shipped JS bundle, ~1 MB installed
+``chython``       nothing                         the default; native, ``smilesdrawer`` past 300 atoms
+``smilesdrawer``  ``quickjs-ng``; V8 optional      a shipped JS bundle, ~1 MB installed
 ``rdkit``         ``rdkit``                       ``Compute2DCoords`` on an exported molecule
 ``cdk``           ``jpype1`` and a CDK jar        jar path from ``chython.class_paths`` or ``CDK_PATH``
 ``obabel``        the Open Babel Python bindings   the ``gen2D`` operation
@@ -199,7 +200,7 @@ Name one for a single call, or for the process:
 
 .. testoutput::
 
-    smilesdrawer
+    chython
     smilesdrawer
 
 ``smilesdrawer`` runs on either of two JavaScript runtimes, picked by ``chython.js_runtime``:

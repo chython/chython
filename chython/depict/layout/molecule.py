@@ -142,9 +142,8 @@ def layout2d(mol, *, engine: Clean2DEngine = None, force: bool = False, chain: b
     plus the decision to keep the result.  `force=False` on a molecule that already `has_layout`
     returns the stored plane and computes nothing -- uncentred, because that plane is the caller's and
     this is a read; `MoleculeContainer.recenter2d()` centres one of those.  A COMPUTED plane is centred
-    on the origin, every component of it placed.  By default the JS implementation of
-    https://pubs.acs.org/doi/10.1021/acs.jcim.7b00425 is used; it can be changed globally with the
-    `chython.clean2d_engine` parameter.
+    on the origin, every component of it placed.  By default the native engine (`engine='chython'`) is used; it
+    can be changed globally with the `chython.clean2d_engine` parameter.
 
     With `engine='chython'` and the chain switch on, a chain -- a peptide of `MIN_RESIDUES`+ residues, a
     macrocycle of beads -- lays out on its backbone (`layout/peptide.py`), the engine laying out its ring tiles, and

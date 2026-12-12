@@ -43,7 +43,7 @@ KEKULE = DepictStyle().tuned(**{'bond.aromatic': 'kekule'})
 def _setup(text, style=None):
     style = style or DepictStyle()
     mol = smiles(text)
-    mol.clean2d()
+    mol.clean2d(engine='smilesdrawer')
     plane = mol.coordinates()
     return mol, plane, labels(mol, plane, style), style
 
@@ -268,7 +268,7 @@ def test_two_overlapping_labels_still_lose_their_bond_and_say_crowded():
     """
     style = DepictStyle.preset('acs')
     mol = smiles('[NH3]~[BH3]')
-    mol.clean2d()
+    mol.clean2d(engine='smilesdrawer')
     plane = mol.coordinates()
     log = []
     paths = bond_paths(mol, plane, labels(mol, plane, style), style, log=log)

@@ -30,9 +30,9 @@ from typing import Literal
 Clean2DEngine = Literal['rdkit', 'smilesdrawer', 'cdk', 'obabel', 'indigo', 'chython']
 JSRuntime = Literal['auto', 'quickjs', 'v8']
 
-# Which 2D layout backend `clean2d()` uses when the caller does not name one.  `smilesdrawer` is a
-# JavaScript bundle, and its behaviour does not move between releases.
-clean2d_engine: Clean2DEngine = 'smilesdrawer'
+# Which 2D layout backend `clean2d()` uses when the caller does not name one: `chython`, the native engine.
+# `smilesdrawer` is a JavaScript bundle whose behaviour does not move between releases.
+clean2d_engine: Clean2DEngine = 'chython'
 
 # The runtime that executes `smilesdrawer`.  QuickJS (`quickjs-ng`, required, 0.5 MB) interprets it; V8 (the
 # `v8` extra, `mini-racer` or `py_mini_racer`, 61 MB) compiles it and is 1.2x faster on aspirin, 13x on C60.

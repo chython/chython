@@ -276,7 +276,7 @@ def test_a_stereo_bond_the_wedge_chooser_could_not_honour_reaches_the_callers_lo
     coordinates, so `wedge.py` files `depict:crossed-contradiction`, a rule id `bonds.py` never emits.
     """
     mol = smiles('C/C=C/C=C\\C')
-    mol.clean2d()
+    mol.clean2d(engine='smilesdrawer')
     log = []
     mol.depict(log=log)
     assert [record.rule for record in log] == ['depict:crossed-contradiction']
@@ -289,7 +289,7 @@ def test_a_reactions_log_reaches_the_caller_too():
     could drop `log=`.  The `+` and the arrow file nothing, so what arrives is the members' own records.
     """
     rxn = ReactionContainer([smiles('C/C=C/C=C\\C')], [smiles('CCCCCC')])
-    rxn.clean2d()
+    rxn.clean2d(engine='smilesdrawer')
     for draw in (rxn.depict, rxn.scene):
         log = []
         draw(log=log)
