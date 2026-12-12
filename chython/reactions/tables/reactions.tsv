@@ -2301,3 +2301,5 @@ id	name	groups	product	ring_sizes	probe	description
 2185	knoevenagel	aryl_acetonitrile,aldehyde	[A:1]=[A:102]		N#CCc1ccccc1.O=Cc1ccccc1>>c1cc(ccc1)C(=Cc1ccccc1)C#N	ArCH2CN + RCHO -> 2-aryl acrylonitrile
 2186	knoevenagel	azinyl_methyl,aldehyde	[A:1]=[A:102]		Cc1ccc2ccccc2n1.O=Cc1ccccc1>>c1(C=Cc2ccccc2)nc2c(cc1)cccc2	2-methylazine + ArCHO (Ac2O, TMSCl, heat) -> 2-styryl azine
 2187	gould_jacobs	anilinomethylene_ester	[A:6]1(=[A:7])-[A:5]=[A:4]-[A:3]-[A:2]:[A:1]-1		CCOC(=O)C(=CNc1ccccc1)C(=O)OCC>>C(=O)(C1=CNc2ccccc2C1=O)OCC	anilinomethylene malonate, heat (Ph2O, Dowtherm, PPA) -> 4-quinolone-3-carboxylate
+2188	indazole_formation	o_haloaryl_carbonyl,hydrazine_nh2nh2	[A:1]1:[A:2]:[A:3]:[A:101]:[A:102]:1		O=Cc1ccccc1F.NN>>c1ccc2[nH]ncc2c1	o-fluoro aryl carbonyl + N2H4 -> 1H-indazole
+2189	imidazole_formation	alpha_haloketone,guanidine	[A:2]1:[A:3]:[A:101]:[A:102](-[A:103]):[A:104]:1		CC(=O)CBr.NC(=N)Nc1ccccc1>>c1(Nc2ccccc2)[nH]c(cn1)C	alpha-haloketone + guanidine -> 2-amino-1H-imidazole

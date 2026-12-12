@@ -169,7 +169,7 @@ id	name	smarts	precursor	example	decoys	site	description
 104	diazonium	[C;a:1]-[N;+;D2:2]#[N;D1:3]		[Cl-].c1ccc([N+]#N)cc1	CCN=[N+]=[N-]		ArN2+
 105	azo	[N;D2;x1:1]=[N;D2;x1:2]		c1ccc(N=Nc2ccccc2)cc1	CCN=[N+]=[N-]		R-N=N-R
 106	isocyano	[N;+;D2;x0:1]#[C;-;D1:2]	[N;+:1]#[C;-:2]	CC[N+]#[C-]	CCC#N		R-NC, charge-separated
-107	guanidine	[N;z1;x0:1]-[C;!R:2](-[N;z1;x0:3])=[N;x0:4]		NC(N)=N	NC(N)=O		acyclic guanidine
+107	guanidine	[N;z1;x0:1]-[C;!R:2](-[N;z1;x0:3])=[N;x0:4]	[N:1]-[C:2](-[N:3])=[N:4]	NC(N)=N	NC(N)=O		acyclic guanidine
 108	nitroso	[N;D2;z2:1]=[O;D1:2]		CC(C)(C)N=O	CC[N+](=O)[O-]		R-N=O
 109	isothiocyanate	[N;z2;x0;D2:1]=[C:2]=[S;D1:3]	[N:1]=[C:2]=[S:3]	CCN=C=S	CCN=C=O		R-N=C=S
 110	alkyl_grignard	[Mg;D2](-[F,Cl,Br,I])-[C;z1:1]	[Cl]-[Mg]-[C:1],[Br]-[Mg]-[C:1],[I]-[Mg]-[C:1]	CC[Mg]Br	Br[Mg]c1ccccc1		RMgX on sp3 carbon

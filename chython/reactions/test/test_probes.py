@@ -25,7 +25,7 @@ wrong, or a product side that numbers an atom the group does not have, both land
 import pytest
 from re import search
 from .._tables import read_table, reaction_rules
-from ...core import read_smiles
+from ...core import H_UNKNOWN, read_smiles
 
 
 RULES = tuple(rule for family in reaction_rules().values() for rule in family)
@@ -39,6 +39,20 @@ def _prepared(smiles: str):
     molecule.thiele()
     molecule.canonicalize_stereo_groups()
     return molecule
+
+
+def _annular(molecule):
+    """`molecule` with every annular N-H placed again by `kekule()`: each neutral aromatic two-connected
+    nitrogen set to unknown, then filled.  A row closing an azole leaves its N-H for `kekule()` to settle,
+    so `c1ccc2[nH]ncc2c1` and `c1ccc2n[nH]cc2c1` are one probe; read on both sides, the fill is the key."""
+    molecule = molecule.copy()
+    for n in molecule.atom_numbers:
+        atom = molecule.atom(n)
+        if atom.atomic_symbol == 'N' and not atom.charge and atom.hybridization == 4 and atom.degree == 2:
+            molecule.set_hydrogens(n, H_UNKNOWN)
+    molecule.kekule(canonical=True)
+    molecule.thiele()
+    return format(molecule)
 
 
 @pytest.mark.parametrize('rule', RULES, ids=lambda rule: rule.id.replace(':', '_'))
@@ -56,8 +70,8 @@ def test_every_row_yields_its_own_probe_product(rule):
                     f'{rule.id} ({rule.name}) leaves an unknown hydrogen count: an all-`:` product side '
                     'states aromaticity the row cannot derive a count from.  Spell the new ring Kekule '
                     'and let `thiele()` aromatize it.')
-                got.add(format(product))
-    assert format(_prepared(expected)) in got, (
+                got.add(_annular(product))
+    assert _annular(_prepared(expected)) in got, (
         f'{rule.id} ({rule.name}) does not yield {expected!r} from {reactants!r}; it yielded '
         f'{sorted(got) or "nothing"}.  `compose_smirks(rule.groups, rule.product)` prints the SMIRKS '
         'the row composes to.')

@@ -127,6 +127,16 @@ def test_map_numbers_change_nothing():
     assert _drawn(mapped, 'amidation') == BASE
 
 
+@pytest.mark.parametrize('one, other, reaction', [
+    ('c1ccc2[nH]ncc2c1', 'c1ccc2c(c1)c[nH]n2', 'indazole_formation'),
+    ('Cc1cnc(Nc2ccccc2)[nH]1', 'Cc1c[nH]c(Nc2ccccc2)n1', 'imidazole_formation')])
+def test_either_annular_tautomer_is_the_target(one, other, reaction):
+    """A row closing an azole leaves the ring N-H for `kekule()` to settle on one nitrogen; the target may
+    be drawn with it on either."""
+    answers = _drawn(one, reaction)
+    assert answers and answers == _drawn(other, reaction)
+
+
 def test_nothing_reachable_yields_nothing():
     assert list(retro(MoleculeContainer())) == []
     assert list(retro(_target('[Ar]'))) == []

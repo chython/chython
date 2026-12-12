@@ -333,20 +333,34 @@ def _flat(molecule: MoleculeContainer) -> MoleculeContainer:
     return copy
 
 
+def _placed(molecule: MoleculeContainer) -> MoleculeContainer:
+    """A `_normalized` copy with its mobile hydrogens where `standardize_isomers()` puts them: the state a
+    product and the target are compared in.  A row closing an azole leaves the ring N-H unknown and
+    `kekule()` settles it on one nitrogen, so `c1ccc2[nH]ncc2c1` and `c1ccc2c(c1)c[nH]n2` are one target.
+    As drawn where `chython.chemistry` is not imported, as `_forms` is."""
+    try:
+        molecule.standardize_isomers()
+    except ImportError:
+        pass
+    return molecule
+
+
 class _Target:
     """The target in its compared state, and what `_is_target` asks of it, built once per call.
 
-    `free` is every stereogenic unit the target leaves unconfigured, as the atoms owning it -- a CH3 is a
-    candidate and never a centre.  `position` is the flat target's canonical order, `{atom: position}`:
-    a product whose flat form equals the target's has the same canonical labelling, which pairs the two
-    atom by atom.
+    `molecule` is the target as drawn, which the reverse templates query; `compared` is its `_placed` form,
+    which a product must equal.  `free` is every stereogenic unit the target leaves unconfigured, as the
+    atoms owning it -- a CH3 is a candidate and never a centre.  `position` is the flat target's canonical
+    order, `{atom: position}`: a product whose flat form equals the target's has the same canonical
+    labelling, which pairs the two atom by atom.
     """
-    __slots__ = ('molecule', 'flat', 'configured', 'free', 'position')
+    __slots__ = ('molecule', 'compared', 'flat', 'configured', 'free', 'position')
 
     def __init__(self, molecule: MoleculeContainer):
         self.molecule = _normalized(molecule)
-        self.flat = _flat(self.molecule)
-        units = self.molecule.stereo_units()
+        self.compared = _placed(self.molecule.copy())
+        self.flat = _flat(self.compared)
+        units = self.compared.stereo_units()
         self.configured = any(unit['parity'] for unit in units)
         self.free = [unit['owners'] if isinstance(unit['owners'], tuple) else (unit['owners'],)
                      for unit in units if unit['stereogenic'] and not unit['parity']]
@@ -356,8 +370,9 @@ class _Target:
 def _is_target(products: Sequence[MoleculeContainer], target: _Target) -> bool:
     """Are a forward outcome's products, unioned, the target?
 
-    Constitution exactly; a configuration the target states, exactly; a unit the target leaves
-    unconfigured accepts whatever the row made, which is what lets a flat alcohol come from a ketone.
+    Constitution exactly, up to the placement of a mobile hydrogen (`_placed`); a configuration the target
+    states, exactly; a unit the target leaves unconfigured accepts whatever the row made, which is what lets
+    a flat alcohol come from a ketone.
 
     The canonical labelling pairs atoms only up to symmetry, so the one pairing it gives is the answer.
     A target configuring one of two constitutionally equivalent centres and leaving the other free may be
@@ -367,13 +382,13 @@ def _is_target(products: Sequence[MoleculeContainer], target: _Target) -> bool:
     product = products[0]
     for part in products[1:]:
         product = product.union(part)
-    product = _normalized(product)
+    product = _placed(_normalized(product))
     flat = _flat(product)
     if flat != target.flat:
         return False
     if not target.configured:
         return True
-    if product == target.molecule:
+    if product == target.compared:
         return True
     if target.position is None:
         return False
@@ -385,7 +400,7 @@ def _is_target(products: Sequence[MoleculeContainer], target: _Target) -> bool:
             if masked.parity_of(n):
                 masked.set_parity(n, 0)
     masked.canonicalize_stereo_groups()
-    return masked == target.molecule
+    return masked == target.compared
 
 
 def _precursors(parts: Sequence[MoleculeContainer], where: Mapping[int, int],
