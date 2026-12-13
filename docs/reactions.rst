@@ -1139,6 +1139,29 @@ and not one drawn enantiomer:
     1
     0
 
+**One diastereomer of what the row makes is the target; one enantiomer of a racemate it makes is not.** A
+centre the row leaves unconfigured or racemic takes the target's configuration, which a separation or the
+reaction's own selectivity gives, and the reaction states the mixture the row makes.  Beside a configured
+centre that is a diastereomer; with none, it is a resolution, refused unless the target is its own mirror
+image (cis-1,3-disubstituted cyclobutane, a meso diol):
+
+.. testcode::
+
+    for drawn in ('C[C@H](O)[C@@H](C)c1ccccc1', 'C[C@H](O)CCc1ccccc1'):
+        alcohol = smiles(drawn)
+        alcohol.canonicalize()
+        print([str(out.reaction) for out in alcohol.retro(reaction='ketone_to_alcohol')])
+
+.. testoutput::
+
+    ['c1ccc(cc1)[C@H](C)C(C)=O>>c1ccccc1[C@H](C)[C@@H](C)O |&1:19|']
+    []
+
+An OR collection's drawn signs name the isomer.  One spanning both precursors states their relative
+configuration, which two precursors of unknown configuration do not, so each comes back absolute with the
+target's signs.  A mobile hydrogen is compared placed (``standardize_isomers()``): a row closing an azole
+leaves the ring N-H for ``kekule()`` to settle, and either drawn tautomer of the target is answered.
+
 An inverting row hands back the other configuration, since ``@~`` is its own inverse:
 ``CC[C@@H](C)Oc1ccccc1`` comes from ``C(C)[C@@H](Br)C`` and phenol by ``phenol_alkylation``.  A counter-ion
 the reverse step never touches rides with the first precursor, which the forward run keeps as an

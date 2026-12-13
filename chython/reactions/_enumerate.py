@@ -34,7 +34,7 @@ from itertools import chain, combinations, product as cartesian
 from typing import NamedTuple
 from ._tables import (PROTECTS_ELEMENTS, ProtectiveGroup, ReactionRule,
                       functional_rules as _group_table, protective_rules, reaction_rules, retro_templates)
-from ..core import MoleculeContainer, ReactionContainer, ReactionTemplate
+from ..core import STEREO_ABS, STEREO_AND, STEREO_OR, MoleculeContainer, ReactionContainer, ReactionTemplate
 from ..core._core import valence_report
 
 
@@ -352,9 +352,12 @@ class _Target:
     which a product must equal.  `free` is every stereogenic unit the target leaves unconfigured, as the
     atoms owning it -- a CH3 is a candidate and never a centre.  `position` is the flat target's canonical
     order, `{atom: position}`: a product whose flat form equals the target's has the same canonical
-    labelling, which pairs the two atom by atom.
+    labelling, which pairs the two atom by atom.  `either` is each OR collection's centres: one isomer of
+    unknown absolute configuration, which a product configured absolutely with the drawn signs is.  `chiral`
+    is whether the target is one isomer of a chiral compound -- a configured unit outside an AND collection,
+    and not its own mirror image -- which only a resolution or a chiral precursor gives.
     """
-    __slots__ = ('molecule', 'compared', 'flat', 'configured', 'free', 'position')
+    __slots__ = ('molecule', 'compared', 'flat', 'configured', 'free', 'either', 'chiral', 'position')
 
     def __init__(self, molecule: MoleculeContainer):
         self.molecule = _normalized(molecule)
@@ -364,7 +367,64 @@ class _Target:
         self.configured = any(unit['parity'] for unit in units)
         self.free = [unit['owners'] if isinstance(unit['owners'], tuple) else (unit['owners'],)
                      for unit in units if unit['stereogenic'] and not unit['parity']]
-        self.position = self.flat.canonical_order() if self.configured and self.free else None
+        self.chiral = _pure(self.compared, units) and _mirror(self.compared) != self.compared
+        self.either = [members for (kind, _), members in self.compared.stereo_groups().items()
+                       if kind == STEREO_OR and all(isinstance(n, int) for n in members)]
+        self.position = self.flat.canonical_order() if self.configured else None
+
+
+def _pure(molecule: MoleculeContainer, units) -> bool:
+    """Does `molecule` configure any unit outside an AND collection -- is it, or a part of it, one isomer?"""
+    return any(unit['parity'] and molecule.stereo_group_of(unit['owners'])[0] != STEREO_AND for unit in units)
+
+
+def _mirror(molecule: MoleculeContainer) -> MoleculeContainer:
+    """The mirror image: every configured centre, allene, helix and planar unit inverted, cis/trans kept."""
+    mirror = molecule.copy()
+    for n, unit in molecule.chiral_atoms().items():
+        if unit['parity']:
+            mirror.set_parity(n, 3 - unit['parity'])
+    mirror.canonicalize_stereo_groups()
+    return mirror
+
+
+def _separated(product: MoleculeContainer, target: _Target, atom_at: Mapping[int, int]) -> bool:
+    """Is the target one diastereomer of what the row made -- reached by separation or by the reaction's own
+    selectivity, which no row states?
+
+    A unit the product leaves open, unconfigured or racemic as an AND collection of its own, takes the
+    target's configuration (`enrich_from`); every other unit must agree.  Selecting an enantiomer is a
+    resolution and not this: a product holding no configured unit outside an AND collection is a racemate
+    or achiral, and never gives a `chiral` target -- it does give cis-1,3-cyclobutane, its own mirror.  An
+    AND collection of two or more members states a relative configuration, and is matched as it is.  An OR
+    collection of the target joins its opened members to the rest when the rest is one isomer already, ABS
+    or one OR collection: separated, `c1ccccc1[C@H](C)[C@H](C)O |o1:6|`'s new centre is fixed against the
+    old one.
+    """
+    work = product.copy()
+    opened = {unit['owners'] for unit in work.stereo_units()
+              if unit['stereogenic'] and not unit['parity'] and isinstance(unit['owners'], int)}
+    for (kind, _), members in work.stereo_groups().items():
+        if kind == STEREO_AND and len(members) == 1 and isinstance(members[0], int):
+            work.set_stereo_group(members[0], 0)
+            work.set_parity(members[0], 0)
+            opened.add(members[0])
+    if not opened or target.chiral and not _pure(work, work.stereo_units()):
+        return False
+    work.enrich_from(target.compared)
+    group = max((g for kind, g in work.stereo_groups() if kind == STEREO_OR), default=0)
+    for members in target.either:
+        atoms = [atom_at[target.position[atom]] for atom in members]
+        if opened.isdisjoint(atoms) or not all(work.parity_of(n) for n in atoms):
+            continue
+        held = {work.stereo_group_of(n) for n in atoms if n not in opened}
+        if len(held) > 1 or held and next(iter(held))[0] == STEREO_AND:
+            continue
+        group += 1
+        for n in atoms:
+            work.set_stereo_group(n, STEREO_OR, group)
+    work.canonicalize_stereo_groups()
+    return work == target.compared
 
 
 def _is_target(products: Sequence[MoleculeContainer], target: _Target) -> bool:
@@ -372,7 +432,11 @@ def _is_target(products: Sequence[MoleculeContainer], target: _Target) -> bool:
 
     Constitution exactly, up to the placement of a mobile hydrogen (`_placed`); a configuration the target
     states, exactly; a unit the target leaves unconfigured accepts whatever the row made, which is what lets
-    a flat alcohol come from a ketone.
+    a flat alcohol come from a ketone.  An OR collection accepts its centres configured absolutely with its
+    drawn signs, which name the isomer, and never split into collections of their own: in
+    `C[C@H](N)C[C@H](C)O |o1:1,4|` the relative configuration is stated, in `|o1:1,o2:4|` it is not.  A
+    target that is one diastereomer of a mixture the row makes is the target (`_separated`); one enantiomer
+    of a racemate it makes is not.
 
     The canonical labelling pairs atoms only up to symmetry, so the one pairing it gives is the answer.
     A target configuring one of two constitutionally equivalent centres and leaving the other free may be
@@ -399,13 +463,28 @@ def _is_target(products: Sequence[MoleculeContainer], target: _Target) -> bool:
             n = atom_at[target.position[atom]]
             if masked.parity_of(n):
                 masked.set_parity(n, 0)
+    if target.either:
+        group = max((g for kind, g in masked.stereo_groups() if kind == STEREO_OR), default=0)
+        for members in target.either:
+            atoms = [atom_at[target.position[atom]] for atom in members]
+            if any(masked.stereo_group_of(n)[0] not in (0, STEREO_ABS) or not masked.parity_of(n)
+                   for n in atoms):
+                continue
+            group += 1
+            for n in atoms:
+                masked.set_stereo_group(n, STEREO_OR, group)
     masked.canonicalize_stereo_groups()
-    return masked == target.compared
+    return masked == target.compared or _separated(masked, target, atom_at)
 
 
 def _precursors(parts: Sequence[MoleculeContainer], where: Mapping[int, int],
-                hydrogens: tuple[tuple[int, int], ...]) -> list[MoleculeContainer]:
+                hydrogens: tuple[tuple[int, int], ...],
+                either: Sequence[list[int]] = ()) -> list[MoleculeContainer]:
     """A reverse outcome's components as the precursors a forward run is offered.
+
+    An OR collection of the target (`either`) whose centres land in more than one component is stated
+    absolute in each: two precursors each of unknown absolute configuration leave the product's relative
+    configuration unknown, which the target states.
 
     The spelled hydrogen counts go onto atoms the patch left unknown.  A component holding no atom the
     template reported is untouched target -- a counter-ion -- and rides with the first precursor, as an
@@ -416,10 +495,16 @@ def _precursors(parts: Sequence[MoleculeContainer], where: Mapping[int, int],
     still accepts.  Only the reported atoms are asked, so a target that is garbage elsewhere is answered.
     """
     reported = set(where.values())
+    split = set()
+    for members in either:
+        if sum(1 for part in parts if not set(members).isdisjoint(part.atom_numbers)) > 1:
+            split.update(members)
     touched, untouched = [], []
     for part in parts:
         part = part.copy()
         ids = set(part.atom_numbers)
+        for n in split & ids:
+            part.set_stereo_group(n, STEREO_ABS)
         for number, count in hydrogens:
             n = where.get(number)
             if n in ids and part.atom(n).implicit_h is None:
@@ -459,7 +544,7 @@ def retro(molecule: MoleculeContainer, reaction: str | None = None) -> Iterator[
     for rule in _selected(reaction_rules(), reaction):
         for retro_template in reverse[rule.id]:
             for rxn, where in retro_template.template(target.molecule, automorphism_filter=False, report=True):
-                precursors = _precursors(rxn.products, where, retro_template.hydrogens)
+                precursors = _precursors(rxn.products, where, retro_template.hydrogens, target.either)
                 if not precursors:
                     continue
                 key = (rule.id, tuple(sorted(p.canonical_bytes for p in precursors)))

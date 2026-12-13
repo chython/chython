@@ -79,6 +79,59 @@ def test_a_configured_centre_must_come_back_configured():
         ('reactions:46', 'C(C)C(C)=O>>C(C)[C@@H](O)C |&1:7|')]      # the racemate in its stored phase
 
 
+def test_an_or_collection_across_two_precursors_comes_back_absolute():
+    """`o1` over a centre of each half states their relative configuration; two precursors each `o1` would
+    not, so each is drawn absolute with the target's signs."""
+    assert _answers('C[C@H](N)C(=O)N[C@@H](C)c1ccccc1 |o1:1,6|', 'amidation') == [
+        ('reactions:1', 'C([C@H](C)N)(=O)O.[C@H](C)(c1ccccc1)N>>O=C([C@H](C)N)N[C@@H](C)c1ccccc1 |a:1,6,17,21|'),
+        ('reactions:526',
+         'C([C@H](C)N)([O-])=O.[C@H](C)(c1ccccc1)N>>O=C([C@H](C)N)N[C@@H](C)c1ccccc1 |a:1,6,17,21|')]
+
+
+def test_an_or_collection_is_met_by_its_drawn_signs_and_never_split():
+    """The drawn signs of an OR collection name the isomer; `|o1:1,o2:6|` states no relative configuration."""
+    from .._enumerate import _Target, _is_target
+    target = _Target(_target('C[C@H](N)C(=O)N[C@@H](C)c1ccccc1 |o1:1,6|'))
+    assert _is_target([read_smiles('C[C@H](N)C(=O)N[C@@H](C)c1ccccc1')], target)
+    assert not _is_target([read_smiles('C[C@@H](N)C(=O)N[C@H](C)c1ccccc1')], target)
+    assert not _is_target([read_smiles('C[C@H](N)C(=O)N[C@H](C)c1ccccc1')], target)
+    assert not _is_target([read_smiles('C[C@H](N)C(=O)N[C@@H](C)c1ccccc1 |o1:1,o2:6|')], target)
+
+
+def test_one_diastereomer_of_what_the_row_makes_is_the_target():
+    """The row reduces beside a configured centre to a 1:1 pair of diastereomers; separation or the
+    reaction's selectivity gives either, and the reaction states the mixture the row makes."""
+    for drawn in ('C[C@H](O)[C@@H](C)c1ccccc1', 'C[C@@H](O)[C@@H](C)c1ccccc1'):
+        assert _answers(drawn, 'ketone_to_alcohol') == [
+            ('reactions:46', 'c1ccc(cc1)[C@H](C)C(C)=O>>c1ccccc1[C@H](C)[C@@H](C)O |&1:19|')]
+
+
+def test_a_relative_configuration_is_separated_from_a_racemic_precursor():
+    """`&1` over both centres is one racemic diastereomer; the racemic ketone gives it by separation."""
+    assert _answers('C[C@H](O)[C@@H](C)c1ccccc1 |&1:1,3|', 'ketone_to_alcohol') != []
+
+
+def test_one_isomer_of_unknown_configuration_is_separated_from_one_precursor_isomer():
+    """`o1` over both centres: the ketone `o1` at its one centre, reduced and separated, is that isomer."""
+    assert _answers('C[C@H](O)[C@@H](C)c1ccccc1 |o1:1,3|', 'ketone_to_alcohol') == [
+        ('reactions:46', 'c1ccc(cc1)[C@H](C)C(C)=O>>c1ccccc1[C@H](C)[C@@H](C)O |&1:19,o1:6,17|')]
+
+
+def test_one_enantiomer_of_a_racemate_is_never_separated():
+    """A resolution is not a separation: with no centre outside a racemate, no pure isomer comes back."""
+    assert _answers('C[C@H](O)CCc1ccccc1', 'ketone_to_alcohol') == []
+
+
+def test_an_achiral_configuration_is_separated_from_an_unconfigured_product():
+    """cis-1,3-disubstituted cyclobutane is its own mirror image: picking it out of cis + trans is a
+    separation; picking (R)-butan-2-ol out of a racemate is a resolution."""
+    from .._enumerate import _Target, _is_target
+    cis = _Target(_target('OC(=O)[C@H]1C[C@@H](c2ccccc2)C1'))
+    assert not cis.chiral and _is_target([read_smiles('OC(=O)C1CC(c2ccccc2)C1')], cis)
+    butanol = _Target(_target('C[C@H](O)CC'))
+    assert butanol.chiral and not _is_target([read_smiles('CC(O)CC')], butanol)
+
+
 def test_an_untouched_component_rides_with_the_first_precursor():
     assert _answers('CC(=O)NCC.[Na+].[Cl-]', 'amidation')[0] == (
         'reactions:1', 'C(C)(=O)O.[Na+].[Cl-].C(C)N>>C(=O)(NCC)C.[Cl-].[Na+] |f:0.1.2|')
@@ -179,4 +232,4 @@ def test_only_a_stereogenic_unit_is_free():
     """A CH2 or CH3 is a stereo candidate and never a centre; counting it free walks every automorphism."""
     from .._enumerate import _Target
     target = _Target(read_smiles('C[C@H](O)CC(CC(C)(C)C)CC(C)(C)C'))
-    assert target.configured and target.free == [] and target.position is None
+    assert target.configured and target.free == []
