@@ -31,6 +31,7 @@ either nitrogen of `CC1=NNC=C1` and no table carries a second spelling for the o
 from collections import Counter
 from collections.abc import Iterable, Iterator, Mapping, Sequence
 from itertools import chain, combinations, product as cartesian
+from re import compile as _regex
 from typing import NamedTuple
 from ._tables import (PROTECTS_ELEMENTS, ProtectiveGroup, ReactionRule,
                       functional_rules as _group_table, protective_rules, reaction_rules, retro_templates)
@@ -316,14 +317,20 @@ def react(molecule: MoleculeContainer, others=(), reaction: str | None = None
 
 # --- retrosynthesis -------------------------------------------------------------------------------
 
-def _normalized(molecule: MoleculeContainer) -> MoleculeContainer:
+def _normalized(molecule: MoleculeContainer, stereo: bool = True) -> MoleculeContainer:
     """A copy in the one state `retro()` compares in: hydrogens implicit, kekulized, then aromatized, and its
-    stereo collections canonicalized, since `==` reads the stored labels and the question is the meaning."""
+    stereo collections canonicalized, since `==` reads the stored labels and the question is the meaning.
+
+    `stereo=False` leaves the collections as patched: a precursor goes to a template, which reads parities
+    and not labels, and canonicalizing a collection is a search over its labellings, twenty times the
+    canonical order of the molecule.  `retro()` canonicalizes only the precursors it answers with, and
+    runs the row again on those."""
     copy = molecule.copy()
     copy.implicify_hydrogens()
     copy.kekule()
     copy.thiele()
-    copy.canonicalize_stereo_groups()
+    if stereo:
+        copy.canonicalize_stereo_groups()
     return copy
 
 
@@ -478,8 +485,8 @@ def _is_target(products: Sequence[MoleculeContainer], target: _Target) -> bool:
 
 
 def _precursors(parts: Sequence[MoleculeContainer], where: Mapping[int, int],
-                hydrogens: tuple[tuple[int, int], ...],
-                either: Sequence[list[int]] = ()) -> list[MoleculeContainer]:
+                hydrogens: tuple[tuple[int, int], ...], either: Sequence[list[int]] = (),
+                cache: dict | None = None) -> list[MoleculeContainer]:
     """A reverse outcome's components as the precursors a forward run is offered.
 
     An OR collection of the target (`either`) whose centres land in more than one component is stated
@@ -493,6 +500,11 @@ def _precursors(parts: Sequence[MoleculeContainer], where: Mapping[int, int],
     An answer whose patched atoms break the valence collection is no answer, and gives `[]`: a drawn
     `[2H]` stays an atom, so restoring a carbonyl beside it makes a five-valent carbon the forward row
     still accepts.  Only the reported atoms are asked, so a target that is garbage elsewhere is answered.
+
+    Normalized with the collections as patched (`_normalized(stereo=False)`).  `cache` is `retro()`'s, one
+    per call: a component as patched -- its bytes and atom numbers -- to its normalized form and the atoms
+    breaking the valence collection.  The amine half of an amide is that one
+    component under every acyl spelling, and normalizing it is a canonical labelling of its stereo.
     """
     reported = set(where.values())
     split = set()
@@ -509,20 +521,137 @@ def _precursors(parts: Sequence[MoleculeContainer], where: Mapping[int, int],
             n = where.get(number)
             if n in ids and part.atom(n).implicit_h is None:
                 part.set_hydrogens(n, count)
-        if ids & reported:
-            part = _normalized(part)
-            kekule = part.copy()
+        key = (part.to_bytes(), tuple(part.atom_numbers))
+        known = None if cache is None else cache.get(key)
+        if known is None:
+            normalized = _normalized(part, stereo=False)
+            kekule = normalized.copy()
             kekule.kekule()
-            if any(verdict == 'violation' and n in reported for n, verdict in valence_report(kekule)):
+            known = normalized, frozenset(n for n, verdict in valence_report(kekule) if verdict == 'violation')
+            if cache is not None:
+                cache[key] = known
+        part, violations = known
+        if ids & reported:
+            if not violations.isdisjoint(reported):
                 return []
             touched.append(part)
         else:
-            untouched.append(_normalized(part))
+            untouched.append(part)
     if not touched:
         return []
     for part in untouched:
         touched[0] = touched[0].union(part)
     return touched
+
+
+_SINGLE = frozenset({'-', '-;!@', '-;@', '-@', '-!@'})
+_HYBRIDIZATION = _regex(r'^z[1-6](,z[1-6])*$')
+_SCREENS: dict[tuple[str, str], dict[int, frozenset[int]]] = {}
+
+
+def _smirks_bonds(side: str) -> list[tuple[int, int, str]] | None:
+    """`(i, j, bond expression)` between the bracket atoms of one SMIRKS side, atoms indexed in order; `None`
+    for a side holding an atom outside brackets.  An unwritten bond is single, as the dialect reads it."""
+    bonds, rings, stack = [], {}, []
+    count, previous, pending, i = 0, None, '', 0
+    while i < len(side):
+        c = side[i]
+        if c == '[':
+            j = side.index(']', i)
+            if previous is not None:
+                bonds.append((previous, count, pending or '-'))
+            previous, pending, count, i = count, '', count + 1, j + 1
+        elif c == '(':
+            stack.append(previous)
+            i += 1
+        elif c == ')':
+            previous = stack.pop()
+            i += 1
+        elif c == '.':
+            previous, pending, i = None, '', i + 1
+        elif c.isdigit() or c == '%':
+            digits = side[i + 1:i + 3] if c == '%' else c
+            i += 3 if c == '%' else 1
+            if digits in rings:
+                opened, symbol = rings.pop(digits)
+                bonds.append((opened, previous, pending or symbol or '-'))
+            else:
+                rings[digits] = previous, pending
+            pending = ''
+        elif c in '-=#:~,;!@&/\\$':
+            pending += c
+            i += 1
+        else:
+            return None
+    return bonds
+
+
+def _screen(rule: ReactionRule, smirks: str) -> dict[int, frozenset[int]]:
+    """`{map number: hybridizations}` a reverse template's target atom must have for the forward row to
+    accept the precursor: the slot group's `a`/`z` on a carbon the patch changes only single bonds at.
+
+    Such a carbon keeps its bond orders, so its hybridization, `a` included (`z4`), is the precursor's --
+    and every `isomer_forms()` form's, since a mobile hydrogen moves between heteroatoms.  The patch is
+    built only for an embedding the screen passes, and building is what a reverse match costs: the
+    `[C:1]-[C:101]` query of every C-C coupling meets every C-C bond, sp3-sp3 included."""
+    key = (rule.id, smirks)
+    screen = _SCREENS.get(key)
+    if screen is not None:
+        return screen
+    screen = {}
+    left, _, right = smirks.partition('>>')
+    sides = []
+    for text in (left, right):
+        bonds = _smirks_bonds(text)
+        numbers = [int(m.group(1)) if m else None
+                   for m in (_regex(r':(\d+)$').search(body) for body in _regex(r'\[([^\]]*)\]').findall(text))]
+        if bonds is None:
+            _SCREENS[key] = screen
+            return screen
+        sides.append((numbers, bonds))
+    incident = []
+    for side, (numbers, bonds) in enumerate(sides):
+        at: dict[int, set] = {}
+        for i, j, symbol in bonds:
+            for a, b in ((i, j), (j, i)):
+                if numbers[a] is not None:
+                    partner = numbers[b] if numbers[b] is not None else (side, b)
+                    at.setdefault(numbers[a], set()).add((partner, symbol))
+        incident.append(at)
+    groups = _group_table()
+    for n in set(sides[0][0]) - {None}:
+        changed = incident[0].get(n, set()) ^ incident[1].get(n, set())
+        if any(symbol not in _SINGLE for _, symbol in changed) or n // 100 >= len(rule.groups):
+            continue
+        found = _regex(r'\[([^\]]*):%d\]' % (n % 100)).search(groups[rule.groups[n // 100]].smarts)
+        if found is None:
+            continue
+        terms = found.group(1).split(';')
+        if terms[0] not in ('C', 'c', '#6'):
+            continue
+        allowed = frozenset(range(1, 7))
+        for term in terms[1:]:
+            if term == 'a':
+                allowed &= {4}
+            elif _HYBRIDIZATION.match(term):
+                allowed &= {int(z[1]) for z in term.split(',')}
+        if len(allowed) < 6:
+            screen[n] = allowed
+    _SCREENS[key] = screen
+    return screen
+
+
+def _screened(template: ReactionTemplate, screen: Mapping[int, frozenset[int]], hybridization: Mapping[int, int]):
+    """The `accept` refusing, before its patch is built, an embedding `screen` rules out; `None` for none."""
+    if not screen:
+        return None
+    checks = [(atom, screen[n]) for atom, n in template.reactant_map_numbers.items() if n in screen]
+    if not checks:
+        return None
+
+    def accept(embedding):
+        return all(hybridization[embedding[atom]] in allowed for atom, allowed in checks)
+    return accept
 
 
 def retro(molecule: MoleculeContainer, reaction: str | None = None) -> Iterator[EnumeratedReaction]:
@@ -537,22 +666,58 @@ def retro(molecule: MoleculeContainer, reaction: str | None = None) -> Iterator[
     `C-O-C` otherwise reports one of the two ether cuts.  Answers repeating a row and a precursor multiset
     are dropped, which is what collapses a symmetric target.  `reaction` selects rows by name; an unknown
     one raises.  `molecule` is not mutated.
+
+    ONE PATCH AT ONE PLACE IS ONE ANSWER, whichever row asked: rows sharing a `product` column and their
+    groups' spellings compose the same reverse SMIRKS, and an automorphism of the query reports the same
+    atoms again, so the precursors are built once per `(smirks, atoms)` and a `(row, precursors)` pair is
+    run forward once, kept or refused.  A component and its `isomer_forms()` are computed once per call.
+    An answer is run forward again from canonicalized precursors, and one repeating a row and a canonical
+    precursor multiset is dropped.  An embedding the forward row could never accept is refused before its
+    patch is built (`_screen`).
     """
     target = _Target(molecule)
     reverse = retro_templates()
-    seen = set()
+    built: dict[tuple, tuple[list[MoleculeContainer], tuple[bytes, ...]]] = {}
+    normalized: dict = {}
+    forms: dict[int, tuple[MoleculeContainer, list[MoleculeContainer]]] = {}   # holding it pins its id
+    tried, answered = set(), set()
+    hybridization = {n: target.molecule.hybridization_of(n) for n in target.molecule.atom_numbers}
     for rule in _selected(reaction_rules(), reaction):
         for retro_template in reverse[rule.id]:
-            for rxn, where in retro_template.template(target.molecule, automorphism_filter=False, report=True):
-                precursors = _precursors(rxn.products, where, retro_template.hydrogens, target.either)
+            accept = _screened(retro_template.template, _screen(rule, retro_template.smirks), hybridization)
+            for rxn, where in retro_template.template(target.molecule, automorphism_filter=False, report=True,
+                                                      accept=accept):
+                place = (retro_template.smirks, retro_template.hydrogens, tuple(sorted(where.items())))
+                if place not in built:
+                    precursors = _precursors(rxn.products, where, retro_template.hydrogens, target.either,
+                                             normalized)
+                    built[place] = precursors, tuple(sorted(p.canonical_bytes for p in precursors))
+                precursors, spelled = built[place]
                 if not precursors:
                     continue
-                key = (rule.id, tuple(sorted(p.canonical_bytes for p in precursors)))
-                if key in seen:
+                key = (rule.id, spelled)
+                if key in tried:
                     continue
-                for outcome in _outcomes(rule, precursors):
+                tried.add(key)
+                for p in precursors:
+                    if id(p) not in forms:
+                        forms[id(p)] = p, _forms(p)
+                if not any(_is_target(outcome.reaction.products, target)
+                           for outcome in _outcomes(rule, precursors, forms=[forms[id(p)][1] for p in precursors])):
+                    continue
+                # the answer is built again from canonical precursors: a collection the reaction states over a
+                # reactant and a product centre is retention or inversion, so neither side is relabelled alone
+                canonical = []
+                for p in precursors:
+                    p = p.copy()
+                    p.canonicalize_stereo_groups()
+                    canonical.append(p)
+                answer = (rule.id, tuple(sorted(p.canonical_bytes for p in canonical)))
+                if answer in answered:
+                    continue
+                for outcome in _outcomes(rule, canonical):
                     if _is_target(outcome.reaction.products, target):
-                        seen.add(key)
+                        answered.add(answer)
                         yield outcome
                         break
 

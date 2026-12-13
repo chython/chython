@@ -67,6 +67,15 @@ def test_an_inverting_row_hands_back_the_other_configuration():
     assert ('reactions:17', 'C(C)[C@@H](Br)C.c1c(O)cccc1>>c1ccccc1O[C@H](C)CC') in answers
 
 
+def test_a_racemate_through_an_inverting_row_states_the_inversion_once():
+    """The reaction's one AND collection over a reactant and a product centre is the inversion; an answer
+    built from precursors relabelled after the forward run would state retention.  Either drawn phase of the
+    racemate is one target."""
+    want = [('reactions:17', f'C(C)[C@H]({x})C.c1c(O)cccc1>>c1ccccc1O[C@@H](C)CC |&1:2,19|') for x in ('Cl', 'Br', 'I')]
+    for drawn in ('CC[C@@H](C)Oc1ccccc1 |&1:2|', 'CC[C@H](C)Oc1ccccc1 |&1:2|'):
+        assert [a for a in _answers(drawn, 'phenol_alkylation') if a[0] == 'reactions:17'] == want
+
+
 def test_an_unconfigured_centre_accepts_what_the_forward_row_makes():
     assert _answers('CC(O)CC', 'ketone_to_alcohol') == [
         ('reactions:46', 'C(C)C(C)=O>>C(C)[C@H](O)C |&1:7|')]
