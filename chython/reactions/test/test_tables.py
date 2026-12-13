@@ -416,6 +416,21 @@ def _map_numbers(smarts):
 # group's name names one row, a protecting group's name names one row, a reaction's name names a row
 # FAMILY.  Collapsing them to one shape would lose the last fact.
 
+def test_a_name_that_spells_a_leaving_half_also_reaches_the_target_alone():
+    """A `product` spelling two components demands the target hold both, which a ring opening does and an
+    acyclic reagent does not: `retro()` reaches the acyclic case only through a row of the same name whose
+    product is one component.  The lactone rows have their ester sibling, the cyclic carbonate its aryl
+    carbonate, and `anhydride` its `acyl_anhydride`.
+    """
+    missing = sorted(name for name, family in reaction_rules().items()
+                     if any('.' in rule.product for rule in family)
+                     and all('.' in rule.product for rule in family))
+    assert not missing, (f'every row of {missing} spells a second product component, so `retro()` answers '
+                         'them only from a target holding both halves.  Add a row of that name whose '
+                         'product keeps one half and whose group rebuilds the other, as `acyl_anhydride` '
+                         'does for `anhydride`.')
+
+
 def test_reaction_rules_groups_a_family_under_its_name():
     """`reaction=` selects by name, so the name is the key and its value is every spelling.
 
