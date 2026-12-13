@@ -209,8 +209,11 @@ def test_either_bridgehead_signed_writes_one_string():
     assert len([t for t in _tokens(texts.pop()) if '@' in t.group()]) == 4     # C1, C2, C3, C5
 
 
-def _embeds(smiles, seeds=(7,), iterations=100):
-    """Does RDKit's ETKDG place the molecule in 3D with any of `seeds`?"""
+STRAIN_GAP = 25.    # kcal/mol of MMFF94 an embeddable inversion sits above its out,out drawing, at least
+
+
+def _strain(smiles, seeds=(7,), iterations=100):
+    """The MMFF94 energy of RDKit's first ETKDG embedding over `seeds`, minimized, or None where none embeds."""
     chem = importorskip('rdkit.Chem')
     all_chem = importorskip('rdkit.Chem.AllChem')
     importorskip('rdkit').RDLogger.DisableLog('rdApp.*')
@@ -218,20 +221,30 @@ def _embeds(smiles, seeds=(7,), iterations=100):
         params = all_chem.ETKDGv3()
         params.maxIterations = iterations
         params.randomSeed = seed
-        if all_chem.EmbedMolecule(chem.AddHs(chem.MolFromSmiles(smiles)), params) == 0:
-            return True
-    return False
+        mol = chem.AddHs(chem.MolFromSmiles(smiles))
+        if all_chem.EmbedMolecule(mol, params) == 0:
+            field = all_chem.MMFFGetMoleculeForceField(mol, all_chem.MMFFGetMoleculeProperties(mol))
+            field.Minimize(maxIts=5000)
+            return field.CalcEnergy()
+    return None
 
 
 @mark.parametrize('name, cid, smiles, pair', CONSTRAINED, ids=[c[0] for c in CONSTRAINED])
 def test_the_relation_agrees_with_a_3d_embedding(name, cid, smiles, pair):
-    """The harness behind OUT_OUT_XOR, independent of the PubChem signs: the out,out drawing embeds and
-    the pair with one sign inverted does not.  Asymmetric, measured on RDKit 2026.03.4, 2026.09.1 and
-    2026.09.2: the out,out drawing gets eight seeds of 2000 iterations, since on 2026.09.2 the strained
-    bicyclobutane embeds at seeds 3 and 6 only past 500, and the inversion one seed of 100, since with eight
-    seeds of 500 two inversions embed as well, a trans-fused bicyclo[2.2.0] among them."""
-    assert _embeds(smiles, seeds=range(1, 9), iterations=2000)
-    assert not _embeds(invert_sign(smiles, pair[1]))
+    """The harness behind OUT_OUT_XOR, independent of the PubChem signs: the out,out drawing embeds and the
+    pair with one sign inverted is unrealisable -- no embedding, or a minimum `STRAIN_GAP` above it.
+
+    | RDKit | the inversion, one seed of 100 iterations |
+    | --- | --- |
+    | 2026.03.4 - 2026.09.2 | refused on every row |
+    | 2026.09.3 | a trans-fused bicyclo[2.2.0] embeds, 35 to 54 kcal/mol above its out,out drawing |
+
+    The out,out drawing gets eight seeds of 2000 iterations: on 2026.09.2 the strained bicyclobutane embeds at
+    seeds 3 and 6 only past 500."""
+    out_out = _strain(smiles, seeds=range(1, 9), iterations=2000)
+    assert out_out is not None
+    inverted = _strain(invert_sign(smiles, pair[1]))
+    assert inverted is None or inverted - out_out > STRAIN_GAP, f'{inverted - out_out:.1f} kcal/mol'
 
 
 CAMPHOR = 'C[C@@]12CC[C@@H](C1(C)C)CC2=O'

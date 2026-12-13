@@ -790,7 +790,8 @@ def _retro(molecule: MoleculeContainer, reaction: str | None,
             accept = _screened(retro_template.template, _screen(rule, retro_template.smirks), hybridization)
             for rxn, where in retro_template.template(target.molecule, automorphism_filter=False, report=True,
                                                       accept=accept):
-                if deadline is not None and monotonic() > deadline:
+                # `>=`: a clock as coarse as Windows' 15.6 ms reads the deadline itself, and `timeout=0` does no work
+                if deadline is not None and monotonic() >= deadline:
                     raise TimeoutError(f'retro() exceeded its {timeout} s; the answers yielded are partial')
                 place = (retro_template.smirks, retro_template.hydrogens, tuple(sorted(where.items())))
                 if place not in built:
