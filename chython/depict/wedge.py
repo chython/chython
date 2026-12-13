@@ -32,12 +32,12 @@ from ..core import (WEDGE_DOWN, WEDGE_EITHER, WEDGE_NONE, WEDGE_UP, LogRecord,
 # convention `core/wedge.py` owns.
 from ..core.wedge import _Planar, allene_parity, cis_trans_frame, cis_trans_parity, \
     tetrahedral_parity, wedges_for_write
-from .bonds import has_ink, trim_ink, trim_per_end
+from .bonds import has_ink, junction_lines, trim_ink, trim_per_end
 from .scene import Box, Path, close, curve, line, move, polyline
 from .style import DepictStyle
 
 
-__all__ = ['either_bond', 'hashed_wedge', 'solid_wedge', 'wedge_paths']
+__all__ = ['either_bond', 'hashed_wedge', 'solid_wedge', 'wedge_outline', 'wedge_paths']
 
 
 Point = tuple[float, float]
@@ -47,10 +47,20 @@ Segment = tuple
 _MIN_LENGTH = 1e-9
 
 
-def solid_wedge(narrow: Point, wide: Point, width: float) -> tuple[Segment, ...]:
-    """A filled triangle: point at ``narrow``, base of ``width`` centred at ``wide``.
+def wedge_outline(narrow: Point, wide: Point, width: float, bonds: tuple[Segment, ...] = (),
+                  stroke: float = 0.) -> tuple[Point, ...]:
+    """A wedge's outline: point at ``narrow``, base of ``width`` centred at ``wide``.
 
-    Returns four segments: M (the point), L, L (the base corners), Z.  Filled, not stroked.
+    ``bonds`` are the strokes the wide atom's other bonds draw from the junction, each a ``(start, end)``
+    pair, given only where that atom carries no ink (`bonds.junction_lines`).  Each side edge runs on past
+    ``wide`` to the first stroke it meets, and the base folds back through ``wide``: an arrow tail that
+    closes on the junction instead of a flat base standing proud of it.  A side meeting no stroke within
+    ``_JOIN_REACH`` half-widths is cut parallel to the stroke the other side met, ``stroke / 2`` beyond that
+    stroke's start, so the cut is tangent to its round cap.  Neither side meeting one leaves the triangle.
+
+    ``(narrow, left, right)`` for the triangle; ``(narrow, left, base, right)`` for a joined base.  Where a
+    joined stroke is one line of a straddled bond, the base runs from that line's start across to its
+    partner's instead of through ``wide``, squaring off the end of the bond's gap.
     """
     dx, dy = wide[0] - narrow[0], wide[1] - narrow[1]
     length = hypot(dx, dy)
@@ -58,26 +68,172 @@ def solid_wedge(narrow: Point, wide: Point, width: float) -> tuple[Segment, ...]
     # perpendicular unit vector (90° counter-clockwise)
     px, py = -uy, ux
     hw = width / 2.
-    return (
-        move(*narrow),
-        line(wide[0] + px * hw, wide[1] + py * hw),
-        line(wide[0] - px * hw, wide[1] - py * hw),
-        close(),
-    )
+    left_corner = wide[0] + px * hw, wide[1] + py * hw
+    right_corner = wide[0] - px * hw, wide[1] - py * hw
+    left = _join_corner(narrow, left_corner, bonds, hw)
+    right = _join_corner(narrow, right_corner, bonds, hw)
+    if left is None and right is None:
+        return narrow, left_corner, right_corner
+    # one side met a stroke and the other none: the bare side is cut along that stroke's bond, so the base is
+    # one straight miter rather than a corner left standing beside the joined one.  A straddled bond is cut
+    # along its outermost line, so the miter closes that line's end too.
+    if left is None or right is None:
+        joined, bare_corner = (right, left_corner) if left is None else (left, right_corner)
+        partner = _partner(joined[1], bonds, width)
+        cut, base = _miter_corner(narrow, wide, bare_corner, partner or joined[1], stroke)
+        near = _back_to(joined[1][0], wide) if partner else ()
+        if left is None:
+            return narrow, cut[0], base, *near, right[0]
+        return narrow, left[0], *near, base, cut[0]
+    # a stroke starting off `wide` is a straddled bond's line: the base follows it back to its start and runs
+    # straight across to its partner's, which squares off the end of that bond's gap
+    left_partner, right_partner = _partner(left[1], bonds, width), _partner(right[1], bonds, width)
+    left_run = _gap_end(left[1], left_partner, wide, stroke)[::-1] if left_partner else _back_to(left[1][0], wide)
+    right_run = _gap_end(right[1], right_partner, wide, stroke) if right_partner else _back_to(right[1][0], wide)
+    middle = () if left_partner or right_partner else (wide,)
+    return (narrow, left[0], *left_run, *middle, *right_run, right[0])
 
 
-def hashed_wedge(narrow: Point, wide: Point, width: float,
-                 step: float) -> list[tuple[Segment, ...]]:
+def _gap_end(near: Segment, far: Segment, wide: Point, stroke: float) -> tuple[Point, ...]:
+    """The end of a straddled bond's gap, walked from the ``far`` line's start to the ``near`` line.
+
+    Square across the bond, ``stroke / 2`` beyond ``wide``, so the round cap a neighbour bond ends with at
+    ``wide`` lies inside the wedge rather than in the gap.  The far line's start is kept where it lies
+    behind that, the corner where it meets the bond on the other side.
+    """
+    (sx, sy), (qx, qy) = near
+    span = hypot(qx - sx, qy - sy)
+    dx, dy = (qx - sx) / span, (qy - sy) / span
+    reach = stroke / 2.
+
+    def across(start):
+        ahead = (start[0] - wide[0]) * dx + (start[1] - wide[1]) * dy
+        return start[0] + (reach - ahead) * dx, start[1] + (reach - ahead) * dy
+
+    far_start = far[0]
+    behind = (far_start[0] - wide[0]) * dx + (far_start[1] - wide[1]) * dy < reach
+    return (*((far_start,) if behind else ()), across(far_start), across(near[0]))
+
+
+def _partner(bond: Segment, bonds, width: float) -> Segment | None:
+    """The line of ``bond``'s own bond farthest from it: parallel, at most ``2 width`` off it, overlapping it.
+
+    A partner's start may have moved along its line to meet a neighbour (`bonds.junction_lines`), so the
+    test is the distance between the lines, not between their starts.
+    """
+    (sx, sy), (qx, qy) = bond
+    span = hypot(qx - sx, qy - sy)
+    dx, dy = (qx - sx) / span, (qy - sy) / span
+    best, far = None, 0.
+    for other in bonds:
+        if other is bond:
+            continue
+        (ax, ay), (bx, by) = other
+        other_span = hypot(bx - ax, by - ay)
+        if other_span < _MIN_LENGTH:
+            continue
+        parallel = (dx * (by - ay) - dy * (bx - ax)) / other_span      # rounded coordinates: not exactly 0
+        offset = abs(dx * (ay - sy) - dy * (ax - sx))
+        along = dx * (ax - sx) + dy * (ay - sy)
+        if abs(parallel) < 1e-3 and _MIN_LENGTH < offset <= 2. * width and abs(along) < span and offset > far:
+            best, far = other, offset
+    return best
+
+
+def _back_to(start: Point, wide: Point) -> tuple[Point, ...]:
+    """``(start,)`` for a stroke starting off ``wide``, ``()`` for one starting on it."""
+    return (start,) if hypot(start[0] - wide[0], start[1] - wide[1]) > _MIN_LENGTH else ()
+
+
+def solid_wedge(narrow: Point, wide: Point, width: float, bonds: tuple[Segment, ...] = (),
+                stroke: float = 0.) -> tuple[Segment, ...]:
+    """`wedge_outline` filled: M (the point), L per further outline vertex, Z.  Filled, not stroked."""
+    first, *rest = wedge_outline(narrow, wide, width, bonds, stroke)
+    return move(*first), *(line(*v) for v in rest), close()
+
+
+# How far along a neighbour stroke a wedge's corner may move, in half-widths of the wedge.  Past it the
+# stroke is near-collinear with the wedge and the corner would become a spike.
+_JOIN_REACH = 3.
+
+
+def _edge_meets(narrow: Point, origin: Point, corner: Point, direction: Point) -> tuple[float, float] | None:
+    """``(t, u)`` where the edge line ``narrow + t (corner - narrow)`` meets ``origin + u direction``."""
+    dx, dy = corner[0] - narrow[0], corner[1] - narrow[1]
+    rx, ry = origin[0] - narrow[0], origin[1] - narrow[1]
+    ex, ey = direction
+    denominator = dx * ey - dy * ex
+    if abs(denominator) < _MIN_LENGTH:
+        return None
+    return (rx * ey - ry * ex) / denominator, (rx * dy - ry * dx) / denominator
+
+
+def _edge_point(narrow: Point, corner: Point, t: float) -> Point:
+    return narrow[0] + t * (corner[0] - narrow[0]), narrow[1] + t * (corner[1] - narrow[1])
+
+
+def _join_corner(narrow: Point, corner: Point, bonds, hw: float) -> tuple[Point, Segment] | None:
+    """The edge ``narrow``-``corner``, run on or cut back to the first stroke it meets.
+
+    ``(point, stroke)``, or ``None`` where none is met within reach.  1 on the edge is the plain corner; a
+    stroke met before it -- a bond leaning back toward the wedge, a straddled double bond's near line --
+    cuts the edge short rather than letting it pass over that stroke.  ``u`` runs along the stroke from its
+    start.
+    """
+    best_t, best = None, None
+    for start, end in bonds:
+        ex, ey = end[0] - start[0], end[1] - start[1]
+        span = hypot(ex, ey)
+        if span < _MIN_LENGTH:
+            continue
+        meet = _edge_meets(narrow, start, corner, (ex / span, ey / span))
+        if meet is None:
+            continue
+        t, u = meet
+        if t <= 0. or u < 0. or u > min(_JOIN_REACH * hw, span / 2.):
+            continue
+        if best_t is None or t < best_t:
+            best_t, best = t, (_edge_point(narrow, corner, t), (start, end))
+    return best
+
+
+def _miter_corner(narrow: Point, wide: Point, corner: Point, bond: Segment,
+                  stroke: float) -> tuple[tuple[Point, Segment], Point]:
+    """The edge ``narrow``-``corner`` cut parallel to ``bond``, ``stroke / 2`` beyond its start.
+
+    ``((cut corner, bond), base vertex)``.  The joined side's stroke is met past the base, so the edge always
+    crosses the parallel line; ``corner`` is kept should rounding say otherwise.
+    """
+    (sx, sy), (qx, qy) = bond
+    span = hypot(qx - sx, qy - sy)
+    ex, ey = (qx - sx) / span, (qy - sy) / span
+    nx, ny = -ey, ex                      # the normal pointing away from the narrow end
+    if nx * (wide[0] - narrow[0]) + ny * (wide[1] - narrow[1]) < 0.:
+        nx, ny = -nx, -ny
+    shift = stroke / 2.
+    base = sx + nx * shift, sy + ny * shift
+    meet = _edge_meets(narrow, base, corner, (ex, ey))
+    cut = corner if meet is None or meet[0] <= 0. else _edge_point(narrow, corner, meet[0])
+    return (cut, bond), base
+
+
+def hashed_wedge(narrow: Point, wide: Point, width: float, step: float, bonds: tuple[Segment, ...] = (),
+                 stroke: float = 0.) -> list[tuple[Segment, ...]]:
     """Rungs that widen from ``narrow`` toward ``wide``, spaced ``step`` apart.
 
     Rungs sit at ``i * step`` for i = 1 .. floor(length/step), so no rung falls at the point.
     A rung of zero width at the narrow end is an invisible line and leaves an ugly gap there.
-    Each rung is a two-segment tuple: (M point_a, L point_b).
+    Each rung is a two-segment tuple: (M point_a, L point_b).  With ``bonds`` a rung is clipped to
+    `wedge_outline`, so the rungs at a mitred or cut-short end stop at the cut; no rung is added past
+    ``wide``, where an arrow tail's notch would leave only stubs.
     """
     dx, dy = wide[0] - narrow[0], wide[1] - narrow[1]
     length = hypot(dx, dy)
     ux, uy = dx / length, dy / length
     px, py = -uy, ux
+    outline = wedge_outline(narrow, wide, width, bonds, stroke) if bonds else None
+    if outline is not None and len(outline) == 3:
+        outline = None                       # the plain triangle: every rung already lies inside it
     n = int(floor(length / step))
     rungs = []
     for i in range(1, n + 1):
@@ -85,11 +241,47 @@ def hashed_wedge(narrow: Point, wide: Point, width: float,
         cx = narrow[0] + t * ux
         cy = narrow[1] + t * uy
         hw = (t / length) * (width / 2.)
-        rungs.append((
-            move(cx + px * hw, cy + py * hw),
-            line(cx - px * hw, cy - py * hw),
-        ))
+        a, b = (cx + px * hw, cy + py * hw), (cx - px * hw, cy - py * hw)
+        if outline is not None:
+            a, b = _clip_rung((cx, cy), a, outline), _clip_rung((cx, cy), b, outline)
+            if hypot(a[0] - b[0], a[1] - b[1]) < _MIN_LENGTH:
+                continue                     # a zero-length rung is a dot, which reads as a radical
+        rungs.append((move(*a), line(*b)))
     return rungs
+
+
+def _clip_rung(centre: Point, end: Point, outline: tuple[Point, ...]) -> Point:
+    """The half-rung ``centre``-``end`` clipped to the polygon ``outline``, from ``centre`` outward.
+
+    The last rung's centre can sit on the outline itself (at ``wide``), so a crossing at the centre is no
+    clip; the stretch up to the first crossing past it is kept if it lies inside, and is empty otherwise.
+    """
+    rx, ry = end[0] - centre[0], end[1] - centre[1]
+    first = 1.
+    for (ax, ay), (bx, by) in zip(outline, outline[1:] + outline[:1]):
+        sx, sy = bx - ax, by - ay
+        denominator = rx * sy - ry * sx
+        if abs(denominator) < _MIN_LENGTH:
+            continue
+        qx, qy = ax - centre[0], ay - centre[1]
+        t = (qx * sy - qy * sx) / denominator
+        u = (qx * ry - qy * rx) / denominator
+        if 1e-9 < t < first and 0. <= u <= 1.:
+            first = t
+    mid = centre[0] + first / 2. * rx, centre[1] + first / 2. * ry
+    if not _inside(mid, outline):
+        return centre
+    return centre[0] + first * rx, centre[1] + first * ry
+
+
+def _inside(point: Point, polygon: tuple[Point, ...]) -> bool:
+    """Even-odd point-in-polygon."""
+    x, y = point
+    inside = False
+    for (ax, ay), (bx, by) in zip(polygon, polygon[1:] + polygon[:1]):
+        if (ay > y) != (by > y) and x < ax + (y - ay) * (bx - ax) / (by - ay):
+            inside = not inside
+    return inside
 
 
 def either_bond(p: Point, q: Point, amplitude: float,
@@ -277,6 +469,8 @@ def wedge_paths(mol, plane, boxes, style: DepictStyle, *, shown=frozenset(), avo
         wedge_list = stored + new_for_unchosen
 
     drawn: list[tuple[int, int]] = []
+    # every bond a wedge may claim: `bond_paths` leaves them to the wedge, so a junction must too
+    wedge_bonds = frozenset(_bond_key(n, w) for n, w, _ in wedge_list if n not in shown)
     for narrow, wide, code in wedge_list:
         if narrow in shown:
             continue
@@ -291,11 +485,15 @@ def wedge_paths(mol, plane, boxes, style: DepictStyle, *, shown=frozenset(), avo
         p_n, p_w = segment
         key = _bond_key(narrow, wide)
 
+        # a labelled wide end is trimmed clear of its label and has no junction to close on
+        joins = () if code == WEDGE_EITHER or has_ink(box_wide) else \
+            junction_lines(mol, plane, boxes, wide, narrow, style, skip=wedge_bonds)
         if code == WEDGE_UP:
-            segs = solid_wedge(p_n, p_w, bond_style.wedge_width)
+            segs = solid_wedge(p_n, p_w, bond_style.wedge_width, joins, bond_style.width)
             path = Path([segs], fill=bond_style.colour)
         elif code == WEDGE_DOWN:
-            rungs = hashed_wedge(p_n, p_w, bond_style.wedge_width, bond_style.hash_step)
+            # a rung carries the bonds' own cap, which already reaches the stroke's edge: no shift
+            rungs = hashed_wedge(p_n, p_w, bond_style.wedge_width, bond_style.hash_step, joins)
             if not rungs:
                 continue
             path = _stroke_path(rungs, bond_style.width, bond_style.colour, bond_style)

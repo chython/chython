@@ -21,11 +21,11 @@
 A line stops where the label's box starts rather than hiding under a mask, and a run of unlabelled
 atoms is ONE path with a miter join rather than one `<line>` per bond.
 """
-from math import hypot, isclose
-from pytest import approx, raises
+from math import hypot, isclose, sqrt
+from pytest import approx, mark, raises
 from chython import smiles
-from chython.depict.bonds import (bond_paths, chains, inner_line, ray_box_exit, segment_hits_box, trim,
-                                  trim_ink, trim_per_end, _kekule_doubles)
+from chython.depict.bonds import (bond_paths, chain_inner_line, chains, inner_line, ray_box_exit, segment_hits_box,
+                                  trim, trim_ink, trim_per_end, _kekule_doubles)
 from chython.depict.label import labels
 from chython.depict.scene import Box
 from chython.depict.style import DepictStyle
@@ -481,8 +481,11 @@ def test_the_two_lines_of_a_double_bond_are_the_style_spacing_apart():
 
 
 def test_the_two_lines_of_a_double_bond_are_the_same_length():
-    """one trim on the axis, applied to both lines: unequal lengths are what per-line trimming gives"""
-    mol, plane, boxes, style = _setup('CC=O')
+    """one trim on the axis, applied to both lines: unequal lengths are what per-line trimming gives.
+
+    Formaldehyde, because a carbon with neighbours runs each line onto the bond beside it.
+    """
+    mol, plane, boxes, style = _setup('C=O')
     for path in bond_paths(mol, plane, boxes, style):
         if len(path.subpaths) != 2:
             continue
@@ -509,24 +512,85 @@ def test_a_double_bond_in_a_ring_puts_its_second_line_inside():
 
 
 def test_a_terminal_double_bond_is_drawn_symmetrically():
-    """a carbonyl's two lines straddle the bond axis; there is no ring to pick a side from"""
-    mol, plane, boxes, style = _setup('CC=O')
+    """a ketone's two lines straddle the bond axis: its carbon has a neighbour either side, its oxygen none.
+
+    Measured across the axis: an end may slide along its line to meet the bond beside it.
+    """
+    mol, plane, boxes, style = _setup('CC(C)=O')
+    (n, m), = [(b.n, b.m) for b in mol.bonds() if b.order == 2]
+    (px, py), (qx, qy) = plane[n], plane[m]
+    length = hypot(qx - px, qy - py)
     seen = 0
     for path in bond_paths(mol, plane, boxes, style):
         if len(path.subpaths) != 2:
             continue
         seen += 1
-        first, second = path.subpaths
-        # both offsets from the axis, equal and opposite
-        assert isclose(hypot(first[0][1] - second[0][1], first[0][2] - second[0][2]),
-                       style.bond.spacing, abs_tol=1e-9)
-        # equal and opposite, not both on one side: the mean of the two lines is ON the bond axis
-        (n, m), = [(b.n, b.m) for b in mol.bonds() if b.order == 2]
-        (px, py), (qx, qy) = plane[n], plane[m]
-        mid_x = (first[0][1] + second[0][1]) / 2 - px
-        mid_y = (first[0][2] + second[0][2]) / 2 - py
-        assert mid_x * (qy - py) - mid_y * (qx - px) == approx(0., abs=1e-9), 'the mean is off the axis'
+        offsets = [[((x - px) * (qy - py) - (y - py) * (qx - px)) / length for _, x, y in line]
+                   for line in path.subpaths]
+        for line in offsets:
+            assert line == approx([line[0]] * 2, abs=1e-9), 'each line parallel to the axis'
+            assert abs(line[0]) == approx(style.bond.spacing / 2, abs=1e-9)
+        assert offsets[0][0] == approx(-offsets[1][0], abs=1e-9), 'equal and opposite: the mean is on the axis'
     assert seen == 1, 'the one double bond'
+
+
+def _chain_double(text):
+    mol, plane, boxes, style = _setup(text)
+    (double,) = [p for p in bond_paths(mol, plane, boxes, style) if len(p.subpaths) == 2]
+    (n, m), = [(b.n, b.m) for b in mol.bonds() if b.order == 2]
+    return mol, plane, style, double, n, m
+
+
+def _across(point, p, q):
+    return ((point[0] - p[0]) * (q[1] - p[1]) - (point[1] - p[1]) * (q[0] - p[0])) / hypot(q[0] - p[0], q[1] - p[1])
+
+
+@mark.parametrize('text', ['C/C=C/C', 'C/C=C\\C', 'CC=O', 'C=CC', 'CC=C(C)C'])
+def test_a_chain_double_bond_beside_a_single_bond_is_drawn_as_a_ring_draws_it(text):
+    """the axis, and a shorter line inside the angle the single bond makes -- benzene's double bond"""
+    mol, plane, style, double, n, m = _chain_double(text)
+    p, q = plane[n], plane[m]
+    offsets = sorted(abs(_across((x, y), p, q)) for line in double.subpaths for _, x, y in line)
+    assert offsets == approx([0., 0., style.bond.spacing, style.bond.spacing], abs=1e-9), 'axis plus one inset'
+    inset = max(double.subpaths, key=lambda line: abs(_across((line[0][1], line[0][2]), p, q)))
+    side = _across((inset[0][1], inset[0][2]), p, q)
+    neighbours = [x for end, other in ((n, m), (m, n)) for x in mol.neighbors_of(end) if x != other]
+    votes = sum(1 if _across(plane[x], p, q) * side > 0 else -1 for x in neighbours)
+    assert votes >= 0, 'on the side of the single bonds'
+
+
+def test_a_chain_inset_is_shortened_where_it_crosses_the_bisector():
+    """at a 120 degree end the inset stops `spacing / tan(60)` short, as a benzene's inner line does"""
+    mol, plane, style, double, n, m = _chain_double('C/C=C/C')
+    p, q = plane[n], plane[m]
+    inset = max(double.subpaths, key=lambda line: abs(_across((line[0][1], line[0][2]), p, q)))
+    length = hypot(q[0] - p[0], q[1] - p[1])
+    ux, uy = (q[0] - p[0]) / length, (q[1] - p[1]) / length
+    along = sorted((x - p[0]) * ux + (y - p[1]) * uy for _, x, y in inset)
+    short = style.bond.spacing / sqrt(3)
+    assert along == approx([short, length - short], abs=1e-3)
+
+
+@mark.parametrize('text', ['C=C', 'CC(C)=C', 'CC(C)=O', 'O=C=O'])
+def test_no_single_bond_angle_to_lean_into_straddles(text):
+    mol, plane, boxes, style = _setup(text)
+    graph = {a.n: {} for a in mol.atoms()}
+    for b in mol.bonds():
+        graph[b.n][b.m] = graph[b.m][b.n] = b.order
+    assert all(chain_inner_line(b.n, b.m, plane, graph, style.bond.spacing) is None
+               for b in mol.bonds() if b.order == 2)
+
+
+def test_a_straddled_double_bond_closes_on_the_bonds_beside_it():
+    """isobutylene: each line of the =CH2 ends on the axis of the methyl on its own side"""
+    mol, plane, boxes, style = _setup('CC(C)=C')
+    (double,) = [p for p in bond_paths(mol, plane, boxes, style) if len(p.subpaths) == 2]
+    centre = plane[2]
+    ends = [min(((x, y) for _, x, y in line), key=lambda e: hypot(e[0] - centre[0], e[1] - centre[1]))
+            for line in double.subpaths]
+    for end in ends:
+        assert min(abs((end[0] - centre[0]) * (plane[k][1] - centre[1]) -
+                       (end[1] - centre[1]) * (plane[k][0] - centre[0])) for k in (1, 3)) == approx(0., abs=1e-9)
 
 
 def test_a_triple_bond_is_three_lines_with_the_centre_on_the_axis():

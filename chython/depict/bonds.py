@@ -23,15 +23,15 @@ three backends can express it.  Every length and colour comes from `DepictStyle`
 constants below are construction limits rather than taste.  Coordinates are y-up, in molecule units,
 unflipped: the flip belongs to the backend.
 """
-from math import fsum, hypot
+from math import acos, fsum, hypot, tan
 
 from ..core import LogRecord
 from .scene import Box, EMPTY_BOX, Path, circle, polyline
 from .style import DepictStyle
 
 
-__all__ = ['bond_paths', 'chains', 'has_ink', 'inner_line', 'ray_box_exit', 'segment_hits_box', 'trim',
-           'trim_ink', 'trim_per_end']
+__all__ = ['bond_paths', 'chain_inner_line', 'chains', 'has_ink', 'inner_line', 'junction_lines', 'ray_box_exit',
+           'segment_hits_box', 'trim', 'trim_ink', 'trim_per_end']
 
 
 Point = tuple[float, float]
@@ -175,6 +175,65 @@ def inner_line(p: Point, q: Point, centroid: Point, offset: float) -> Segment | 
             (p[0] + tail * ux - side * uy, p[1] + tail * uy + side * ux))
 
 
+def chain_inner_line(n: int, m: int, plane, graph, offset: float) -> Segment | None:
+    """A chain double bond's second line, inside the angle a single bond makes with it, or `None` to straddle.
+
+    Drawn as a ring draws its double bond: the axis, and a line `offset` to one side, each end shortened to
+    where it crosses the bisector of the angle the bond makes there with its neighbour on that side -- or,
+    with no neighbour on that side, of a 120 degree angle.  The side is the one holding more of both ends'
+    neighbours; on a tie, the side of the first end with a lone neighbour, so trans-2-butene is inset too.
+    `None` -- straddle -- where neither applies: no neighbour at either end, or a tie with no lone neighbour,
+    a terminal double bond on a branched atom.  Neighbours collinear with the bond have no side.
+    """
+    p, q = plane[n], plane[m]
+    dx, dy = q[0] - p[0], q[1] - p[1]
+    length = hypot(dx, dy)
+    if length < _MIN_LENGTH:
+        return None
+    ux, uy = dx / length, dy / length
+    ends = []                                              # per end: [(side, cosine to the bond)] of neighbours
+    for end, other, sx, sy in ((n, m, ux, uy), (m, n, -ux, -uy)):
+        here = plane[end]
+        found = []
+        for x in graph[end]:
+            if x == other:
+                continue
+            ex, ey = plane[x][0] - here[0], plane[x][1] - here[1]
+            span = hypot(ex, ey)
+            if span < _MIN_LENGTH:
+                continue
+            across = (ux * ey - uy * ex) / span            # +1 is left of n->m, whichever end it hangs from
+            if abs(across) < _SIDE_LIMIT:
+                continue
+            found.append((1 if across > 0. else -1, (sx * ex + sy * ey) / span))
+        ends.append(found)
+    votes = sum(side for found in ends for side, _ in found)
+    if votes:
+        side = 1 if votes > 0 else -1
+    else:
+        lone = [found[0][0] for found in ends if len(found) == 1]
+        if not lone:
+            return None
+        side = lone[0]
+
+    def inset(found):
+        """Distance along the bond to where the line crosses this end's bisector."""
+        cosines = [cosine for s, cosine in found if s == side]
+        cosine = max(cosines) if cosines else -.5            # the adjacent neighbour; else a 120 degree angle
+        half = acos(max(-1., min(1., cosine))) / 2.
+        return offset / tan(half) if half > _MIN_LENGTH else length
+
+    head, tail = inset(ends[0]), length - inset(ends[1])
+    if tail <= head:
+        return None
+    ox, oy = -uy * offset * side, ux * offset * side
+    return ((p[0] + head * ux + ox, p[1] + head * uy + oy), (p[0] + tail * ux + ox, p[1] + tail * uy + oy))
+
+
+# |sine| below which a neighbour is collinear with the bond and has no side (about 3 degrees).
+_SIDE_LIMIT = .05
+
+
 def _key(n: int, m: int) -> tuple[int, int]:
     """A bond's key: the two stable ids, low first.  `skip`, `widths` and `colours` are keyed this way."""
     return (n, m) if n < m else (m, n)
@@ -266,7 +325,9 @@ def bond_paths(mol, plane, boxes, style: DepictStyle, *, skip=frozenset(), width
 
     Order by order:
       1  a line, chained with its neighbours where it can be
-      2  two lines, `bond.spacing` apart -- offset INWARD in a ring, straddling the axis otherwise
+      2  two lines, `bond.spacing` apart -- offset INWARD in a ring, inside a single bond's angle in a chain
+         (`chain_inner_line`), straddling the axis otherwise, each straddling line run onto the bond beside
+         it at an unlabelled end (`_straddle_junctions`)
       3  three lines, the middle one on the axis
       4  aromatic: `bond.aromatic` chooses kekule (default), circle or dashed-inner
       8  dative: one line, DASHED (`bond.dative_dashes`), with no head -- the container does not record
@@ -326,7 +387,11 @@ def bond_paths(mol, plane, boxes, style: DepictStyle, *, skip=frozenset(), width
             continue
         dashes = None
         if order == 2 or (order == 4 and key in doubles):
-            lines = _double_lines(axis, p, q, centroids.get(key), box_p, box_q, bond_style, log, n, m)
+            centroid = centroids.get(key)
+            chain = None if centroid is not None else chain_inner_line(n, m, plane, graph, bond_style.spacing)
+            lines = _double_lines(axis, p, q, centroid, chain, box_p, box_q, bond_style, log, n, m)
+            if len(lines) == 2 and lines[0] is not axis:     # straddled: neither line is the axis
+                lines = _straddle_junctions(lines, n, m, plane, boxes, graph, skipped, bond_style.spacing)
         elif order == 3:
             lines = _triple_lines(axis, bond_style.triple_spacing)
         elif order == 8:
@@ -527,6 +592,100 @@ def _strokes(ids, closed, plane, boxes, clearance, log):
     return [(points, False)]
 
 
+def junction_lines(mol, plane, boxes, atom: int, exclude: int, style: DepictStyle, *,
+                   skip=frozenset()) -> tuple[Segment, ...]:
+    """The strokes `bond_paths` draws from the unlabelled `atom`, as ``(start, end)`` pairs, `exclude`'s bond aside.
+
+    A wedge joins its wide end to these.  A single, aromatic or dative bond draws its axis through `atom`, and
+    so does a double bond with a ring or a single bond's angle to lean into (`chain_inner_line`), whose
+    inner line is shortened at the vertex and never reaches `atom`.  Any other double bond straddles it,
+    each line run onto its neighbour by `_straddle_junctions`; a triple bond adds a line either side -- the
+    same choices `bond_paths` makes, `skip` being its `skip` (`exclude`'s bond is skipped too).
+    """
+    bond_style = style.bond
+    graph = _adjacency(mol)
+    skipped = frozenset(_key(*key) for key in skip) | {_key(atom, exclude)}
+    centroids = None
+    out = []
+    p = plane[atom]
+    for other, order in graph[atom].items():
+        if other == exclude:
+            continue
+        q = plane[other]
+        axis = (p, q)
+        if order == 3:
+            out.extend(_triple_lines(axis, bond_style.triple_spacing))
+        elif order == 2:
+            if centroids is None:
+                centroids = _bond_centroids(mol, plane)
+            centroid = centroids.get(_key(atom, other))
+            if centroid is not None and inner_line(p, q, centroid, bond_style.spacing) is not None or \
+                    centroid is None and chain_inner_line(atom, other, plane, graph, bond_style.spacing) is not None:
+                out.append(axis)
+            else:
+                out.extend(_straddle_junctions(_straddle(axis, bond_style.spacing), atom, other, plane, boxes,
+                                               graph, skipped, bond_style.spacing))
+        else:
+            out.append(axis)
+    return tuple(out)
+
+
+def _straddle_junctions(lines, n, m, plane, boxes, graph, skipped, spacing):
+    """A straddled pair with each end run onto the bond beside it, at an unlabelled end.
+
+    At such an end each line is extended or shortened to the axis of the neighbouring bond on its own side
+    -- the nearest by angle -- so the junction closes instead of leaving two round caps beside it.  A line
+    whose neighbour is in `skipped` (a wedge, which closes on the line itself) or lies beyond
+    ``_JUNCTION_REACH`` spacings is left as it was.  `lines` run from `n` to `m`.
+    """
+    for end, other, index in ((n, m, 0), (m, n, 1)):
+        if has_ink(boxes[end].box):
+            continue
+        p = plane[end]
+        neighbours = [(plane[x], _key(end, x) in skipped) for x in graph[end] if x != other]
+        if neighbours:
+            lines = [_meet_neighbour(line, index, p, plane[other], neighbours, _JUNCTION_REACH * spacing)
+                     for line in lines]
+    return lines
+
+
+# How far a straddled line's end may move to meet its neighbour, in bond spacings.
+_JUNCTION_REACH = 3.
+
+
+def _meet_neighbour(line, index, p, q, neighbours, reach):
+    """`line`'s `index` end moved onto the axis of the neighbour beside it, if one is within `reach`."""
+    a, b = line[index], line[1 - index]
+    dx, dy = q[0] - p[0], q[1] - p[1]
+    side = dx * (a[1] - p[1]) - dy * (a[0] - p[0])
+    best = None
+    for x, blocked in neighbours:
+        ex, ey = x[0] - p[0], x[1] - p[1]
+        span = hypot(ex, ey)
+        if span < _MIN_LENGTH or (dx * ey - dy * ex) * side <= 0.:
+            continue
+        ex, ey = ex / span, ey / span
+        closeness = (dx * ex + dy * ey) / hypot(dx, dy)        # cosine to the bond: largest is adjacent
+        if best is None or closeness > best[0]:
+            best = closeness, (ex, ey), blocked
+    if best is None or best[2]:
+        return line
+    ex, ey = best[1]
+    fx, fy = b[0] - a[0], b[1] - a[1]
+    length = hypot(fx, fy)
+    fx, fy = fx / length, fy / length
+    denominator = fx * ey - fy * ex
+    if abs(denominator) < _MIN_LENGTH:
+        return line
+    rx, ry = p[0] - a[0], p[1] - a[1]
+    u = (rx * ey - ry * ex) / denominator                     # along the line from `a`
+    v = (rx * fy - ry * fx) / denominator                     # along the neighbour from `p`
+    if v < 0. or abs(u) > reach or u >= length:
+        return line
+    moved = a[0] + u * fx, a[1] + u * fy
+    return (moved, b) if index == 0 else (b, moved)
+
+
 def _bond_centroids(mol, plane) -> dict[tuple[int, int], Point]:
     """Each ring bond's inward direction, as the centroid of the smallest ring that holds it.
 
@@ -568,10 +727,13 @@ def _kekule_doubles(mol, orders, log=None) -> tuple[frozenset, frozenset]:
     return doubles, unresolved
 
 
-def _double_lines(axis, p, q, centroid, box_p, box_q, bond_style, log, n, m):
-    """A double bond's two lines: the axis and its partner, inside the ring when there is one."""
-    if centroid is not None:
-        inner = inner_line(p, q, centroid, bond_style.spacing)
+def _double_lines(axis, p, q, centroid, chain, box_p, box_q, bond_style, log, n, m):
+    """A double bond's two lines: the axis and its partner, inside the ring when there is one.
+
+    `chain` is `chain_inner_line`'s answer for a bond in no ring: the partner inside a single bond's angle.
+    """
+    if centroid is not None or chain is not None:
+        inner = inner_line(p, q, centroid, bond_style.spacing) if centroid is not None else chain
         if inner is not None:
             trimmed = trim_ink(inner[0], inner[1], box_p, box_q, bond_style.trim, log=log,
                                atoms=_key(n, m))

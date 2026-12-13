@@ -29,10 +29,11 @@ from pytest import approx, mark
 from chython import smiles
 from chython.core import SU_ALLENE, SU_CIS_TRANS, SU_TETRA, WEDGE_DOWN, WEDGE_EITHER, WEDGE_NONE, WEDGE_UP
 from chython.core.wedge import _Planar, allene_parity, cis_trans_parity, tetrahedral_parity, wedges_for_write
-from chython.depict.bonds import has_ink
+from chython.depict.bonds import _straddle, has_ink, junction_lines
 from chython.depict.label import labels
 from chython.depict.style import DepictStyle
-from chython.depict.wedge import _stored_for_plane, either_bond, hashed_wedge, solid_wedge, wedge_paths
+from chython.depict.wedge import _stored_for_plane, either_bond, hashed_wedge, solid_wedge, wedge_outline, \
+    wedge_paths
 
 _STEREO_SDF = Path(__file__).resolve().parents[3] / 'test' / 'stereo.sdf'
 
@@ -192,6 +193,114 @@ def test_a_solid_wedge_is_a_filled_triangle_pointing_at_the_narrow_end():
     assert (triangle[0][1], triangle[0][2]) == approx((0., 0.)), 'the point is the narrow end'
     wide = [(s[1], s[2]) for s in triangle[1:3]]
     assert hypot(wide[0][0] - wide[1][0], wide[0][1] - wide[1][1]) == approx(.16)
+
+
+def _on_line(point, origin, through):
+    """Distance of ``point`` from the line ``origin``-``through``."""
+    dx, dy = through[0] - origin[0], through[1] - origin[1]
+    return abs((point[0] - origin[0]) * dy - (point[1] - origin[1]) * dx) / hypot(dx, dy)
+
+
+_W = (1., 0.)
+_UP, _DOWN = (1.5, sqrt(3) / 2), (1.5, -sqrt(3) / 2)     # a wide end's two neighbours at 120 degrees
+
+
+def test_a_wide_end_between_two_bonds_closes_on_them_as_an_arrow_tail():
+    wedge = solid_wedge((0., 0.), _W, .16, ((_W, _UP), (_W, _DOWN)), .05)
+    assert [s[0] for s in wedge] == ['M', 'L', 'L', 'L', 'Z']
+    left, notch, right = [(s[1], s[2]) for s in wedge[1:4]]
+    assert notch == approx(_W), 'the base folds back through the wide atom'
+    assert _on_line(left, _W, _UP) == approx(0., abs=1e-12)
+    assert _on_line(right, _W, _DOWN) == approx(0., abs=1e-12)
+    assert left[0] > 1. and right[0] > 1., 'both corners run on past the atom'
+
+
+def test_a_wide_end_beside_one_bond_is_mitred_along_its_outer_edge():
+    wedge = solid_wedge((0., 0.), _W, .16, ((_W, _DOWN),), .05)
+    left, base, right = [(s[1], s[2]) for s in wedge[1:4]]
+    assert _on_line(right, _W, _DOWN) == approx(0., abs=1e-12), 'the joined side meets the bond'
+    # the bare side and the base vertex lie on the bond's line moved half a stroke outward
+    assert _on_line(left, base, (base[0] + .5, base[1] - sqrt(3) / 2)) == approx(0., abs=1e-12)
+    assert hypot(base[0] - 1., base[1]) == approx(.025)
+    assert left[0] < 1., 'the bare corner is cut back, not left standing'
+
+
+def test_a_bond_leaning_back_cuts_the_wedge_short():
+    back = (_W, (0., 1.))
+    left = solid_wedge((0., 0.), _W, .16, (back,), .05)[1]
+    assert _on_line((left[1], left[2]), *back) == approx(0., abs=1e-12)
+    assert left[1] < 1., 'the corner stops on the bond instead of passing over it'
+
+
+def test_a_straddled_double_bond_stops_the_wedge_at_its_near_line():
+    lines = _straddle((_W, _UP), .09)
+    near, far = sorted(lines, key=lambda line: line[0][0])     # the line whose start is nearer the narrow end
+    left = solid_wedge((0., 0.), _W, .16, lines, .05)[1]
+    assert _on_line((left[1], left[2]), *near) == approx(0., abs=1e-12), 'stopped by the first line it meets'
+    assert _on_line((left[1], left[2]), *far) > .04, 'not run on over the near line to the far one'
+
+
+def test_a_wedge_beside_a_straddled_bond_squares_off_its_gap():
+    """the base crosses the gap half a stroke past the atom, so the neighbour's round cap sits in the wedge"""
+    near, far = sorted(_straddle((_W, _UP), .18), key=lambda line: line[0][0])
+    outline = wedge_outline((0., 0.), _W, .16, ((_W, _DOWN), near, far), .04)
+    assert _W not in outline, 'the base does not fold back through the atom'
+    ux, uy = .5, sqrt(3) / 2                                    # along the double bond
+    across = [v for v in outline if (v[0] - 1.) * ux + v[1] * uy == approx(.02)]
+    assert len(across) == 2, 'one point on each line, square across the bond'
+    assert sorted(min(_on_line(v, *near), _on_line(v, *far)) for v in across) == approx([0., 0.], abs=1e-9)
+    assert any(_on_line(v, *near) < 1e-9 for v in across) and any(_on_line(v, *far) < 1e-9 for v in across)
+
+
+def test_a_wide_end_whose_bonds_are_out_of_reach_stays_a_triangle():
+    assert len(solid_wedge((0., 0.), _W, .16, ((_W, (2., 0.)),), .05)) == 4, 'a collinear bond is no join'
+
+
+def _approx_rungs(rungs):
+    return [[approx(s[1:]) for s in r] for r in rungs]
+
+
+def test_a_hashed_wedge_stops_its_rungs_at_the_miter():
+    plain = hashed_wedge((0., 0.), _W, .16, .1)
+    mitred = hashed_wedge((0., 0.), _W, .16, .1, ((_W, _DOWN),))
+    assert len(plain) == len(mitred), 'no rung is added or dropped'
+    last, cut = plain[-1], mitred[-1]
+    assert (cut[1][1], cut[1][2]) == approx((last[1][1], last[1][2])), 'the joined side keeps its width'
+    # the rung on the atom has its bare half wholly past the miter through the atom: it keeps the joined half
+    assert (cut[0][1], cut[0][2]) == approx(_W) and last[0][2] == approx(.08)
+    assert [[s[1:] for s in r] for r in mitred[:-1]] == _approx_rungs(plain[:-1]), \
+        'the rungs short of the miter are untouched'
+    assert [[s[1:] for s in r] for r in hashed_wedge((0., 0.), _W, .16, .1, ((_W, _UP), (_W, _DOWN)))] == \
+        _approx_rungs(plain), \
+        'an arrow tail adds nothing to rungs that stop at the atom'
+
+
+def test_junction_lines_are_the_strokes_a_bond_draws_from_the_atom():
+    style = DepictStyle()
+    ring, plane, boxes, _ = _setup('C1=CCCCC1C', style)
+    assert len(junction_lines(ring, plane, boxes, 1, 0, style)) == 2, \
+        'an in-ring double bond draws its axis through the atom; its inner line stops short'
+    chain, plane, boxes, _ = _setup('CC(C)=C', style)
+    lines = junction_lines(chain, plane, boxes, 2, 1, style)
+    assert len(lines) == 3, 'a straddled double bond is two strokes beside the methyl'
+    (px, py), (qx, qy) = plane[2], plane[4]
+    for start, end in lines[1:]:
+        offset = ((start[0] - px) * (qy - py) - (start[1] - py) * (qx - px)) / hypot(qx - px, qy - py)
+        assert abs(offset) == approx(style.bond.spacing / 2), 'each half a spacing off the axis'
+    triple, plane, boxes, _ = _setup('CC#C', style)
+    assert len(junction_lines(triple, plane, boxes, 2, 1, style)) == 3
+    wedged, plane, boxes, _ = _setup('CC(C)=C', style)
+    beside = junction_lines(wedged, plane, boxes, 2, 1, style, skip={(2, 3)})
+    assert lines != beside, 'a skipped bond -- a wedge -- leaves the line beside it for the wedge to close'
+
+
+def test_a_ring_wedge_joins_its_wide_end_and_a_terminal_one_does_not():
+    mol, plane, boxes, style = _setup('C1CC[C@H]2CCCC[C@@H]2C1')
+    solid = [p for p in wedge_paths(mol, plane, boxes, style)[0] if p.fill]
+    assert solid and all(len(p.subpaths[0]) == 5 for p in solid), 'a ring atom closes the wedge on its bonds'
+    mol, plane, boxes, style = _setup('C[C@H](F)C(=O)O')
+    solid = [p for p in wedge_paths(mol, plane, boxes, style)[0] if p.fill]
+    assert solid and all(len(p.subpaths[0]) == 4 for p in solid), 'a terminal or label has nothing to close on'
 
 
 def test_a_hashed_wedge_is_rungs_that_widen_toward_the_wide_end():
