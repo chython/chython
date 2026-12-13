@@ -1070,15 +1070,17 @@ def _set_reactions_fns(**fns):
     and answer an iterable, so a swapped positional pair would be no type error anywhere and would
     silently report functional groups where the caller asked for reactions.
 
-    The core owns `react`, `retro`, `functional_groups`, `functional_group_hits`, `protective_groups`,
-    `protective_group_hits`, `deprotect`, `sticky_fragments`, `sticky_linkers` and `@` -- names on a
+    The core owns `react`, `retro`, `disconnections`, `functional_groups`, `functional_group_hits`,
+    `protective_groups`, `protective_group_hits`, `deprotect`, `sticky_fragments`, `sticky_linkers` and
+    `@` -- names on a
     `cdef class`, which cannot be extended from outside -- and `chython.reactions` owns the corpus behind
     them.  A special method is the reason this hook exists at all rather than the package simply exporting
     functions: `mol @ other` resolves through the type's slot, so `__matmul__` has to be defined here or
     `@` is a TypeError however many templates are loaded.
 
-    NINE NAMES, THREE QUESTIONS.  `react`, `retro`, `functional_groups` and `functional_group_hits` read
-    the reaction corpus -- one enumerator each way, no per-scope variants -- `protective_groups`,
+    TEN NAMES, THREE QUESTIONS.  `react`, `retro`, `functional_groups` and `functional_group_hits` read
+    the reaction corpus -- one enumerator each way, no per-scope variants, `disconnections` being `retro`
+    grouped by the bonds each answer makes -- `protective_groups`,
     `protective_group_hits` and `deprotect` are the protecting-group half, a different question over a
     different table and not another view of the same one -- and `sticky_fragments`/`sticky_linkers` cut a
     coupling handle and cap it with an R, a third question over `roles.tsv`.  A `*_hits` name is the same
@@ -8032,6 +8034,17 @@ cdef class MoleculeContainer:
         molecule is not mutated.  The knowledge is `chython/reactions/tables/`.
         """
         return _reactions_fn('retro')(self, reaction, timeout)
+
+    def disconnections(self, *, reaction=None, timeout=None):
+        """`retro()`'s answers grouped by the bonds each makes in this molecule: a list of
+        `Disconnection(bonds, atoms, answers)`, in the order each was first met.
+
+        `bonds` is the target bonds a step makes or changes and `atoms` the reaction centres no bond
+        covers -- a C-H a deamination makes.  A cut related to another by the molecule's symmetry is the
+        same disconnection.  Past `timeout` the `TimeoutError` carries the disconnections found so far
+        as `args[1]`.  The body lives in `chython.reactions` and arrives by registration.
+        """
+        return _reactions_fn('disconnections')(self, reaction, timeout)
 
     def protective_groups(self):
         """`{name: count}` for every protecting group of `chython/reactions/tables/protective.tsv`.

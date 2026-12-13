@@ -36,13 +36,14 @@ from time import monotonic
 from typing import NamedTuple
 from ._tables import (PROTECTS_ELEMENTS, ProtectiveGroup, ReactionRule,
                       functional_rules as _group_table, protective_rules, reaction_rules, retro_templates)
-from ..core import STEREO_ABS, STEREO_AND, STEREO_OR, MoleculeContainer, ReactionContainer, ReactionTemplate
+from ..core import (STEREO_ABS, STEREO_AND, STEREO_OR, AutomorphismBudgetExceeded, MoleculeContainer,
+                    ReactionContainer, ReactionTemplate)
 from ..core._core import valence_report
 
 
-__all__ = ['EnumeratedDeprotection', 'EnumeratedReaction', 'GroupHit', 'deprotect',
-           'functional_group_hits', 'functional_groups', 'protective_group_hits', 'protective_groups',
-           'react', 'retro']
+__all__ = ['Disconnection', 'EnumeratedDeprotection', 'EnumeratedReaction', 'GroupHit', 'deprotect',
+           'disconnections', 'functional_group_hits', 'functional_groups', 'protective_group_hits',
+           'protective_groups', 'react', 'retro']
 
 
 class EnumeratedReaction(NamedTuple):
@@ -55,6 +56,20 @@ class EnumeratedReaction(NamedTuple):
     name: str
     reaction: ReactionContainer
     rule_id: str = ''
+
+
+class Disconnection(NamedTuple):
+    """One way to take the target apart, and every answer that takes it apart that way.
+
+    `bonds` is the target's bonds the step makes or changes, as ascending atom pairs, and `atoms` the
+    reaction centres no such bond covers -- where the step makes a C-H or installs a piece of a reagent, as
+    deamination and deoxychlorination do.  One answer's numbering: a symmetry-equivalent cut is the same
+    disconnection.  `answers` are `retro()`'s, in its order: the
+    rows and leaving-group spellings that make those bonds.
+    """
+    bonds: tuple[tuple[int, int], ...]
+    atoms: tuple[int, ...]
+    answers: tuple[EnumeratedReaction, ...]
 
 
 class GroupHit(NamedTuple):
@@ -655,6 +670,50 @@ def _screened(template: ReactionTemplate, screen: Mapping[int, frozenset[int]], 
     return accept
 
 
+_CUTS: dict[str, tuple[tuple[tuple[int, int], ...], tuple[int, ...]]] = {}
+
+
+def _cuts(smirks: str) -> tuple[tuple[tuple[int, int], ...], tuple[int, ...]]:
+    """A reverse SMIRKS's target-side bonds it breaks or changes between numbered atoms, as map-number pairs,
+    and the numbered atoms no such bond covers whose bond to an unnumbered atom changes -- a C-H the forward
+    step makes, a C-Cl it installs: the disconnection, in the template's numbers."""
+    found = _CUTS.get(smirks)
+    if found is not None:
+        return found
+    sides = []
+    for text in smirks.split('>>'):
+        bonds = _smirks_bonds(text) or []
+        numbers = [int(m.group(1)) if m else None
+                   for m in (_regex(r':(\d+)$').search(body) for body in _regex(r'\[([^\]]*)\]').findall(text))]
+        sides.append((numbers, bonds))
+    (left, left_bonds), (right, right_bonds) = sides
+    paired = {}
+    for i, j, symbol in right_bonds:
+        if right[i] is not None and right[j] is not None:
+            paired[frozenset((right[i], right[j]))] = symbol
+    pairs, atoms = set(), set()
+    for i, j, symbol in left_bonds:
+        a, b = left[i], left[j]
+        if a is not None and b is not None:
+            if paired.get(frozenset((a, b))) != symbol:
+                pairs.add((min(a, b), max(a, b)))
+        elif a is not None or b is not None:
+            atoms.add(a if a is not None else b)
+    for i, j, _ in right_bonds:
+        a, b = right[i], right[j]
+        if (a is None) != (b is None):
+            atoms.add(a if a is not None else b)
+    for pair, symbol in paired.items():
+        if not any(frozenset((left[i], left[j])) == pair for i, j, _ in left_bonds):
+            a, b = sorted(pair)
+            if a in left and b in left:
+                pairs.add((a, b))
+    atoms.difference_update(n for pair in pairs for n in pair)
+    found = tuple(sorted(pairs)), tuple(sorted(atoms))
+    _CUTS[smirks] = found
+    return found
+
+
 def retro(molecule: MoleculeContainer, reaction: str | None = None,
           timeout: float | None = None) -> Iterator[EnumeratedReaction]:
     """Every one-step precursor set the corpus turns into `molecule`, as the forward reaction.
@@ -681,6 +740,35 @@ def retro(molecule: MoleculeContainer, reaction: str | None = None,
     precursor multiset is dropped.  An embedding the forward row could never accept is refused before its
     patch is built (`_screen`).
     """
+    for outcome, _ in _retro(molecule, reaction, timeout):
+        yield outcome
+
+
+def disconnections(molecule: MoleculeContainer, reaction: str | None = None,
+                   timeout: float | None = None) -> list[Disconnection]:
+    """`retro()`'s answers grouped by the bonds each makes in the target, in the order each was first met.
+
+    A planner chooses among disconnections and then among their rows and leaving groups: an aryl amide
+    is one disconnection however many acyl sources and coupling rows answer it.  Cuts related by the
+    target's symmetry are one (`automorphism_orbits()`, each atom its own where the search is over budget).
+    Past `timeout` the `TimeoutError` carries the disconnections found so far as `args[1]`.
+    """
+    groups: dict = {}
+    try:
+        for outcome, cut in _retro(molecule, reaction, timeout):
+            groups.setdefault(cut[0], (cut[1], []))[1].append(outcome)
+    except TimeoutError as error:
+        raise TimeoutError(error.args[0], _grouped(groups)) from None
+    return _grouped(groups)
+
+
+def _grouped(groups: Mapping) -> list[Disconnection]:
+    return [Disconnection(bonds, atoms, tuple(answers)) for (bonds, atoms), answers in groups.values()]
+
+
+def _retro(molecule: MoleculeContainer, reaction: str | None,
+           timeout: float | None) -> Iterator[tuple[EnumeratedReaction, tuple]]:
+    """`retro()`, each answer with its disconnection: `(key folded over symmetry, (bonds, atoms))`."""
     deadline = None if timeout is None else monotonic() + timeout
     target = _Target(molecule)
     reverse = retro_templates()
@@ -689,6 +777,7 @@ def retro(molecule: MoleculeContainer, reaction: str | None = None,
     forms: dict[int, tuple[MoleculeContainer, list[MoleculeContainer]]] = {}   # holding it pins its id
     tried, answered = set(), set()
     hybridization = {n: target.molecule.hybridization_of(n) for n in target.molecule.atom_numbers}
+    orbit = None
     for rule in _selected(reaction_rules(), reaction):
         for retro_template in reverse[rule.id]:
             accept = _screened(retro_template.template, _screen(rule, retro_template.smirks), hybridization)
@@ -727,7 +816,17 @@ def retro(molecule: MoleculeContainer, reaction: str | None = None,
                 for outcome in _outcomes(rule, canonical):
                     if _is_target(outcome.reaction.products, target):
                         answered.add(answer)
-                        yield outcome
+                        if orbit is None:
+                            try:
+                                orbit = target.molecule.automorphism_orbits()
+                            except AutomorphismBudgetExceeded:
+                                orbit = {n: n for n in target.molecule.atom_numbers}
+                        pairs, atoms = _cuts(retro_template.smirks)
+                        bonds = tuple(sorted((min(where[a], where[b]), max(where[a], where[b])) for a, b in pairs))
+                        lost = tuple(sorted(where[a] for a in atoms))
+                        key = (frozenset(frozenset((orbit[n], orbit[m])) for n, m in bonds),
+                               frozenset(orbit[n] for n in lost))
+                        yield outcome, (key, (bonds, lost))
                         break
 
 

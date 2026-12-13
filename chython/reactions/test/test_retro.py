@@ -221,6 +221,30 @@ def test_a_timeout_raises_after_the_answers_it_found():
         format(out.reaction) for out in anilide.retro(reaction='amidation')]
 
 
+def test_disconnections_group_every_answer_by_the_bonds_it_makes():
+    """Acetanilide: the amide bond, the N-aryl bond, and a C-H made at each distinct ring position and at the
+    methyl; the ring's mirror pairs fold, so ortho, meta and para are one disconnection each."""
+    anilide = _target('CC(=O)Nc1ccccc1')
+    groups = anilide.disconnections()
+    assert sum(len(group.answers) for group in groups) == len(list(anilide.retro()))
+    assert [(group.bonds, group.atoms) for group in groups] == [
+        (((2, 4),), ()), (((4, 5),), ()), ((), (6,)), ((), (7,)), ((), (8,)), ((), (1,))]
+    assert {answer.name for answer in groups[0].answers} >= {'amidation', 'acyl_halide_amidation'}
+    assert {answer.name for answer in groups[1].answers} == {'buchwald_hartwig', 'chan_lam', 'snar'}
+
+
+def test_symmetric_cuts_are_one_disconnection():
+    """Biphenyl's one biaryl bond is one disconnection, and its ten ring C-H are three."""
+    groups = _target('c1ccc(-c2ccccc2)cc1').disconnections()
+    assert len(groups) == 4 and groups[0].bonds and all(not group.bonds for group in groups[1:])
+
+
+def test_a_timeout_carries_the_disconnections_found():
+    with pytest.raises(TimeoutError) as caught:
+        _target('CC(=O)Nc1ccccc1').disconnections(timeout=0)
+    assert caught.value.args[1] == []
+
+
 def test_the_container_method_is_the_function():
     target = _target('CC(=O)Nc1ccccc1')
     assert [format(o.reaction) for o in target.retro(reaction='amidation')] == [answer for _, answer in BASE]

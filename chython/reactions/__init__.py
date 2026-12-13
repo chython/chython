@@ -34,8 +34,8 @@ one from a transformer's attention over the two sides.  The second imports neith
 the façade: every container method answers about one molecule, and these answer what the tables hold.
 Each is keyed by the name its caller selects by -- `deprotect(protective=...)`, `react(reaction=...)`.
 """
-from ._enumerate import (EnumeratedDeprotection, EnumeratedReaction, GroupHit, deprotect,
-                         functional_group_hits, functional_groups, protective_group_hits,
+from ._enumerate import (Disconnection, EnumeratedDeprotection, EnumeratedReaction, GroupHit, deprotect,
+                         disconnections, functional_group_hits, functional_groups, protective_group_hits,
                          protective_groups, react, retro)
 from .attention import attention_available, attention_mapping
 from ._numbering import fast_mapping, mapping_agrees
@@ -47,14 +47,14 @@ from ._tables import (FunctionalGroup, ProtectiveGroup, ReactionRule, RetroTempl
 from ..core._core import _set_attention_fn, _set_reactions_fns, _set_reconstruct_fn
 
 
-__all__ = ['EnumeratedDeprotection', 'EnumeratedReaction', 'FunctionalGroup', 'GroupHit',
+__all__ = ['Disconnection', 'EnumeratedDeprotection', 'EnumeratedReaction', 'FunctionalGroup', 'GroupHit',
            'ProtectiveGroup', 'ReactionRule', 'RetroTemplate', 'Role', 'StickyFragment', 'StickyLinker',
            # `attention_available` answers about the installation and not about a reaction, so it is a
            # function on the façade where every other name here is a container method or the corpus.
            'attention_available',
            'functional_rules', 'protective_rules', 'reaction_rules', 'retro_templates', 'roles']
 
-_set_reactions_fns(deprotect=deprotect, functional_group_hits=functional_group_hits,
+_set_reactions_fns(deprotect=deprotect, disconnections=disconnections, functional_group_hits=functional_group_hits,
                    functional_groups=functional_groups, protective_group_hits=protective_group_hits,
                    protective_groups=protective_groups, react=react, retro=retro,
                    sticky_fragments=sticky_fragments, sticky_linkers=sticky_linkers)
