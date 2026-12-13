@@ -151,7 +151,7 @@ id	name	smarts	precursor	example	decoys	site	description
 86	chloroformate	[Cl;D1]-[C;z2;x3;D3:1](=[O:2])-[O;D2:3]	[Cl]-[C:1](=[O:2])-[O:3]	CCOC(=O)Cl	CC(=O)Cl		RO-CO-Cl, the carbamoylation reagent
 87	fluoroformate	[F;D1]-[C;z2;x3;D3:1](=[O:2])-[O;D2:3]	[F]-[C:1](=[O:2])-[O:3]	CCOC(=O)F	CC(=O)F		RO-CO-F
 88	succinimidyl_carbonate	[O;D2:1]-[C;z2;x3;D3:2](=[O:3])-;!@[O;D2;x1]-[N;D3;x1;r5](-[C;z2;r5]=[O])-[C;z2;r5]=[O]	[O:1]-[C:2](=[O:3])-[O]-[N]1-[C](=[O])-[C]-[C]-[C]-1=[O]	CCOC(=O)ON1C(=O)CCC1=O	CCOC(=O)Oc1ccccc1		NHS/DSC carbonate; numbered like chloroformate so it drops into the same rows
-89	aryl_carbonate	[O;D2:1]-[C;z2;x3;D3:2](=[O:3])-;!@[O;D2;x0]-[C;a]	[O:1]-[C:2](=[O:3])-[O]-[C]1=[C]-[C]=[C]-[C]=[C]-1	CCOC(=O)Oc1ccccc1	CCOC(=O)OCC		aryl carbonate; the aryloxide is the leaving group
+89	aryl_carbonate	[O;D2:1]-[C;z2;x3;D3:2](=[O:3])-;!@[O;D2;x0]-[C;a]	[O:1]-[C:2](=[O:3])-[O]-[C]1=[C]-[C]=[C]-[C]=[C]-1,[O:1]-[C:2](=[O:3])-[O]-[C]1=[C]-[C]=[C](-[N;+](=[O])-[O;-])-[C]=[C]-1	CCOC(=O)Oc1ccccc1	CCOC(=O)OCC		aryl carbonate; the aryloxide is the leaving group
 90	imidazolyl_carbonate	[O;D2:1]-[C;z2;x3;D3:2](=[O:3])-;!@[N;a;D3;r5]1:[C;a]:[N;a]:[C;a]:[C;a]:1	[O:1]-[C:2](=[O:3])-[N]1-[C]=[N]-[C]=[C]-1	CCOC(=O)n1ccnc1	CCOC(=O)OCC		CDI adduct of an alcohol; here the azole nitrogen leaves
 91	carbamoyl_chloride	[Cl;D1]-[C;z2;x3;D3:1](=[O:2])-[N;D2,D3:3]	[Cl]-[C:1](=[O:2])-[N:3]	CN(C)C(=O)Cl	CCOC(=O)Cl		R2N-CO-Cl
 92	carbamoyl_fluoride	[F;D1]-[C;z2;x3;D3:1](=[O:2])-[N;D2,D3:3]	[F]-[C:1](=[O:2])-[N:3]	CN(C)C(=O)F	CCOC(=O)F		R2N-CO-F

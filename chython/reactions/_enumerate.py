@@ -435,6 +435,13 @@ def _separated(product: MoleculeContainer, target: _Target, atom_at: Mapping[int
     if not opened or target.chiral and not _pure(work, work.stereo_units()):
         return False
     work.enrich_from(target.compared)
+    # the borrowed parity arrives without the collection stating it, `enrich_from` taking a group only
+    # all-or-nothing and this one holding a member the product already configures: an opened centre the
+    # target states ABS is stated ABS, which is what separating it beside a configured centre establishes
+    paired = {atom_at[position]: atom for atom, position in target.position.items()}
+    for n in opened:
+        if work.parity_of(n) and target.compared.stereo_group_of(paired[n])[0] == STEREO_ABS:
+            work.set_stereo_group(n, STEREO_ABS)
     group = max((g for kind, g in work.stereo_groups() if kind == STEREO_OR), default=0)
     for members in target.either:
         atoms = [atom_at[target.position[atom]] for atom in members]

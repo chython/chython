@@ -131,6 +131,15 @@ def test_one_enantiomer_of_a_racemate_is_never_separated():
     assert _answers('C[C@H](O)CCc1ccccc1', 'ketone_to_alcohol') == []
 
 
+def test_a_separated_centre_is_stated_absolute_beside_a_configured_one():
+    """A deoxygenative coupling destroys the carbinol centre and makes the new one racemic; separated beside
+    the precursor's own configured centre, the pair are diastereomers and the new centre is stated ABS."""
+    answers = _answers('c1ccc(nc1)[C@@H]1C[C@@H](C(N2CCCCC2)=O)N(C(=O)OC(C)(C)C)C1 |a:6,8|',
+                       'deoxygenative_coupling')
+    assert [rule for rule, _ in answers] == ['reactions:94'] * 3 + ['reactions:95']
+    assert all('[C@@H](CC(C1)O)' in reaction for _, reaction in answers[:3])
+
+
 def test_an_achiral_configuration_is_separated_from_an_unconfigured_product():
     """cis-1,3-disubstituted cyclobutane is its own mirror image: picking it out of cis + trans is a
     separation; picking (R)-butan-2-ol out of a racemate is a resolution."""
