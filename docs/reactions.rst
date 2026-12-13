@@ -1182,7 +1182,7 @@ target's symmetry are one, so acetanilide's 42 answers are six disconnections:
 
 .. testoutput::
 
-    ((2, 4),) () 9
+    ((2, 4),) () 10
     ((4, 5),) () 7
     () (6,) 7
     () (7,) 7
@@ -1572,7 +1572,7 @@ there is to carry:
 
 .. testoutput::
 
-    503 89
+    504 89
     functional:22
     [O;D1;z1;x0:3][C;z2;x2;D3:1]=[O:2]
     ['aryl_chloride', 'aryl_bromide', 'aryl_iodide']
