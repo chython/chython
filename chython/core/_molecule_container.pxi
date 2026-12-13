@@ -8016,7 +8016,7 @@ cdef class MoleculeContainer:
             return self.react(*other)
         return self.react(other)
 
-    def retro(self, *, reaction=None):
+    def retro(self, *, reaction=None, timeout=None):
         """Enumerate the one-step precursor sets the reaction corpus turns into this molecule.
 
         Yields `EnumeratedReaction(name, reaction, rule_id)` in `react()`'s shape: each is the forward
@@ -8024,11 +8024,14 @@ cdef class MoleculeContainer:
         precursors yields it too.  Every leaving-group spelling a row's groups state in
         `tables/functional.tsv` is its own answer -- three for an aryl halide.
 
-        A configuration this molecule states must come back; a centre it leaves unconfigured accepts
-        whatever the row makes.  `reaction=` restricts to rows of that name, and an unknown name raises.
-        The molecule is not mutated.  The knowledge is `chython/reactions/tables/`.
+        A configuration this molecule states must come back, up to a diastereomer the row's mixture
+        holds; one enantiomer of a racemate the row makes is not this molecule.  A centre it leaves
+        unconfigured accepts whatever the row makes, and either drawn tautomer is one target.
+        `reaction=` restricts to rows of that name, and an unknown name raises.  `timeout=` is seconds:
+        past it the enumeration raises `TimeoutError`, the answers already yielded standing.  The
+        molecule is not mutated.  The knowledge is `chython/reactions/tables/`.
         """
-        return _reactions_fn('retro')(self, reaction)
+        return _reactions_fn('retro')(self, reaction, timeout)
 
     def protective_groups(self):
         """`{name: count}` for every protecting group of `chython/reactions/tables/protective.tsv`.

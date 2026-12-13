@@ -32,6 +32,7 @@ from collections import Counter
 from collections.abc import Iterable, Iterator, Mapping, Sequence
 from itertools import chain, combinations, product as cartesian
 from re import compile as _regex
+from time import monotonic
 from typing import NamedTuple
 from ._tables import (PROTECTS_ELEMENTS, ProtectiveGroup, ReactionRule,
                       functional_rules as _group_table, protective_rules, reaction_rules, retro_templates)
@@ -654,7 +655,8 @@ def _screened(template: ReactionTemplate, screen: Mapping[int, frozenset[int]], 
     return accept
 
 
-def retro(molecule: MoleculeContainer, reaction: str | None = None) -> Iterator[EnumeratedReaction]:
+def retro(molecule: MoleculeContainer, reaction: str | None = None,
+          timeout: float | None = None) -> Iterator[EnumeratedReaction]:
     """Every one-step precursor set the corpus turns into `molecule`, as the forward reaction.
 
     Each row runs backwards through `retro_templates()` -- its `product` column as the query, its groups'
@@ -667,6 +669,10 @@ def retro(molecule: MoleculeContainer, reaction: str | None = None) -> Iterator[
     are dropped, which is what collapses a symmetric target.  `reaction` selects rows by name; an unknown
     one raises.  `molecule` is not mutated.
 
+    `timeout` is seconds from the first `next()`: the clock is read between reverse matches, each a patch
+    and at most one forward run, and past it `TimeoutError` is raised.  The answers already yielded stand,
+    and the error says the enumeration is partial -- a 150-atom peptide has a thousand amide cuts.
+
     ONE PATCH AT ONE PLACE IS ONE ANSWER, whichever row asked: rows sharing a `product` column and their
     groups' spellings compose the same reverse SMIRKS, and an automorphism of the query reports the same
     atoms again, so the precursors are built once per `(smirks, atoms)` and a `(row, precursors)` pair is
@@ -675,6 +681,7 @@ def retro(molecule: MoleculeContainer, reaction: str | None = None) -> Iterator[
     precursor multiset is dropped.  An embedding the forward row could never accept is refused before its
     patch is built (`_screen`).
     """
+    deadline = None if timeout is None else monotonic() + timeout
     target = _Target(molecule)
     reverse = retro_templates()
     built: dict[tuple, tuple[list[MoleculeContainer], tuple[bytes, ...]]] = {}
@@ -687,6 +694,8 @@ def retro(molecule: MoleculeContainer, reaction: str | None = None) -> Iterator[
             accept = _screened(retro_template.template, _screen(rule, retro_template.smirks), hybridization)
             for rxn, where in retro_template.template(target.molecule, automorphism_filter=False, report=True,
                                                       accept=accept):
+                if deadline is not None and monotonic() > deadline:
+                    raise TimeoutError(f'retro() exceeded its {timeout} s; the answers yielded are partial')
                 place = (retro_template.smirks, retro_template.hydrogens, tuple(sorted(where.items())))
                 if place not in built:
                     precursors = _precursors(rxn.products, where, retro_template.hydrogens, target.either,

@@ -1167,6 +1167,9 @@ An inverting row hands back the other configuration, since ``@~`` is its own inv
 the reverse step never touches rides with the first precursor, which the forward run keeps as an
 untouched component.
 
+``timeout=`` is seconds: past it the enumeration raises ``TimeoutError``, and the answers already yielded
+stand as a partial list -- a large target has an answer per cut bond and row.
+
 A spelling states every atom's element, ``[A:n]`` only where the group's own atom is an alternative, and
 never a masked atom -- the target already carries the context.  ``h<k>`` on a numbered atom is the
 hydrogen count ``retro()`` writes where the patch leaves it unknown, which is what puts an imidazole N-H

@@ -212,6 +212,15 @@ def test_an_isotope_label_survives_wherever_it_is():
                    for out in answers)
 
 
+def test_a_timeout_raises_after_the_answers_it_found():
+    """`TimeoutError` says the enumeration is partial; a budget not reached changes nothing."""
+    anilide = _target('CC(=O)Nc1ccccc1')
+    with pytest.raises(TimeoutError):
+        list(anilide.retro(timeout=0))
+    assert [format(out.reaction) for out in anilide.retro(reaction='amidation', timeout=60)] == [
+        format(out.reaction) for out in anilide.retro(reaction='amidation')]
+
+
 def test_the_container_method_is_the_function():
     target = _target('CC(=O)Nc1ccccc1')
     assert [format(o.reaction) for o in target.retro(reaction='amidation')] == [answer for _, answer in BASE]
