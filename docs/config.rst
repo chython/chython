@@ -105,7 +105,7 @@ engine ``chython.iupac_engine`` names, or the one ``engine=`` names for a single
 =================  =====================================  ========  ===============================
 engine             needs                                  Python    extra
 =================  =====================================  ========  ===============================
-``'openclatura'``  rdkit                                  ≥ 3.11    ``chython[iupac]``
+``'openclatura'``  rdkit                                  ≥ 3.11    ``chython[iupac-openclatura]``
 ``'nispo'``        rdkit                                  ≥ 3.10    ``chython[iupac-nispo]``
 ``'orthonym'``     rdkit, jpype1, a JVM                   ≥ 3.10    ``chython[iupac-orthonym]``
 =================  =====================================  ========  ===============================
