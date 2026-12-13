@@ -21,6 +21,7 @@ Configuration for the external tools.  `clean2d_engine` is `depict`'s, in `chyth
 
     >>> from chython.interop import config
     >>> config.conformer_engine = 'cdpkit'
+    >>> config.iupac_engine = 'orthonym'
     >>> config.class_paths = ['/opt/cdk.jar', '/opt/opsin.jar']
 """
 from os import getenv
@@ -30,12 +31,16 @@ from typing import Literal
 #: Conformer generation engine.  See `chython.interop.conformers.generate_conformers`.
 conformer_engine: Literal['rdkit', 'cdpkit'] = 'rdkit'
 
+#: IUPAC name writer.  See `chython.interop._iupac.to_iupac`.
+iupac_engine: Literal['openclatura', 'nispo', 'orthonym'] = 'openclatura'
+
 #: JVM classpath for the Java tools, or `None` to take it from `CDK_PATH` and `OPSIN_PATH`.
 #: `None` rather than a list built at import time, so the environment is read when the JVM starts and
 #: not when `chython` is first imported.
 class_paths: list[str] | None = None
 
 _CONFORMER_ENGINES = ('rdkit', 'cdpkit')
+_IUPAC_ENGINES = ('openclatura', 'nispo', 'orthonym')
 
 
 class _Config(type(__import__('sys').modules[__name__])):
@@ -44,7 +49,7 @@ class _Config(type(__import__('sys').modules[__name__])):
 
     PEP 562 gives a module `__getattr__` but no `__setattr__`; replacing `__class__` on the module
     object gives both.  Used for one thing: refusing an engine name no converter implements, at the
-    line that wrote it rather than inside a conformer call later.
+    line that wrote it rather than inside a conformer or naming call later.
     """
     __slots__ = ()
 
@@ -59,6 +64,8 @@ class _Config(type(__import__('sys').modules[__name__])):
     def __setattr__(self, name, value):
         if name == 'conformer_engine' and value not in _CONFORMER_ENGINES:
             raise ValueError(f'conformer_engine must be one of {_CONFORMER_ENGINES}, got {value!r}')
+        if name == 'iupac_engine' and value not in _IUPAC_ENGINES:
+            raise ValueError(f'iupac_engine must be one of {_IUPAC_ENGINES}, got {value!r}')
         super().__setattr__(name, value)
 
 
@@ -90,4 +97,4 @@ def _facade_alias(module_name: str, /, *names: str):
         facade.__dict__.pop(name, None)
 
 
-__all__ = ['conformer_engine', 'class_paths']
+__all__ = ['conformer_engine', 'iupac_engine', 'class_paths']

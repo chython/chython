@@ -98,10 +98,10 @@ try:                                    # the installed distribution's version; 
 except _NotInstalled:
     __version__ = None
 
-# `conformer_engine` and `class_paths` live in `chython.interop.config`; aliased here rather than
+# `conformer_engine`, `iupac_engine` and `class_paths` live in `chython.interop.config`; aliased here rather than
 # copied, or `chython.conformer_engine = 'cdpkit'` would be a silent no-op.  Must run AFTER the
 # `__class__` assignment above: `_facade_alias` subclasses whatever class the module currently has, so
 # the reverse order would replace the aliasing subclass and turn both names into AttributeErrors.
-_interop_facade_alias(__name__, 'conformer_engine', 'class_paths')
+_interop_facade_alias(__name__, 'conformer_engine', 'iupac_engine', 'class_paths')
 
 __all__ = []

@@ -8285,14 +8285,14 @@ cdef class MoleculeContainer:
 
     @property
     def iupac(self):
-        """The IUPAC name openclatura writes for this molecule, or `None` when it cannot name it.
+        """The IUPAC name `chython.iupac_engine` writes for this molecule, or `None` when it cannot.
 
         A PROPERTY AND NOT CACHED: `functools.cached_property`
         needs a `__dict__` a `cdef class` does not have, and a name cached on a mutable container
         outlives the edit session that makes it wrong.  It is not free -- an RDKit export plus
-        openclatura per read -- so a caller naming a corpus should hold the string.
+        a naming run per read -- so a caller naming a corpus should hold the string.
 
-        openclatura is optional and requires Python >= 3.11; its absence raises `ImportError`.
+        The engines are optional; an absent one raises `ImportError`.
         """
         return _interop_fn('iupac')(self)
 

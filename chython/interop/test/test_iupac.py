@@ -20,11 +20,15 @@
 Tests for `interop._iupac`.
 
 `from_iupac` uses OPSIN (Java/JPype); its tests skip when the jar or jpype is missing.  `to_iupac`
-needs openclatura, which requires Python >= 3.11, so those tests skip on 3.10.
+tests skip per engine; openclatura requires Python >= 3.11.  Orthonym runs in a child process: where it
+starts the JVM, chython's `class_paths` is never applied, and every later CDK test would fail.
 """
+from subprocess import run
+from sys import executable
+
 import pytest
 
-from .conftest import absent_openclatura, requires_openclatura
+from .conftest import absent_openclatura, requires_nispo, requires_openclatura, requires_orthonym, requires_rdkit
 
 
 def test_from_iupac_ethanol(opsin):
@@ -145,3 +149,64 @@ def test_to_iupac_ethanol():
 
 # `to_iupac` returning None for a structure openclatura declines is deliberately not tested: which
 # structures it declines changes between its releases, so the test would pin that library's coverage.
+
+
+def test_to_iupac_unknown_engine_raises_value_error():
+    """An `engine=` outside the three writers is refused before any import."""
+    from chython.core import smiles
+    from chython.interop._iupac import to_iupac
+
+    with pytest.raises(ValueError, match='engine must be one of'):
+        to_iupac(smiles('CCO'), engine='opsin')
+
+
+def test_to_iupac_absent_engine_names_install(monkeypatch):
+    """An engine that cannot be imported raises `ImportError` naming its package."""
+    import sys
+    from chython.core import smiles
+    from chython.interop._iupac import to_iupac
+
+    monkeypatch.setitem(sys.modules, 'nispo', None)  # `import nispo` now raises ImportError
+    with pytest.raises(ImportError, match='nispo is not installed'):
+        to_iupac(smiles('CCO'), engine='nispo')
+
+
+@requires_nispo
+@requires_rdkit
+def test_to_iupac_nispo():
+    """NISPO names aspirin, chosen per call and through `config.iupac_engine`."""
+    from chython.core import smiles
+    from chython.interop import config
+    from chython.interop._iupac import to_iupac
+
+    mol = smiles('CC(=O)Oc1ccccc1C(=O)O')
+    assert to_iupac(mol, engine='nispo') == '2-(acetyloxy)benzoic acid'
+    previous = config.iupac_engine
+    try:
+        config.iupac_engine = 'nispo'
+        assert mol.iupac == '2-(acetyloxy)benzoic acid'
+    finally:
+        config.iupac_engine = previous
+
+
+_ORTHONYM_PROBE = """
+from chython.core import smiles
+from chython.interop._iupac import to_iupac
+print(to_iupac(smiles('CC(=O)Oc1ccccc1C(=O)O'), engine='orthonym'))
+print(to_iupac(smiles('[2H]C([2H])([2H])O[2H]'), engine='orthonym'))
+"""
+
+
+@requires_orthonym
+@requires_rdkit
+def test_to_iupac_orthonym():
+    """
+    Orthonym names aspirin and a deuterated methanol, in a child process for the JVM.
+
+    Skips when its jars are neither cached nor downloadable (`ORTHONYM_NO_DOWNLOAD=1` offline).
+    """
+    out = run([executable, '-c', _ORTHONYM_PROBE], capture_output=True, text=True, timeout=600)
+    if out.returncode and 'JarUnavailable' in out.stderr:
+        pytest.skip('orthonym jars are not available')
+    assert out.returncode == 0, out.stderr
+    assert out.stdout.splitlines() == ['2-(acetyloxy)benzoic acid', '(2H4)methanol']

@@ -91,6 +91,9 @@ v8 = ['mini-racer>=0.12']
 extra-clean2d = ['jpype1>=1.6.0', 'openbabel-wheel>=3.1.1.22', 'epam.indigo>=1.45']
 extra-clean3d = ['cdpkit>=1.2.3']
 iupac = ["openclatura>=0.2; python_version >= '3.11'"]
+iupac-nispo = ['nispo>=0.2']
+# Orthonym needs a JVM; it downloads the OPSIN and centres jars it checks names with on first use.
+iupac-orthonym = ['orthonym>=1.2']
 
 # PEP 735.  `uv sync --group dev` or `pip install --group dev`, replacing `poetry install --with dev`.
 # Not extras: a consumer of the library never wants these, and an extra is installable by a consumer.

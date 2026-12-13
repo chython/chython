@@ -57,6 +57,30 @@ def test_class_paths_explicit_wins_over_env(monkeypatch):
     assert config.class_paths == ['/tmp/explicit.jar']
 
 
+def test_iupac_engine_default_and_validation(monkeypatch):
+    """`iupac_engine` defaults to openclatura, takes the three writers and refuses anything else."""
+    assert config.iupac_engine == 'openclatura'
+    for engine in ('openclatura', 'nispo', 'orthonym'):
+        monkeypatch.setattr(config, 'iupac_engine', engine)
+        assert config.iupac_engine == engine
+    with raises(ValueError, match='iupac_engine'):
+        config.iupac_engine = 'opsin'
+    assert config.iupac_engine == 'orthonym'  # unchanged
+
+
+def test_iupac_engine_facade_alias():
+    """`chython.iupac_engine` writes the real knob, validation included."""
+    import chython
+
+    try:
+        chython.iupac_engine = 'nispo'
+        assert config.iupac_engine == 'nispo'
+        with raises(ValueError, match='iupac_engine'):
+            chython.iupac_engine = 'nonsense'
+    finally:
+        chython.iupac_engine = 'openclatura'
+
+
 def test_conformer_engine_rejects_unknown_value(monkeypatch):
     """A bad engine name fails where it is written, not later inside a converter."""
     with raises(ValueError, match='conformer_engine'):

@@ -27,6 +27,10 @@ Configuration Reference
     chython.conformer_engine = 'rdkit'  # default
     # Options: 'rdkit', 'cdpkit'
 
+    # IUPAC name writer for mol.iupac and iupac(mol) -- validated at assignment
+    chython.iupac_engine = 'openclatura'  # default (Python >= 3.11)
+    # Options: 'openclatura', 'nispo', 'orthonym' (needs Java)
+
     # Java JAR paths (CDK, OPSIN); None means read CDK_PATH / OPSIN_PATH from environment
     chython.class_paths = ['/path/to/cdk.jar', '/path/to/opsin.jar']
 
@@ -85,9 +89,45 @@ mapping.
     [CH3:1][CH2:2][OH:3]>>[CH3:1][CH:2]=[O:3]
 
 The other five converters are molecule-only; ``mol.to_indigo()``, ``mol.to_openbabel()``,
-``mol.to_cdk()``, ``mol.to_cdpkit()`` and the ``mol.iupac`` property (openclatura, Python ≥ 3.11) are
-their methods.  ``rxn.to_rdkit()`` is the only reaction method, because RDKit is the only one of the
-five with a reaction form.
+``mol.to_cdk()``, ``mol.to_cdpkit()`` and the ``mol.iupac`` property are their methods.
+``rxn.to_rdkit()`` is the only reaction method, because RDKit is the only one of the five with a
+reaction form.
+
+
+IUPAC Names
+-----------
+
+``iupac('acetic acid')`` parses a name with OPSIN; ``iupac(mol)`` and ``mol.iupac`` write one with the
+engine ``chython.iupac_engine`` names, or the one ``engine=`` names for a single call.  Each returns
+``None`` for a molecule its engine cannot name, and an engine that is not installed raises
+``ImportError``.
+
+=================  =====================================  ========  ===============================
+engine             needs                                  Python    extra
+=================  =====================================  ========  ===============================
+``'openclatura'``  rdkit                                  ≥ 3.11    ``chython[iupac]``
+``'nispo'``        rdkit                                  ≥ 3.10    ``chython[iupac-nispo]``
+``'orthonym'``     rdkit, jpype1, a JVM                   ≥ 3.10    ``chython[iupac-orthonym]``
+=================  =====================================  ========  ===============================
+
+Orthonym reads each name back with OPSIN before returning it, and downloads the OPSIN 2.9.0 and
+centres 1.2.1 jars into ``~/.cache/orthonym`` on first use. It runs its JVM in-process only if
+Orthonym started that JVM itself. If ``from_iupac`` or CDK started it first, Orthonym runs one
+``java`` subprocess per name. If Orthonym started it first, ``chython.class_paths`` is not applied
+and CDK is not available in that process.
+
+.. testcode::
+    :skipif: __import__('importlib').util.find_spec('nispo') is None or __import__('importlib').util.find_spec('rdkit') is None
+
+    from chython import smiles
+    from chython.interop import iupac
+
+    print(iupac(smiles('CC(=O)Oc1ccccc1C(=O)O'), engine='nispo'))
+
+.. testoutput::
+    :skipif: __import__('importlib').util.find_spec('nispo') is None or __import__('importlib').util.find_spec('rdkit') is None
+
+    2-(acetyloxy)benzoic acid
 
 
 3D Conformers

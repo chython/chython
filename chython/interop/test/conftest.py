@@ -39,6 +39,8 @@ requires_openbabel = _requires('openbabel')
 requires_cdpkit = _requires('CDPL')
 requires_jpype = _requires('jpype')
 requires_openclatura = _requires('openclatura')
+requires_nispo = _requires('nispo')
+requires_orthonym = _requires('orthonym')
 
 # Inverse guard, for the tests that pin what a missing optional dependency does: where openclatura is
 # installed, `to_iupac` walks past its `ImportError` and reports the next gap instead.

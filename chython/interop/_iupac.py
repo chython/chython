@@ -17,39 +17,83 @@
 #  along with this program; if not, see <https://www.gnu.org/licenses/>.
 #
 """
-IUPAC names, both directions, over two vendors: OPSIN (Java, via `_java.py:get_opsin`) parses a name
-and openclatura writes one.
+IUPAC names, both directions.  OPSIN (Java, via `_java.py:get_opsin`) parses a name; one of three
+writers, chosen by `config.iupac_engine` or `engine=`, writes one:
+
+| engine          | needs                                                                     | Python  |
+| --------------- | ------------------------------------------------------------------------- | ------- |
+| `'openclatura'` | rdkit                                                                     | >= 3.11 |
+| `'nispo'`       | rdkit                                                                     | >= 3.10 |
+| `'orthonym'`    | rdkit, jpype1, a JVM; fetches the OPSIN 2.9.0 and centres 1.2.1 jars once | >= 3.10 |
 
 `from_iupac` parses OPSIN's SMILES with core's `read_smiles`; `to_iupac` exports through
-`interop.rdkit` and forwards `log` to it.  openclatura requires Python >= 3.11.
+`interop.rdkit` and forwards `log` to it.
+
+Orthonym runs its JVM in process only when it started that JVM itself.  In a process where chython's
+`_java.py` started it first (`from_iupac`, CDK), Orthonym runs one `java` subprocess per name; where
+Orthonym started it first, chython's `class_paths` is never applied, so CDK is not on it.
 """
 from ..core import LogRecord
 from ..exceptions import ToolkitError, UnconvertibleType
 from ._records import deliver
 
 
-def to_iupac(mol, /, *, log=None):
-    """
-    Name a chython container, returning `None` when openclatura cannot name it.
+_INSTALL = {
+    'openclatura': '`pip install openclatura` (requires Python >= 3.11)',
+    'nispo': '`pip install nispo`',
+    'orthonym': '`pip install orthonym` (needs Java; fetches the OPSIN and centres jars on first use)',
+}
 
-    Runs through `interop.rdkit`, since openclatura names an RDKit molecule, so a loss in that export
-    is a loss here and `log` is forwarded to it.  openclatura is optional and requires Python >= 3.11;
-    its absence raises `ImportError`, not `DirectionNotImplemented` -- the direction exists.
 
-    :param log: optional list receiving one human-readable line per reportable loss.
-    """
-    # openclatura is checked before the rdkit conversion: it is what makes this direction possible, so
-    # its absence is the actionable answer even when the rdkit half is also missing.
+def _namer(engine):
+    """The engine's `rdkit.Chem.Mol -> str` callable; its absence raises `ImportError`."""
     try:
-        from openclatura import name_rdkit_mol
+        if engine == 'openclatura':
+            from openclatura import name_rdkit_mol
+            return name_rdkit_mol
+        if engine == 'nispo':
+            from nispo import mol_to_iupac
+            return mol_to_iupac
+        from orthonym import name_compound
+        return name_compound
     except ImportError:
-        raise ImportError('openclatura is not installed. '
-                          '`pip install openclatura` (requires Python >= 3.11)')
-    # forward log so any loss in the rdkit export surfaces as a loss of this conversion too.
+        raise ImportError(f'{engine} is not installed. {_INSTALL[engine]}')
+
+
+def to_iupac(mol, /, *, engine=None, log=None):
+    """
+    Name a chython container, returning `None` when the engine cannot name it.
+
+    Runs through `interop.rdkit`, since every engine names an RDKit molecule, so a loss in that export
+    is a loss here and `log` is forwarded to it.  The engines are optional; an absent one raises
+    `ImportError`, not `DirectionNotImplemented` -- the direction exists.
+
+    :param engine: `'openclatura'`, `'nispo'` or `'orthonym'`; `None` reads `config.iupac_engine`.
+    :param log: optional list receiving one record per reportable loss.
+    """
+    from . import config
+
+    if engine is None:
+        engine = config.iupac_engine
+    elif engine not in config._IUPAC_ENGINES:
+        raise ValueError(f'engine must be one of {config._IUPAC_ENGINES}, got {engine!r}')
+    # the engine is checked before the rdkit conversion: it is what makes this direction possible, so
+    # its absence is the actionable answer even when the rdkit half is also missing.
+    namer = _namer(engine)
     # `keep_mapping=False`: a name has no atom-atom mapping, so a mapped molecule is named as the
-    # molecule it is rather than handed to openclatura with labels it has no use for.
+    # molecule it is rather than handed over with labels the engine has no use for.
     from . import rdkit as _rdkit
-    return name_rdkit_mol(_rdkit(mol, log=log, keep_mapping=False)) or None
+    rd = _rdkit(mol, log=log, keep_mapping=False)
+    try:
+        return namer(rd) or None
+    except ValueError as e:
+        # Orthonym raises on a SMILES of the molecule it cannot read back; that is a molecule it
+        # cannot name, not a caller error.
+        if engine != 'orthonym':
+            raise
+        if log is not None:
+            log.append(LogRecord('iupac:engine-refused', (), f'orthonym refused the molecule: {e}'))
+        return None
 
 
 def from_iupac(name, /, *, log=None):

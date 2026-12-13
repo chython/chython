@@ -148,8 +148,9 @@ def iupac(x, /, **kwargs):
     """
     Convert to or from an IUPAC name.
 
-    Reading a name uses OPSIN (Java, through JPype); writing one uses openclatura, which needs
-    Python >= 3.11 and names an RDKit molecule, so the export direction goes through `rdkit`.
+    Reading a name uses OPSIN (Java, through JPype); writing one uses the engine `config.iupac_engine`
+    names -- openclatura, NISPO or Orthonym -- each of which names an RDKit molecule, so the export
+    direction goes through `rdkit`.
 
     :param x: a chython container to name, or a `str` name to parse.
     :param kwargs: forwarded to the chosen direction; see `rdkit` on keywords for the other direction.
