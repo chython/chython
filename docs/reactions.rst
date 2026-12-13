@@ -1157,6 +1157,10 @@ image (cis-1,3-disubstituted cyclobutane, a meso diol):
     ['c1ccc(cc1)[C@H](C)C(C)=O>>c1ccccc1[C@H](C)[C@@H](C)O |&1:19|']
     []
 
+A separated centre takes the target's label with its configuration: one the target states ABS is stated
+ABS, an explicit label being identity, so a target drawn with its collection reaches the separation as a
+target drawn without one does.
+
 An OR collection's drawn signs name the isomer.  One spanning both precursors states their relative
 configuration, which two precursors of unknown configuration do not, so each comes back absolute with the
 target's signs.  A mobile hydrogen is compared placed (``standardize_isomers()``): a row closing an azole
@@ -1173,7 +1177,7 @@ stand as a partial list -- a large target has an answer per cut bond and row.
 **A planner chooses a disconnection first.**  ``mol.disconnections()`` groups the same answers by the bonds
 each makes in the target: ``Disconnection(bonds, atoms, answers)``, ``bonds`` the target bonds a step makes
 or changes, ``atoms`` the reaction centres no bond covers -- a C-H a deamination makes.  Cuts related by the
-target's symmetry are one, so acetanilide's 42 answers are six disconnections:
+target's symmetry are one, so acetanilide's 43 answers are six disconnections:
 
 .. testcode::
 
@@ -1188,6 +1192,9 @@ target's symmetry are one, so acetanilide's 42 answers are six disconnections:
     () (7,) 7
     () (8,) 7
     () (1,) 5
+
+It takes the same ``reaction=`` and ``timeout=``, and past the budget the ``TimeoutError`` carries the
+disconnections grouped so far as ``args[1]``, a list being no partial yield.
 
 A spelling states every atom's element, ``[A:n]`` only where the group's own atom is an alternative, and
 never a masked atom -- the target already carries the context.  ``h<k>`` on a numbered atom is the
@@ -1212,6 +1219,12 @@ therefore changes what every row referencing that group deletes, at a distance: 
 ``tertiary_amine``'s three substituents turned ``nitrogen_oxidation`` on trimethylamine from the N-oxide
 into ``[NH3+][O-]``.  A row that drops a numbered atom on purpose says so in ``test_tables.py``, which
 refuses a silent one.
+
+A ``product`` spelling **two components** demands the target hold both, which a ring opening does and an
+acyclic reagent does not: ``retro()`` reaches the acyclic case only through a row of the same name whose
+product keeps one half and whose group rebuilds the other -- ``acyl_anhydride`` beside ``anhydride``, the
+ester rows beside the lactone ones, ``aryl_carbonate`` beside the cyclic carbonate.  ``test_tables.py``
+refuses a name whose every row spells a second component.
 
 .. testcode::
 

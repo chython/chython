@@ -176,6 +176,9 @@ molecule out.  Whichever answers, the plane is rescaled to one bond length and d
 are shifted apart, so a picture does not change scale with the engine that placed it.  The native
 engine, ``engine='chython'``, hands a component of over 300 heavy atoms to ``smilesdrawer``: its fit
 scores every move over the whole drawing at each step, so its cost grows with the square of the size.
+Its float decisions, and so its drawings, differ across platforms and Python versions, which is why its
+frozen corpus (``test/layout_golden.tsv``) is blessed on one host and compared ``xfail``; a
+``smilesdrawer`` drawing does not move between releases.
 
 A molfile states double-bond geometry only by its coordinates, so ``clean2d()`` checks every stated
 cis/trans bond against the plane it stores and logs a ``clean2d:cis-trans-inverted`` record in ``mol.log``
