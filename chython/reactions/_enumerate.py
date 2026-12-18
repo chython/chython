@@ -153,11 +153,79 @@ def _union_ids(molecules: Sequence[MoleculeContainer]) -> list[dict[int, int]]:
     return out
 
 
-def _touching(moved: frozenset[int], accept):
-    """`accept` for a re-drawn combination: an embedding matching no moved atom matched the drawn form too,
-    and would only rebuild its product, so it is refused before the reactor copies anything."""
+def _spelling(form: MoleculeContainer, atoms: frozenset[int]) -> tuple:
+    """What `form` writes on `atoms`: each one's hydrogens and charge, and the order of every bond at it."""
+    return tuple((n, form.implicit_h_of(n), form.charge_of(n),
+                  tuple(sorted((m, form.order_of(n, m)) for m in form.neighbors_of(n)))) for n in sorted(atoms))
+
+
+class _Redrawn:
+    """One input's forms as re-drawings of its first: per form, the moved atoms (`_moved`) and their
+    connected pieces -- one per mobile system the form re-placed -- and the form moving exactly a given
+    set of atoms, spelled a given way."""
+    __slots__ = ('forms', 'moved', 'pieces', '_index')
+
+    def __init__(self, forms: Sequence[MoleculeContainer]):
+        drawn = forms[0]
+        self.forms = forms
+        self.moved = [frozenset()] + [_moved(drawn, form) for form in forms[1:]]
+        self.pieces = [_pieces(drawn, moved) for moved in self.moved]
+        self._index = {}
+        for j in range(1, len(forms)):
+            self._index.setdefault((self.moved[j], _spelling(forms[j], self.moved[j])), j)
+
+    def least(self, j: int, atoms: frozenset[int]) -> int | None:
+        """The form moving only `atoms` and spelling them as form `j` does, `None` when no form is it."""
+        if not atoms:
+            return 0
+        if atoms == self.moved[j]:
+            return j
+        return self._index.get((atoms, _spelling(self.forms[j], atoms)))
+
+
+def _pieces(molecule: MoleculeContainer, atoms: frozenset[int]) -> tuple[frozenset[int], ...]:
+    """`atoms` split into its connected components over `molecule`'s bonds."""
+    out, seen = [], set()
+    for start in sorted(atoms):
+        if start in seen:
+            continue
+        seen.add(start)
+        stack, piece = [start], {start}
+        while stack:
+            for m in molecule.neighbors_of(stack.pop()):
+                if m in atoms and m not in seen:
+                    seen.add(m)
+                    piece.add(m)
+                    stack.append(m)
+        out.append(frozenset(piece))
+    return tuple(out)
+
+
+def _least(choice: Sequence[int], ids: Sequence[Mapping[int, int]], redrawn: Sequence[_Redrawn], accept):
+    """`accept` for a re-drawn combination: an embedding is built on the least combination holding it.
+
+    Per input, the systems the embedding touches are the pieces of its form's moved atoms holding a matched
+    atom.  The form moving only those, spelled the same, matches the same atoms the same way -- every bond
+    a matched atom has differs from the drawn one only inside a touched piece -- and builds the product with
+    the untouched systems as drawn, which is the same product once `standardize_isomers()` has placed them.
+    So the embedding is refused here, before the reactor copies anything, whenever some input has such a
+    lesser form; an input whose lesser form is not among its forms (`_FORMS_MAX`) keeps its own.  An
+    embedding touching no moved atom at all is the drawn combination's.
+    """
+    pieces = [[frozenset(ids[i][n] for n in piece) for piece in redrawn[i].pieces[j]] if j else ()
+              for i, j in enumerate(choice)]
+
     def gate(mapping):
-        return not moved.isdisjoint(mapping.values()) and (accept is None or accept(mapping))
+        hit = frozenset(mapping.values())
+        for i, j in enumerate(choice):
+            if not j:
+                continue
+            touched = frozenset(n for piece, union in zip(redrawn[i].pieces[j], pieces[i])
+                                if not union.isdisjoint(hit) for n in piece)
+            least = redrawn[i].least(j, touched)
+            if least is not None and least != j:
+                return False
+        return accept is None or accept(mapping)
     return gate
 
 
@@ -244,10 +312,11 @@ def _outcomes(rule: ReactionRule, molecules: Sequence[MoleculeContainer], accept
     given, is the `accept` each template is applied with.
 
     `forms` is `[_forms(m) for m in molecules]`, the caller's where it holds one.  The drawn combination
-    runs first and yields as it always did; every other combination yields only a product set no earlier
-    combination built, with its mobile hydrogens put back where `standardize_isomers()` puts them -- the
-    form was the matcher's business, never the product's.  A form keeps its molecule's atom numbers, so the
-    reactor's reactants still read back onto the inputs.
+    runs first and yields as it always did; every other combination builds only the embeddings no lesser
+    combination holds (`_least`) and yields only a product set no earlier combination built, with its
+    mobile hydrogens put back where `standardize_isomers()` puts them -- the form was the matcher's business,
+    never the product's.  A form keeps its molecule's atom numbers, so the reactor's reactants still read
+    back onto the inputs.
     """
     inputs = len(molecules)
     if forms is None:
@@ -261,7 +330,7 @@ def _outcomes(rule: ReactionRule, molecules: Sequence[MoleculeContainer], accept
         return
     # the drawn combination is `molecules` itself, which may hold a caller's copy for an excess equivalent
     choices = list(cartesian(*(range(len(f)) for f in forms)))
-    moved = [[frozenset()] + [_moved(f[0], form) for form in f[1:]] for f in forms]
+    redrawn = [_Redrawn(f) for f in forms]
     for template in rule.templates:
         accept = None if accept_for is None else accept_for(template)
         seen = set()
@@ -272,8 +341,7 @@ def _outcomes(rule: ReactionRule, molecules: Sequence[MoleculeContainer], accept
                 # the reactor wants distinct molecules: a form handed in twice goes in as a copy
                 combination = [form.copy() if any(form is other for other in combination[:i]) else form
                                for i, form in enumerate(combination)]
-                ids = _union_ids(combination)
-                gate = _touching(frozenset(ids[i][n] for i, j in enumerate(choice) for n in moved[i][j]), accept)
+                gate = _least(choice, _union_ids(combination), redrawn, accept)
             for rxn in template(*combination, accept=gate):
                 if len(rxn.reactants) != inputs:
                     continue

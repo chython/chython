@@ -482,6 +482,27 @@ def test_a_carried_racemic_centre_stays_one_group():
     assert str(rxn) == 'O=C(O)C[C@@H](CCN)C>>O=C1NCC[C@@H](C)C1 |&1:4,14|'
 
 
+def test_an_embedding_is_built_on_the_least_form_holding_it():
+    """H-Arg-Arg-OH re-draws each guanidine alone and both together; acylating one guanidine is built on
+    the form moving that one only, never again on the form moving both.  The products are unchanged."""
+    from .._enumerate import _outcomes
+    from .._tables import reaction_rules
+    rule = next(r for r in reaction_rules()['amidation'] if r.id == 'reactions:1641')
+    built = []
+
+    def accept_for(template):
+        def accept(mapping):
+            built.append(frozenset(mapping.values()))
+            return True
+        return accept
+
+    peptide = smiles('N[C@@H](CCCNC(=N)N)C(=O)N[C@@H](CCCNC(=N)N)C(O)=O')
+    out = {row.reaction.products[0] for row in _outcomes(rule, [peptide, smiles('CC(=O)O')], accept_for)}
+    assert len(built) == len(set(built))
+    assert out == {smiles('OC(=O)[C@@H](NC(=O)[C@@H](N)CCCNC(N)=N)CCCNC(=N)NC(C)=O'),
+                   smiles('OC(=O)[C@@H](NC(=O)[C@@H](N)CCCNC(=N)NC(C)=O)CCCNC(N)=N')}
+
+
 @pytest.mark.parametrize('azole, expected', [
     ('Cc1cc[nH]n1', ('Cc1ccn(-c2ccccc2)n1', 'Cc1ccnn1-c1ccccc1')),
     ('Cc1c[nH]cn1', ('Cc1cn(-c2ccccc2)cn1', 'Cc1cncn1-c1ccccc1')),
