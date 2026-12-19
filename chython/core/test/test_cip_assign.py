@@ -122,3 +122,45 @@ def test_assign_labels_both_centres_of_a_two_centre_molecule():
     mol = read_smiles('C[C@@H](O)[C@@H](N)CO')
     assert mol.assign_cip() is True
     assert set(mol.atom_cips()) == {2, 4}
+
+
+def test_assign_on_a_copy_leaves_the_original_alone():
+    """`copy()` shares the arena, so a write goes into a clone the handle rebinds to; the original
+    keeps no descriptor and the two stop sharing."""
+    mol = read_smiles('C[C@H](N)C(=O)O')
+    copy = mol.copy()
+    assert copy.assign_cip() is True
+    assert copy.atom_cips() == {2: 'S'}
+    assert mol.atom_cips() == {}
+    assert not copy.shares_arena_with(mol)
+
+
+def test_assign_on_the_original_leaves_a_copy_alone():
+    mol = read_smiles('C[C@H](N)C(=O)O')
+    copy = mol.copy()
+    mol.assign_cip()
+    assert copy.atom_cips() == {}
+
+
+def test_assign_on_a_split_component_leaves_the_parent_alone():
+    mol = read_smiles('C[C@H](N)C(=O)O.C[C@@H](N)C(=O)O')
+    for part in mol.split():
+        part.assign_cip()
+    assert mol.atom_cips() == {}
+
+
+def test_assign_on_a_reaction_copy_leaves_the_reaction_alone():
+    rxn = read_smiles('C[C@H](N)C(=O)O>>C[C@H](N)C(=O)OC')
+    copy = rxn.copy()
+    for m in copy.molecules():
+        m.assign_cip()
+    assert [m.atom_cips() for m in rxn.molecules()] == [{}, {}]
+
+
+def test_assign_writing_nothing_new_is_a_pure_read():
+    """Every computed descriptor already stored: no clone, no generation bump."""
+    mol = read_smiles('C[C@H](N)C(=O)O')
+    mol.assign_cip()
+    copy = mol.copy()
+    assert copy.assign_cip() is True
+    assert copy.shares_arena_with(mol)

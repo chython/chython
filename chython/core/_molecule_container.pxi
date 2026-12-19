@@ -4810,9 +4810,14 @@ cdef class MoleculeContainer:
 
         A site with no parity gets no descriptor and no line: a ranking without a configuration is not a
         descriptor, and a molecule that states nothing is not a molecule with a problem.
+
+        THE WRITE GOES INTO A CLONE (ruling F65): `copy()` shares the arena, so a nibble written in place
+        would label every container sharing it.  Every computed descriptor already stored is a pure read
+        -- no clone, no `_gen` bump, `shares_arena_with` still True.
         """
         self._require_clean()
         cdef Structure structure = self._structure
+        cdef Structure fresh
         cdef cip_ctx_t ctx
         cdef stereo_unit_t *units
         cdef stereo_unit_t *u
@@ -4823,6 +4828,7 @@ cdef class MoleculeContainer:
         cdef int decided
         cdef uint32_t written = 0
         cdef list numbers = self._numbers
+        cdef list changed = []
         cdef str reason
         cdef object exc
         cdef dict partners = None
@@ -4870,13 +4876,19 @@ cdef class MoleculeContainer:
                                     'atom %d: stated %s, computed %s'
                                     % (numbers[u.anchor], ATOM_CIP_CODES[stored],
                                        ATOM_CIP_CODES[code]), mc_repaired())
-                at_set_cip(&atoms[u.anchor], code)
+                if stored != code:
+                    changed.append((u.anchor, code))
                 written += 1
         finally:
             cip_ctx_free(&ctx)
-        if written:
+        if changed:
             # the nibble is outside the canonical form, the feature words and every derived segment, so
-            # writing it on the sealed arena is sound; the bump only over-invalidates the caches
+            # the clone needs no invalidation; the bump only over-invalidates the caches
+            fresh = structure_clone(structure)
+            atoms = fresh.atoms()
+            for i, code in changed:
+                at_set_cip(&atoms[i], code)
+            self._structure = fresh
             self._gen += 1
         self._log_event('cip:assigned', 'cip', '%d descriptor(s) computed' % written, mc_info())
         return written > 0
