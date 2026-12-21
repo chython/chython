@@ -114,6 +114,12 @@ CDK_JAR = _find_cdk_jar()
 MOLCONVERT = Path(environ.get('MARVIN_BIN') or '/Applications/MarvinSuite/bin/molconvert')
 
 
+def _run_marvin(*args, text=None):
+    java_options = f"{environ.get('JAVA_TOOL_OPTIONS', '')} -Djava.awt.headless=true".strip()
+    return run([str(MOLCONVERT), *args], input=text, capture_output=True, text=True, timeout=60,
+               env={**environ, 'JAVA_TOOL_OPTIONS': java_options})
+
+
 @cache
 def rdkit_version():
     """`rdkit.__version__`, or None.  `find_spec` first so collection never pays for the import."""
@@ -173,7 +179,7 @@ def marvin_version():
     """The banner line `molconvert` prints for `-h`, verbatim, or None."""
     if not MOLCONVERT.is_file():
         return None
-    done = run([str(MOLCONVERT), '-h'], capture_output=True, text=True)
+    done = _run_marvin('-h')
     lines = [x.strip() for x in done.stdout.splitlines() if x.strip()]
     return lines[0] if lines else None
 
@@ -478,9 +484,8 @@ def _parse_cdk(text, fmt):
 
 def molconvert(text, target, extra=()):
     """`molconvert` on stdin.  Returns `(returncode, stdout, stderr, argv)` -- argv IS the evidence."""
-    argv = [str(MOLCONVERT), '-g', *extra, target]
-    done = run(argv, input=text, capture_output=True, text=True)
-    return done.returncode, done.stdout, done.stderr, ' '.join(argv) + '  < (stdin)'
+    done = _run_marvin('-g', *extra, target, text=text)
+    return done.returncode, done.stdout, done.stderr, ' '.join(done.args) + '  < (stdin)'
 
 
 def _parse_marvin(text, fmt):

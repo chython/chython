@@ -22,7 +22,6 @@ The mirror of `test_probes.py`: a row whose reverse query cannot match the produ
 spellings rebuild something the forward row rejects, is a row `retro()` can never answer with.
 """
 from collections import Counter
-import pytest
 from .._enumerate import retro
 from .._tables import reaction_rules
 from ...core import read_smiles
@@ -38,24 +37,19 @@ def _prepared(smiles):
     return molecule
 
 
-@pytest.mark.parametrize('rule', RULES, ids=lambda rule: rule.id.replace(':', '_'))
-def test_every_row_reverses_its_own_probe(rule):
-    _reactants, _, product = rule.probe.partition('>>')
-    hits = [out for out in retro(_prepared(product), reaction=rule.name) if out.rule_id == rule.id]
-    assert hits, (f'{rule.id} ({rule.name}) gives nothing back from its own probe product {product!r}.  '
-                  '`compose_retro(rule.groups, rule.product)` prints what it ran.')
-
-
-def test_most_rows_rebuild_their_probe_reactants_exactly():
-    """A ratchet on how often a spelling IS the probe's reagent.  The rest differ by a counter-ion the
-    probe draws and no spelling states, or by a reagent the spelling did not choose (NHS for NHPI)."""
+def test_every_row_reverses_its_probe_and_counts_exact_reactants():
+    """Every rule yields a result. The exact-match count allows for counterions and alternative reagents."""
+    missing = []
     exact = 0
     for rule in RULES:
         reactants, _, product = rule.probe.partition('>>')
+        hits = [out for out in retro(_prepared(product), reaction=rule.name) if out.rule_id == rule.id]
+        if not hits:
+            missing.append(f'{rule.id} ({rule.name}): {product!r}')
+            continue
         want = Counter(m.canonical_bytes for m in _prepared(reactants).split())
-        for out in retro(_prepared(product), reaction=rule.name):
-            if out.rule_id == rule.id and Counter(
-                    p.canonical_bytes for m in out.reaction.reactants for p in m.split()) == want:
-                exact += 1
-                break
+        if any(Counter(p.canonical_bytes for m in out.reaction.reactants for p in m.split()) == want for out in hits):
+            exact += 1
+    assert not missing, ('Rules with no result for their probe product:\n' + '\n'.join(missing)
+                         + '\nInspect `compose_retro(rule.groups, rule.product)` for the reverse query.')
     assert exact >= 644, f'{exact} of {len(RULES)} rows rebuild their probe reactants exactly; it was 644'

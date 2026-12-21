@@ -3,18 +3,23 @@ Chython
 
 Library for processing molecules and reactions in Python.
 
+Start with :doc:`concepts` for molecular graphs, normalization and search, or :doc:`stereo` for
+configuration, CIP descriptors, and enhanced stereo groups.
+
 .. code-block:: bash
 
    pip install chython          # no numpy; about 7.5 MB of runtime files
    pip install 'chython[ml]'    # adds numpy, and with it fingerprints and the array surface
 
-numpy is optional. Everything below works without it except the entries marked *needs* ``chython[ml]``,
-and those raise an :class:`ImportError` naming the extra when called rather than at import.
+NumPy is optional. Core parsing, editing, comparison and search work without it. Calling a feature
+marked *needs* ``chython[ml]`` without that extra raises :class:`ImportError` naming the extra.
+The integration pages list the dependencies for third-party tools.
 
 **Key capabilities:**
 
-- Read and write SMILES, SMARTS and SMIRKS, InChI, MDL MOL/SDF/RXN/RDF in both V2000 and V3000,
-  CML, Marvin MRV, and Tripos MOL2
+- Read and write SMILES, InChI, MDL MOL/SDF/RXN/RDF in both V2000 and V3000,
+  CML, Marvin MRV, and ChemDraw CDX/CDXML
+- Read SMARTS, SMIRKS and Tripos MOL2
 - Read PDBx/mmCIF, legacy PDB and XYZ. Each returns a record of atoms and coordinates rather than a
   molecule; PDB and mmCIF state connectivity and no orders, and :func:`chython.saturate` is the
   separate, explicitly invoked pass that perceives the orders for a ligand. XYZ states no bond either,
@@ -30,9 +35,8 @@ and those raise an :class:`ImportError` naming the extra when called rather than
   the same numpy invariant vector first, whatever it finally returns
 - Descriptors: TPSA, Crippen logP and MR, hydrogen-bond donors and acceptors, rotatable bonds,
   ring counts, Bertz CT, Randić and Zagreb indices
-- The 166 MACCS structural keys, one-based and read off the published key descriptions, and QED with
-  its three published weight sets. Both state what they are transcriptions of and neither claims parity
-  with another implementation's bits or score
+- The 166 MACCS structural keys, one-based and read off the published key descriptions
+  (*needs* ``chython[ml]``), and QED with its three published weight sets
 - Graph descriptors over the topological distance matrix -- eccentricities, Wiener index, radius,
   diameter, Balaban J -- and the adjacency and distance matrices themselves. *Needs* ``chython[ml]``
 - ML views: a molecule or a mapped reaction as ``int32`` numpy arrays -- element, hydrogen and degree
@@ -40,7 +44,8 @@ and those raise an :class:`ImportError` naming the extra when called rather than
   ``chython[ml]``
 - Template-based reaction application from SMIRKS, functional-group detection, and protecting-group
   detection and removal
-- Stereochemistry: tetrahedral, cis-trans, allene, atropisomer and helical units, with CIP labels
+- Stereochemistry: tetrahedral, cis/trans, allene, atropisomer, helical and planar units, with
+  tetrahedral CIP assignment and enhanced stereo groups
 - 2D layout and depiction, with Jupyter support
 - Interoperability with RDKit, CDK, Indigo, OpenBabel and CDPKit
 
@@ -69,6 +74,7 @@ Cookbook
 .. toctree::
    :maxdepth: 2
 
+   concepts
    io
    pach
    molecule

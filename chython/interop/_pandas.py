@@ -19,10 +19,9 @@
 """
 Teach pandas that a container is one value and not a list of atoms.
 
-`pandas.io.formats.printing.is_sequence(x)` asks whether `iter(x)` and `len(x)` both work, and for a
-`MoleculeContainer` they do, so a column of molecules would render as a column of atom-number lists.
-The predicate here is the whole of `is_container`, so a container that later grows `__len__` cannot
-regress this silently.
+Older pandas releases use `is_sequence(x)` to decide whether to format an object's elements.
+Chython containers iterate over atom IDs, so those releases need a patch to render the container
+as a whole. Newer pandas releases already format Chython containers as single values.
 """
 
 __all__ = ['patch_pandas']
@@ -40,10 +39,13 @@ def patch_pandas():
 
     if _patched:
         return
-    _patched = True
 
     from pandas.io.formats import printing
-    from pandas.io.formats.printing import is_sequence
+
+    is_sequence = getattr(printing, 'is_sequence', None)
+    if is_sequence is None:
+        _patched = True
+        return
 
     from . import is_container
 
@@ -52,3 +54,4 @@ def patch_pandas():
         return False if is_container(obj) else is_sequence(obj)
 
     printing.is_sequence = patched
+    _patched = True

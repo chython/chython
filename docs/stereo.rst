@@ -1,11 +1,10 @@
-Enhanced stereo
+Stereochemistry
 ===============
 
-A molecule's standard stereochemistry says whether a centre is configured, and what
-configuration it carries.  **Enhanced stereo** says something additional: whether the
-configuration is absolute (one known enantiomer), part of a racemate (both enantiomers
-present), or relative (one enantiomer, absolute configuration unknown).  CTfile calls
-these collections; chython calls them stereo groups.
+Stereoisomers have the same connectivity and differ in the spatial arrangement of their atoms.
+They include mirror-image pairs and isomers that differ in configuration without being mirror images.
+Chython stores configuration on individual stereo units. Enhanced stereo groups add information
+about which configurations a record represents and how the configurations of several units are related.
 
 
 The figures on this page are drawn by helpers in a hidden setup block of its source: ``grid`` sets
@@ -73,6 +72,92 @@ wedges are stored ones, as a file's are.
         return Scene(children, bounds=bounds).to_svg(style=style)
 
 
+Configuration and chirality
+---------------------------
+
+A tetrahedral carbon with four distinguishable ligands can carry either of two configurations.
+A molecule is chiral when its mirror image cannot be superimposed on it. Two distinct mirror images
+are **enantiomers**. Stereoisomers that are neither identical nor mirror images are
+**diastereomers**. A **meso** compound has stereogenic units and is achiral as a whole. For example,
+the cis form of cyclohexane-1,2-diol has two stereogenic carbons and is identical to its mirror image.
+
+In SMILES, ``@`` and ``@@`` specify the arrangement relative to the order in which the SMILES lists
+the neighbours. Reordering the neighbours can change the token while preserving the configuration.
+Omitting the token leaves the configuration unspecified, even when Chython can identify the
+stereogenic site. In this example the two equivalent walks describe the same enantiomer of butan-2-ol.
+
+.. testcode::
+
+    s_butanol = smiles('C[C@H](O)CC')
+    reordered_butanol = smiles('CC[C@@H](O)C')
+    r_butanol = smiles('C[C@@H](O)CC')
+    unknown_butanol = smiles('CC(O)CC')
+
+    print(s_butanol == reordered_butanol, s_butanol == r_butanol, s_butanol == unknown_butanol)
+
+.. testoutput::
+
+    True False False
+
+The Cahn–Ingold–Prelog (CIP) rules rank ligands by their constitution and, where needed, isotope mass
+and other distinguishing features. At a tetrahedral centre, view the arrangement with the lowest
+priority ligand pointing away. The order from highest to third-highest priority is clockwise for
+*R* and counterclockwise for *S*. For butan-2-ol the priorities are OH, ethyl, methyl, then H. Chython's
+``assign_cip()`` assigns tetrahedral descriptors when rules 1a, 1b and 2 resolve the ranking.
+See the CIP examples in :doc:`molecule` for ties and for descriptors read from a file.
+
+.. testcode::
+
+    s_butanol.assign_cip()
+    r_butanol.assign_cip()
+    print(s_butanol.atom_cips(), r_butanol.atom_cips())
+
+.. testoutput::
+
+    {2: 'S'} {2: 'R'}
+
+A double bond can have geometric stereoisomers when each end has two distinguishable ligands.
+The higher-priority ligand at each end determines the CIP descriptor. The two higher-priority
+ligands are on the same side in *Z* and on opposite sides in *E*. The slash and backslash in SMILES
+set directions on bonds adjacent to the double bond, relative to the traversal. But-2-ene has methyl
+as the higher-priority ligand at each end, so its trans form is *E* and its cis form is *Z*.
+
+.. testcode::
+
+    e_butene = smiles('C/C=C/C')
+    print(e_butene == smiles(r'C\C=C\C'), e_butene == smiles(r'C/C=C\C'), e_butene == smiles('CC=CC'))
+
+.. testoutput::
+
+    True False False
+
+A **conformation** is one geometry of a structure with a given configuration. A cyclohexane chair flip
+exchanges axial and equatorial positions while preserving which substituents are on the same face.
+Some rotations are hindered enough that the resulting configurations are isolable on the timescale of
+an experiment. This is the basis of atropisomerism. Chython's supported stereo classes and detection
+rules are listed under `Stereo units`_.
+
+.. _enhanced-stereo:
+
+Reading an enhanced stereo record
+---------------------------------
+
+``parity_of()`` reports the stored local configuration and ``stereo_groups()`` reports the additional
+group labels. Parity ``0`` leaves the unit unconfigured. A nonzero parity with no group label carries
+a configuration whose reliability the record leaves unstated. Group labels add these meanings.
+
+- **ABS** specifies the drawn configuration.
+- **AND** represents both configurations of the group. Reverse every member together to draw the
+  same group from its other phase. With multiple groups, each group can reverse independently.
+- **OR** represents one configuration with unknown absolute assignment. Chython keeps the drawn
+  signs of OR groups to distinguish separate records for the possible isomers.
+
+For a racemic pair of a molecule with several stereogenic units, put the units that invert together
+in one AND group. Inverting a proper subset can give another diastereomer. An unspecified sign leaves
+that unit's configuration open. These cases have different comparison and export behaviour, described
+under `Racemates and relative stereo: pitfalls`_ and `Format support`_.
+
+
 Stereo units
 ------------
 
@@ -103,8 +188,8 @@ planar          5         a substituted atom of an η5 ring under a metal, a sub
                           of 8 or 9 ring atoms; the last is dead while the bond is Z
 ==============  ========  ========================================================================
 
-``stereogenic_units()`` reads the constitution, never the drawing: a benzenoid ring's two Kekulé phases are
-one constitution, so fluoren-9-one oxime has no E/Z however its benzo rings are drawn.  A coupled bridgehead
+``stereogenic_units()`` uses the constitution and stored configuration. A benzenoid ring's two Kekulé phases
+are one constitution, so fluoren-9-one oxime has no E/Z however its benzo rings are drawn. A coupled bridgehead
 set realises one relative configuration, so its one freedom is its phase, and that states nothing on a cage
 that is its own mirror image: norbornane, tropinone and adamantane have no stereogenic bridgehead, camphor
 keeps its pair.

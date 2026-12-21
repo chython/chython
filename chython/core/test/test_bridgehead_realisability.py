@@ -212,7 +212,7 @@ def test_either_bridgehead_signed_writes_one_string():
 STRAIN_GAP = 25.    # kcal/mol of MMFF94 an embeddable inversion sits above its out,out drawing, at least
 
 
-def _strain(smiles, seeds=(7,), iterations=100):
+def _strain(smiles, seeds=(7,), iterations=100, *, random_coords=False):
     """The MMFF94 energy of RDKit's first ETKDG embedding over `seeds`, minimized, or None where none embeds."""
     chem = importorskip('rdkit.Chem')
     all_chem = importorskip('rdkit.Chem.AllChem')
@@ -221,6 +221,7 @@ def _strain(smiles, seeds=(7,), iterations=100):
         params = all_chem.ETKDGv3()
         params.maxIterations = iterations
         params.randomSeed = seed
+        params.useRandomCoords = random_coords
         mol = chem.AddHs(chem.MolFromSmiles(smiles))
         if all_chem.EmbedMolecule(mol, params) == 0:
             field = all_chem.MMFFGetMoleculeForceField(mol, all_chem.MMFFGetMoleculeProperties(mol))
@@ -239,11 +240,14 @@ def test_the_relation_agrees_with_a_3d_embedding(name, cid, smiles, pair):
     | 2026.03.4 - 2026.09.2 | refused on every row |
     | 2026.09.3 | a trans-fused bicyclo[2.2.0] embeds, 35 to 54 kcal/mol above its out,out drawing |
 
-    The out,out drawing gets eight seeds of 2000 iterations: on 2026.09.2 the strained bicyclobutane embeds at
-    seeds 3 and 6 only past 500."""
-    out_out = _strain(smiles, seeds=range(1, 9), iterations=2000)
+    Random starting coordinates also admit the out,out bicyclobutane on toolkits where the default ETKDG
+    initialization runs out of attempts. Check the inverted drawing with the same initialization."""
+    out_out = _strain(smiles)
+    random_coords = out_out is None
+    if random_coords:
+        out_out = _strain(smiles, seeds=range(1, 5), iterations=500, random_coords=True)
     assert out_out is not None
-    inverted = _strain(invert_sign(smiles, pair[1]))
+    inverted = _strain(invert_sign(smiles, pair[1]), random_coords=random_coords)
     assert inverted is None or inverted - out_out > STRAIN_GAP, f'{inverted - out_out:.1f} kcal/mol'
 
 

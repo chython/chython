@@ -1088,6 +1088,7 @@ its ``xml`` variable. On the host used to generate the figures, run ``python doc
 to compare the output with the committed files. The check requires the same markup and allows
 numeric differences of up to 0.01. Drawing coordinates and markup can vary across platforms, so
 the portable tests check that the samples render and that every committed asset is referenced.
+The 3.10 figures were checked on macOS ARM64 with CPython 3.14 and ``quickjs-ng`` 0.18.0.2.
 
 ======  ========  =================  =================================
 Asset   Variable  Committed as       Referenced by

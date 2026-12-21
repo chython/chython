@@ -216,7 +216,7 @@ IUPAC Name
 Requires OPSIN JAR. Set path via ``OPSIN_PATH`` env variable or ``chython.class_paths[1]``.
 
 .. testcode::
-   :skipif: not any(__import__('os').path.isfile(str(p)) for p in __import__('chython').class_paths if 'opsin' in str(p).lower())
+    :skipif: __import__('importlib.util').util.find_spec('jpype') is None or not any(__import__('os').path.isfile(str(p)) for p in __import__('chython').class_paths if 'opsin' in str(p).lower())
 
     from chython import iupac
 

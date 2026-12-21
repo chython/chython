@@ -31,8 +31,8 @@ Configuration Reference
     chython.iupac_engine = 'openclatura'  # default (Python >= 3.11)
     # Options: 'openclatura', 'nispo', 'orthonym' (needs Java)
 
-    # Java JAR paths (CDK, OPSIN); None means read CDK_PATH / OPSIN_PATH from environment
-    chython.class_paths = ['/path/to/cdk.jar', '/path/to/opsin.jar']
+    # Java JAR paths (CDK, OPSIN); assign a list of paths or read them from the environment
+    chython.class_paths = None  # read CDK_PATH and OPSIN_PATH
 
 
 RDKit Interoperability
@@ -156,6 +156,9 @@ engine is controlled by ``chython.conformer_engine``.
 
 Pandas Integration
 ------------------
+
+Call ``patch_pandas()`` in notebooks that use older pandas releases. It lets pandas print a molecule
+as SMILES in a cell. Current pandas releases already use the molecule's string representation.
 
 .. testcode::
     :skipif: __import__('importlib').util.find_spec('pandas') is None

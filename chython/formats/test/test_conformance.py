@@ -40,7 +40,7 @@ from pytest import mark, skip
 
 from .oracles import (CDK_JAR, CHYTHON_PROBES, DATA, FEATURE_FORMATS, MOLCONVERT, PROBES, READS,
                       SEEDS, TOOLKITS, Unrepresentable, WRITERS, container_of, is_reaction,
-                      molecule_to_inchi, parse_once, read_chython, require, skeleton_of, versions,
+                      molecule_to_inchi, parse_once, read_chython, require, seed_of, skeleton_of, versions,
                       warm, write_once)
 
 
@@ -86,6 +86,8 @@ def _cells(direction):
 
 INBOUND = _cells('IN')
 OUTBOUND = _cells('OUT')
+MOLECULE_OUTPUTS = tuple(dict.fromkeys((cell.fmt, cell.toolkit, cell.seed) for cell in OUTBOUND
+                                       if not is_reaction(seed_of(cell.seed))))
 
 #: The formats chython reads and does not write.  They carry atoms and coordinates and no bond block, so
 #: the features measured on them are `element_multiset` and `coordinate_count`, and only the inbound half
@@ -171,7 +173,7 @@ def _stated(cache, toolkit, fmt, feature, text):
 def classify_inbound(cell, written, parses):
     """What chython does with a reference writer's file: `(outcome, evidence)`."""
     try:
-        text = write_once(written, cell.toolkit, cell.fmt, _seed(cell))
+        text = write_once(written, cell.toolkit, cell.fmt, seed_of(cell.seed))
     except Exception as error:
         return NOT_WRITTEN, f'{cell.toolkit} has no {cell.fmt} spelling for {cell.seed}: {error}'
     stated, call, error = _stated(parses, cell.toolkit, cell.fmt, cell.feature, text)
@@ -195,7 +197,7 @@ def classify_inbound(cell, written, parses):
 def classify_outbound(cell, written, parses):
     """What a reference reader recovers from chython's file: `(outcome, evidence)`."""
     try:
-        text = write_once(written, 'chython', cell.fmt, _seed(cell))
+        text = write_once(written, 'chython', cell.fmt, seed_of(cell.seed))
     except Exception as error:
         return NOT_WRITTEN, f'chython has no {cell.fmt} spelling for {cell.seed}: {error}'
     mine = CHYTHON_PROBES[cell.feature](read_chython(text, cell.fmt))
@@ -211,13 +213,6 @@ def classify_outbound(cell, written, parses):
         return RECOVERED, ''
     return ABSENT, (f'chython wrote {mine!r}, {cell.toolkit} read {back!r}\n'
                     f'call: {call}\n--- bytes chython wrote ---\n{text}')
-
-
-def _seed(cell):
-    for seed in SEEDS:
-        if seed.key == cell.seed:
-            return seed
-    raise KeyError(cell.seed)
 
 
 def _assert(cell, outcome, evidence, versions):
@@ -247,26 +242,25 @@ def test_a_reference_reader_recovers_the_feature_chython_wrote(cell, written, pa
     _assert(cell, *classify_outbound(cell, written, parses), oracle_versions)
 
 
-@mark.parametrize('cell', OUTBOUND, ids=[_id(c) for c in OUTBOUND])
-def test_a_reference_reader_reads_chython_as_the_same_molecule(cell, written, parses, oracle_versions):
+@mark.parametrize('fmt,toolkit,seed_key', MOLECULE_OUTPUTS)
+def test_a_reference_reader_reads_chython_as_the_same_molecule(fmt, toolkit, seed_key, written, parses,
+                                                              oracle_versions):
     """Constitution before feature: formula, `/c` and `/h` from the reader's own InChI must match
     chython's.  A feature can survive a write the molecule does not, and that is the worse loss."""
-    require(cell.toolkit)
-    if is_reaction(_seed(cell)):
-        skip('a reaction record has no single InChI; the feature assertion carries this cell')
+    require(toolkit)
     try:
-        text = write_once(written, 'chython', cell.fmt, _seed(cell))
+        text = write_once(written, 'chython', fmt, seed_of(seed_key))
     except Exception as error:
         skip(str(error))
-    parsed = parse_once(parses, cell.toolkit, cell.fmt, text)
+    parsed = parse_once(parses, toolkit, fmt, text)
     if parsed.error is not None:
-        skip(f'{cell.toolkit} refused the file; the feature assertion records that: {parsed.error}')
+        skip(f'{toolkit} refused the file; the feature assertion records that: {parsed.error}')
     if parsed.skeleton is None:
-        skip(f'{cell.toolkit} states no InChI for {cell.fmt}; the feature assertion still runs')
-    mine = skeleton_of(molecule_to_inchi(container_of(read_chython(text, cell.fmt))))
+        skip(f'{toolkit} states no InChI for {fmt}; the feature assertion still runs')
+    mine = skeleton_of(molecule_to_inchi(container_of(read_chython(text, fmt))))
     assert parsed.skeleton == mine, (
-        f'{_id(cell)} with {cell.toolkit} at {oracle_versions[cell.toolkit]}: chython wrote {mine}, '
-        f'{cell.toolkit} read {parsed.skeleton}\ncall: {parsed.evidence}\n'
+        f'{seed_key} in {fmt} with {toolkit} {oracle_versions[toolkit]}: chython wrote {mine}, '
+        f'{toolkit} read {parsed.skeleton}\ncall: {parsed.evidence}\n'
         f'--- bytes chython wrote ---\n{text}')
 
 
