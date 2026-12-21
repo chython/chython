@@ -216,6 +216,41 @@ a lossy record at all, and ``drop=`` says "I know" and logs nothing.
     3
 
 
+Converting stored records to SMILES
+-----------------------------------
+
+Use ``smiles(unpach(record), spec='m')`` to convert a binary record with its atom maps. The default
+CXSMILES extensions carry radicals and enhanced stereo. For a reaction, use ``spec='m!c'`` to keep
+the participant order within each side as well. Reaction CXSMILES can renumber stereo collections
+because it uses a single namespace across the three sides.
+
+.. testcode::
+
+    from chython import pach, smiles, unpach
+
+    record = pach(smiles('[13CH3:42][O-:9]'))
+    text = smiles(unpach(record), spec='m')
+    restored = smiles(text)
+    print(sorted(a.map_number for a in restored.atoms()))
+
+.. testoutput::
+
+    [9, 42]
+
+Explicit hydrogen atoms remain part of the graph, including their isotopes and maps. Implicit
+hydrogen counts and their pinned status can change. SMILES assigns atom IDs in text order, so
+standalone legacy molecule IDs can change too. Version 1 reaction records decode those IDs as
+atom maps. An empty binary molecule exports as an empty string, and the SMILES reader requires
+at least one atom for a molecule.
+
+Version 3 pach records can carry the coordinates and exact wedge marks of a drawing. CXSMILES
+exports stereochemical configurations, with its own wedge tokens for axes, helices and planar
+units. Its collection members use atom indices, which can be ambiguous when the same atoms own
+several stereo units. A change of atom order can also hide an atropisomer axis between two
+eight-membered Kekulé rings if both pivots become anchors for adjacent double bonds. Keep the
+binary record when you need these details. See :doc:`stereo` for the format limits.
+
+
 Versions 3 and 4
 ----------------
 
