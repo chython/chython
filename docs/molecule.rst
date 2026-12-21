@@ -470,7 +470,8 @@ Nine of the view's fields are writable -- ``charge``, ``isotope``, ``radical`` (
 assignment goes through the molecule's own setter, so an edit journalled through a view is the same
 edit as one journalled through the container. When a committed edit advances the molecule's
 generation, views held before the edit become stale. A view that made an immediate edit stays
-current. Reading or writing an atom or bond field through a stale view raises ``RuntimeError``.
+current. Accessing molecule data through a stale view raises ``RuntimeError``. The view still
+exposes its atom or bond IDs.
 
 .. testcode::
 

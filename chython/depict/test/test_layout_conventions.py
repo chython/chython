@@ -1138,8 +1138,8 @@ def test_a_corrin_is_mirror_symmetric_about_its_direct_bond():
     # cyanocobalamin, PubChem 5311498: the corrin's axis runs through its A-D bond and the opposite meso carbon
     mol = smiles(
            'CC1=CC2=C(C=C1C)N(C=N2)[C@@H]3[C@@H]([C@@H]([C@H](O3)CO)OP(=O)([O-])O[C@H](C)CNC(=O)CC[C@@]4([C@H](['
-           'C@@H]5[C@]6([C@@]([C@@H](/C(=C(/C7=N/C(=C\C8=N/C(=C(\C4=N5)/C)/[C@H](C8(C)C)CCC(=O)N)/[C@H]([C@]7(C)'
-           'CC(=O)N)CCC(=O)N)\C)/[N-]6)CCC(=O)N)(C)CC(=O)N)C)CC(=O)N)C)O.[C-]#N.[Co+3]')
+           r'C@@H]5[C@]6([C@@]([C@@H](/C(=C(/C7=N/C(=C\C8=N/C(=C(\C4=N5)/C)/[C@H](C8(C)C)CCC(=O)N)/[C@H]([C@]7(C)'
+           r'CC(=O)N)CCC(=O)N)\C)/[N-]6)CCC(=O)N)(C)CC(=O)N)C)CC(=O)N)C)O.[C-]#N.[Co+3]')
     plane = chython_layout(mol)
     core = next(a for a, rs in ring_blocks(mol) if len(a) == 23)
     ring = {x for r in mol.sssr if len(r) == 5 and set(r) <= core for x in r}
