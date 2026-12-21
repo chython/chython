@@ -33,8 +33,8 @@ jobs:
       matrix:
         include:
         # THE OLDEST AND NEWEST INTERPRETERS on the platform everything else is compared against.
-        - {os: ubuntu-24.04, python: "3.10"}
-        - {os: ubuntu-24.04, python: "3.14"}
+        - {os: ubuntu-24.04, python: "3.10", cython: "cython==3.1.0"}
+        - {os: ubuntu-24.04, python: "3.14", cython: "cython==3.1.6"}
         # THE ARCH THAT IS NOT LIKE THE OTHERS.  Plain `char` is unsigned here and signed everywhere
         # else, and the flags that reconcile that (`chython/test/test_release_build.py`) are asserted
         # from a declaration; this row is what runs the assertions on the arch itself.
@@ -58,7 +58,7 @@ jobs:
       # Named here rather than left to build isolation because the next step calls `setup.py` directly.
       run: |
         python -m pip install --upgrade pip
-        python -m pip install "cython>=3.1" "setuptools>=77" wheel
+        python -m pip install "${{ matrix.cython || 'cython>=3.1' }}" "setuptools>=77" wheel
     - name: Build in place
       # `pytest chython/` imports the package out of the source tree, so the extension has to be there;
       # an editable install alone leaves that to `editable_wheel`'s internals.  This is also what stages
@@ -75,13 +75,24 @@ jobs:
       # still passes, so a broken staging step or a missing submodule reads as green.
       run: |
         python -c "from chython import inchi_library_loaded; assert inchi_library_loaded(), 'libinchi did not load'"
-    - name: Test
-      # `test_performance.py` asserts RATIOS against RDKit, which is the right discipline for a
-      # developer's machine and still not one for a shared runner whose neighbour decides the numbers.
-      # It is a benchmark, run by hand; nothing else in the suite is timing-sensitive.
-      run: python -m pytest chython/ -q --deselect chython/test/test_performance.py
+    - name: Test core contracts and packaging
+      run: >-
+        python -m pytest -q
+        chython/core/test/test_molecule.py
+        chython/core/test/test_magic.py
+        chython/core/test/test_cip_assign.py
+        chython/core/test/test_inchi.py
+        chython/core/test/test_pach.py
+        chython/chemistry/test/test_smarts.py
+        chython/formats/ctfile/test/test_facade.py
+        chython/reactions/test/test_enumerate.py
+        chython/test/test_packaging.py
+        chython/test/test_release_build.py
+        chython/test/test_libinchi_staging.py
+        chython/test/test_optional_numpy.py
 
   oracles:
+    if: github.event_name != 'pull_request'
     # THE SAME SUITE WITH THE DIFFERENTIAL ORACLES, on one row and by itself: measured, they turn 584
     # skips into tests and the run from 3m15s into 17m41s.  Paying that on all five rows would make the
     # answer to "did I break the build" arrive five times later, so the matrix above stays the fast

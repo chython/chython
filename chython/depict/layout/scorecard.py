@@ -121,8 +121,14 @@ def worker(engine, corpus, out, after=None, lay=None):
 
 
 def _rss_mb(pid):
-    r = subprocess.run(['ps', '-o', 'rss=', '-p', str(pid)], capture_output=True, text=True)
-    return int(r.stdout.strip() or 0) / 1024
+    try:
+        result = subprocess.run(['ps', '-o', 'rss=', '-p', str(pid)], capture_output=True, text=True)
+    except OSError:
+        return None
+    rss = result.stdout.strip()
+    if result.returncode == 0 and rss.isdecimal():
+        return int(rss) / 1024
+    return None
 
 
 def _last_id(path):
@@ -134,7 +140,8 @@ def _last_id(path):
 
 def run(engines, corpus, outdir, rss_mb=4096, stall_s=120, cmd=None):
     """One engine at a time: a subprocess killed for a crash, an RSS above `rss_mb` or `stall_s` without a
-    line records the row after the last written one as failed, then resumes past it."""
+    line records the row after the last written one as failed, then resumes past it. The RSS limit
+    applies when the host provides a usable process memory reading."""
     cmd = cmd or [sys.executable, '-m', 'chython.depict.layout.scorecard', 'worker']
     env = dict(os.environ)                                  # the worker imports this tree, not an installed copy
     env['PYTHONPATH'] = os.pathsep.join(filter(None, (str(ROOT), env.get('PYTHONPATH'))))
@@ -154,7 +161,8 @@ def run(engines, corpus, outdir, rss_mb=4096, stall_s=120, cmd=None):
                 now = out.stat().st_size if out.exists() else 0
                 if now != size:
                     size, seen = now, time.monotonic()
-                if _rss_mb(proc.pid) > rss_mb:
+                rss = _rss_mb(proc.pid)
+                if rss is not None and rss > rss_mb:
                     reason = f'RSS above {rss_mb} MB'
                 elif time.monotonic() - seen > stall_s:
                     reason = f'no row in {stall_s} s'

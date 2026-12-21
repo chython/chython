@@ -22,7 +22,7 @@ The 166-bit numbering is MDL's; the patterns are chython's reading of the publis
 in `tables/maccs.tsv`.  Nothing here claims bit-for-bit parity with any other implementation, and a bit
 that differs from another toolkit's is a documented difference -- widely used implementations knowingly
 differ from the published list, and where they do this table follows the publication.  The oracle is
-`tables/maccs_corpus.tsv`, whose expected answers are read off the published descriptions by hand.
+`test/maccs_corpus.tsv`, whose expected answers are read off the published descriptions by hand.
 """
 from ._tables import MACCS_PREDICATES, maccs_rules
 from ..core._core import require_numpy

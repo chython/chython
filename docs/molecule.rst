@@ -99,7 +99,8 @@ chemistry.
 
 The numbering is MDL's; the patterns are chython's reading of the published key descriptions, in
 ``chython/chemistry/tables/maccs.tsv``, and each is pinned by one molecule that must set it and one
-near-miss that must not in ``tables/maccs_corpus.tsv``. Widely used implementations knowingly differ
+near-miss that must not in the source checkout’s ``chython/chemistry/test/maccs_corpus.tsv``.
+Widely used implementations knowingly differ
 from the published list, and where they do this table follows the publication -- so a bit that differs
 from another toolkit's is a documented difference and not a defect.
 
@@ -441,6 +442,9 @@ like any other. The SMARTS primitives ``D``, ``x`` and ``z`` count *substituents
 bond, which is why ``[N;D3]`` matches the nitrogen of ``[Fe]~N(C)(C)C`` while ``atom.degree`` reads 4.
 Both are correct; they answer different questions.
 
+Atom and bond views are unhashable. Use their scalar properties as dictionary keys or set members,
+or use stable IDs to key graph data.
+
 Every field has a scalar accessor on the molecule, which is the form to reach for in a loop -- no view
 object is built:
 
@@ -464,8 +468,8 @@ object is built:
 Nine of the view's fields are writable -- ``charge``, ``isotope``, ``radical`` (or ``is_radical``),
 ``implicit_h``, ``map_number``, ``stereo``, ``x``, ``y`` and ``xy`` -- and ``Bond.order`` is too. Each
 assignment goes through the molecule's own setter, so an edit journalled through a view is the same
-edit as one journalled through the container. A view is invalidated by a mutation made anywhere else
-and says so, rather than reading a stale atom:
+edit as one journalled through the container. Mutating the molecule through another handle invalidates
+the view. Subsequent property reads and writes through that view raise ``RuntimeError``.
 
 .. testcode::
 

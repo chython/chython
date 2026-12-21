@@ -27,9 +27,12 @@ cdef class Atom:
     cdef uint32_t _n
     cdef uint32_t _gen
 
-    cdef inline atom_t *_ptr(self) except NULL:
+    cdef inline void _check_generation(self) except *:
         if self._gen != self._molecule._gen:
             raise RuntimeError('stale Atom view: the molecule was mutated')
+
+    cdef inline atom_t *_ptr(self) except NULL:
+        self._check_generation()
         return self._molecule._atom(self._n)
 
     cdef inline int _synced(self) except -1:
@@ -97,6 +100,7 @@ cdef class Atom:
 
     @charge.setter
     def charge(self, int value):
+        self._check_generation()
         self._molecule.set_charge(self._n, value)
         self._synced()
 
@@ -106,6 +110,7 @@ cdef class Atom:
 
     @isotope.setter
     def isotope(self, int value):
+        self._check_generation()
         self._molecule.set_isotope(self._n, value)
         self._synced()
 
@@ -115,6 +120,7 @@ cdef class Atom:
 
     @map_number.setter
     def map_number(self, int value):
+        self._check_generation()
         self._molecule.set_map_number(self._n, value)
         self._synced()
 
@@ -134,6 +140,7 @@ cdef class Atom:
 
     @radical.setter
     def radical(self, bint value):
+        self._check_generation()
         self._molecule.set_radical(self._n, value)
         self._synced()
 
@@ -143,6 +150,7 @@ cdef class Atom:
 
     @is_radical.setter
     def is_radical(self, bint value):
+        self._check_generation()
         self._molecule.set_radical(self._n, value)
         self._synced()
 
@@ -153,6 +161,7 @@ cdef class Atom:
 
     @stereo.setter
     def stereo(self, bint value):
+        self._check_generation()
         self._molecule.set_stereo(self._n, value)
         self._synced()
 
@@ -200,6 +209,7 @@ cdef class Atom:
 
     @implicit_h.setter
     def implicit_h(self, int value):
+        self._check_generation()
         self._molecule.set_hydrogens(self._n, value)
         self._synced()
 
@@ -249,8 +259,7 @@ cdef class Atom:
         # to xy_read_x so _index_of[n] is looked up exactly once.  Matches the bare-call
         # idiom of Bond.wedge except that the index is kept for the xy read, which is why _ptr()
         # (which would resolve it again inside _atom()) is not used here.
-        if self._gen != self._molecule._gen:
-            raise RuntimeError('stale Atom view: the molecule was mutated')
+        self._check_generation()
         cdef MoleculeContainer mol = self._molecule
         mol._require_clean()
         if not structure_has(mol._structure, SEG_XY):
@@ -260,15 +269,15 @@ cdef class Atom:
 
     @x.setter
     def x(self, double value):
-        cdef object xy = self._molecule.xy_of(self._n)
+        self._check_generation()
+        cdef object xy = self._molecule._xy_for_edit(self._n)
         self._molecule.set_xy(self._n, value, 0.0 if xy is None else xy[1])
         self._synced()
 
     @property
     def y(self):
         # Guard: same single-resolution pattern as Atom.x above.
-        if self._gen != self._molecule._gen:
-            raise RuntimeError('stale Atom view: the molecule was mutated')
+        self._check_generation()
         cdef MoleculeContainer mol = self._molecule
         mol._require_clean()
         if not structure_has(mol._structure, SEG_XY):
@@ -278,7 +287,8 @@ cdef class Atom:
 
     @y.setter
     def y(self, double value):
-        cdef object xy = self._molecule.xy_of(self._n)
+        self._check_generation()
+        cdef object xy = self._molecule._xy_for_edit(self._n)
         self._molecule.set_xy(self._n, 0.0 if xy is None else xy[0], value)
         self._synced()
 
@@ -290,6 +300,7 @@ cdef class Atom:
     @xy.setter
     def xy(self, value):
         cdef double x, y
+        self._check_generation()
         x, y = value
         self._molecule.set_xy(self._n, x, y)
         self._synced()
@@ -335,13 +346,7 @@ cdef class Atom:
                     and self._n == (<Atom> other)._n)
         return NotImplemented
 
-    def __hash__(self):
-        """Hash the atom's IDENTITY -- its molecule and its number -- to match `__eq__`'s view of
-        two `Atom` handles.  NOT hashed to agree with `atom == 'C'`: an atom is not a symbol, and
-        making one hash equal to a string's would put atoms and strings in one bucket of every
-        dict.  So `atom == 'C'` is True while `hash(atom) != hash('C')`, which breaks the hash
-        invariant across TYPES on purpose, the alternative being worse."""
-        return hash((id(self._molecule), self._n))
+    __hash__ = None
 
     def __repr__(self):
         return 'Atom(%s, n=%d)' % (symbol_of(self._ptr()), int(self._n))
@@ -353,9 +358,12 @@ cdef class Bond:
     cdef uint32_t _m
     cdef uint32_t _gen
 
-    cdef inline halfedge_t *_ptr(self) except NULL:
+    cdef inline void _check_generation(self) except *:
         if self._gen != self._molecule._gen:
             raise RuntimeError('stale Bond view: the molecule was mutated')
+
+    cdef inline halfedge_t *_ptr(self) except NULL:
+        self._check_generation()
         cdef MoleculeContainer mol = self._molecule
         mol._require_clean()
         cdef halfedge_t *e = csr_find(mol._structure, <uint32_t> mol._index_of[self._n],
@@ -381,6 +389,7 @@ cdef class Bond:
     @order.setter
     def order(self, int value):
         cdef MoleculeContainer mol = self._molecule
+        self._check_generation()
         mol.set_order(self._n, self._m, value)
         self._gen = mol._gen
 
@@ -428,10 +437,7 @@ cdef class Bond:
                     and {self._n, self._m} == {(<Bond> other)._n, (<Bond> other)._m})
         return NotImplemented
 
-    def __hash__(self):
-        """Hash the bond's IDENTITY, endpoints unordered, to match `__eq__` between two views.  Not
-        hashed to agree with `bond == 4`; see `Atom.__hash__` for why that asymmetry is chosen."""
-        return hash((id(self._molecule), min(self._n, self._m), max(self._n, self._m)))
+    __hash__ = None
 
     def __repr__(self):
         return 'Bond(%d, %d-%d)' % (self._ptr().order, int(self._n), int(self._m))

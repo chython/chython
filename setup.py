@@ -124,9 +124,11 @@ def prune_stale_staging():
             continue
         for staged in sorted(p for p in lib.rglob('*') if p.is_file()):
             rel = staged.relative_to(lib)
-            if staged.name.startswith('libinchi.'):
+            if rel.parts[0] == 'chython' and 'test' in rel.parts[1:-1]:
+                staged.unlink()
+            elif staged.name.startswith('libinchi.'):
                 continue  # staged by StageLibinchi from build/inchi/; see the docstring
-            if staged.name.endswith(('.pyd',)) or '.cpython-' in staged.name:
+            elif staged.name.endswith(('.pyd',)) or '.cpython-' in staged.name:
                 module = '.'.join((*rel.parts[:-1], rel.name.split('.')[0]))
                 if module not in wanted:
                     staged.unlink()

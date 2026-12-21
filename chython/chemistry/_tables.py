@@ -31,16 +31,16 @@ from ..core import QueryContainer, read_smarts, read_smiles
 
 __all__ = ['ACID_ROLES', 'AbbreviationRow', 'AcidRow', 'AuditCode', 'CRIPPEN_CATCH_ALLS',
            'CRIPPEN_ROLES', 'CRIPPEN_TYPES', 'CrippenRow', 'Endpoint', 'HBOND_ROLES', 'HBondRow',
-           'MACCS_EXPECTATIONS', 'MACCS_KINDS', 'MACCS_PREDICATES', 'MACCS_UNSET_KEYS',
-           'MaccsCorpusRow', 'MaccsRow', 'PHARMACOPHORE_ROLES', 'PharmacophoreRow', 'QedAlertRow',
+           'MACCS_KINDS', 'MACCS_PREDICATES', 'MACCS_UNSET_KEYS',
+           'MaccsRow', 'PHARMACOPHORE_ROLES', 'PharmacophoreRow', 'QedAlertRow',
            'RESONANCE_ROLES', 'ROTATABLE_ROLES', 'Rule',
            'RotatableRow', 'SALT_CLASSES', 'SALT_MATCHES', 'SaltRow', 'SybylType', 'TPSA_CLASSES',
            'TpsaRow',
            'abbreviation_row', 'abbreviations_by_label', 'abbreviations_rows',
            'acids_rules', 'acids_rules_by_role', 'acids_table_text',
            'covalent_radii', 'crippen_rules', 'crippen_rules_by_role', 'first_match',
-           'groups_rules', 'hbond_rules', 'hbond_rules_by_role', 'maccs_corpus',
-           'maccs_corpus_by_key', 'maccs_rules', 'maccs_rules_by_key', 'metals_rules',
+           'groups_rules', 'hbond_rules', 'hbond_rules_by_role',
+           'maccs_rules', 'maccs_rules_by_key', 'metals_rules',
            'pharmacophore_rules', 'pharmacophore_rules_by_role', 'qed_alerts', 'read_table',
            'resonance_rules', 'resonance_rules_by_role', 'resonance_table_text', 'rotatable_rules',
            'rotatable_rules_by_role', 'salts_rows', 'salts_rows_by_klass',
@@ -924,11 +924,7 @@ MACCS_PREDICATES = ('isotope', 'atomic_number_gt_103', 'charge', 'fragments_gt_1
 #: taken here and not at transcription time.
 MACCS_UNSET_KEYS = (44,)
 
-#: The two answers a corpus row can state.
-MACCS_EXPECTATIONS = ('set', 'unset')
-
 _MACCS_CACHE: dict[str, object] = {}
-_MACCS_CORPUS_CACHE: dict[str, object] = {}
 
 
 class MaccsRow(NamedTuple):
@@ -945,14 +941,6 @@ class MaccsRow(NamedTuple):
     count: int
     predicate: str
     description: str
-
-
-class MaccsCorpusRow(NamedTuple):
-    """One acceptance row of `tables/maccs_corpus.tsv`."""
-    key: int
-    expectation: str
-    smiles: str
-    name: str
 
 
 def maccs_rules() -> tuple[MaccsRow, ...]:
@@ -993,38 +981,6 @@ def maccs_rules_by_key() -> dict[int, MaccsRow]:
     if 'by_key' not in _MACCS_CACHE:
         _MACCS_CACHE['by_key'] = {r.key: r for r in maccs_rules()}
     return _MACCS_CACHE['by_key']                                                # type: ignore[return-value]
-
-
-def maccs_corpus() -> tuple[MaccsCorpusRow, ...]:
-    """Rows of `tables/maccs_corpus.tsv`, in file order.  Loaded on first call.
-
-    The SMILES are NOT compiled here: `_tables.py` may not import a pass, and a data file should not
-    become 330 containers before anything asks.  The test parses them.
-    """
-    if 'rows' not in _MACCS_CORPUS_CACHE:
-        rows = []
-        for n, row in enumerate(read_table('maccs_corpus.tsv'), 1):
-            expectation = row['expectation']
-            if expectation not in MACCS_EXPECTATIONS:
-                raise ValueError(f'maccs_corpus.tsv line {n}: expectation {expectation!r} is not '
-                                 f'one of {MACCS_EXPECTATIONS}')
-            key = int(row['key'])
-            if key in MACCS_UNSET_KEYS:
-                raise ValueError(f'maccs_corpus.tsv line {n}: key {key} has no published definition '
-                                 f'and ships permanently unset; it cannot be exemplified')
-            rows.append(MaccsCorpusRow(key, expectation, row['smiles'], row['name']))
-        _MACCS_CORPUS_CACHE['rows'] = tuple(rows)
-    return _MACCS_CORPUS_CACHE['rows']                                           # type: ignore[return-value]
-
-
-def maccs_corpus_by_key() -> dict[int, tuple[MaccsCorpusRow, ...]]:
-    """`maccs_corpus()` grouped by key number."""
-    if 'by_key' not in _MACCS_CORPUS_CACHE:
-        out: dict[int, list] = {}
-        for row in maccs_corpus():
-            out.setdefault(row.key, []).append(row)
-        _MACCS_CORPUS_CACHE['by_key'] = {k: tuple(v) for k, v in out.items()}
-    return _MACCS_CORPUS_CACHE['by_key']                                         # type: ignore[return-value]
 
 
 # --- qed_alerts.tsv ----------------------------------------------------------------------------- #

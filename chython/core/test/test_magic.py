@@ -607,7 +607,8 @@ def test_two_atom_views_compare_by_the_atom_they_name():
     m, sids = build(list(ETHANOL), [(0, 1, 1), (1, 2, 1)])
     assert m.atom(sids[0]) == m.atom(sids[0])
     assert m.atom(sids[0]) != m.atom(sids[1]), 'two carbons, two atoms'
-    assert hash(m.atom(sids[0])) == hash(m.atom(sids[0]))
+    with raises(TypeError, match='unhashable'):
+        hash(m.atom(sids[0]))
     other = chain(*ETHANOL)
     assert m.atom(sids[0]) != other.atom(list(other.atom_numbers)[0])
 
@@ -631,7 +632,8 @@ def test_two_bond_views_compare_with_their_endpoints_UNORDERED():
     Bond."""
     m, sids = build(list(ETHANOL), [(0, 1, 1), (1, 2, 1)])
     assert m.bond(sids[0], sids[1]) == m.bond(sids[1], sids[0])
-    assert hash(m.bond(sids[0], sids[1])) == hash(m.bond(sids[1], sids[0]))
+    with raises(TypeError, match='unhashable'):
+        hash(m.bond(sids[0], sids[1]))
     assert m.bond(sids[0], sids[1]) != m.bond(sids[1], sids[2])
 
 

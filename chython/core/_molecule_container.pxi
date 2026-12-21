@@ -4371,6 +4371,23 @@ cdef class MoleculeContainer:
         self._require_clean()
         return structure_has(self._structure, SEG_XY)
 
+    cdef object _xy_for_edit(self, uint32_t n):
+        """Read the last journalled pair before changing a single coordinate."""
+        cdef uint32_t i = self._journal_len
+        cdef journal_t *entry
+        cdef xy_t xy
+        while i:
+            i -= 1
+            entry = self._journal + i
+            if entry.op == OP_SET_XY and entry.a == n:
+                xy.x = <int32_t>entry.b
+                xy.y = entry.v
+                return xy_read_x(&xy), xy_read_y(&xy)
+        if n in self._index_of and structure_has(self._structure, SEG_XY):
+            return (xy_read_x(structure_xy(self._structure) + <uint32_t> self._index_of[n]),
+                    xy_read_y(structure_xy(self._structure) + <uint32_t> self._index_of[n]))
+        return None
+
     def xy_of(self, uint32_t n):
         self._require_clean()
         if not structure_has(self._structure, SEG_XY):
@@ -8990,7 +9007,9 @@ cdef class MoleculeContainer:
         # a dict preserves insertion order, so the lead is written first and the tail skips it
         cdef dict out = {}
         cdef tuple lead = (6, 1, 8, 7, 5)
-        for e in lead:
+        cdef Py_ssize_t lead_index
+        for lead_index in range(len(lead)):
+            e = <uint32_t>lead[lead_index]
             begin = element_bucket_begin(self._structure, e)
             end = element_bucket_end(self._structure, e)
             if e == 1:

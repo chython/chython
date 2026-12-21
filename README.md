@@ -96,7 +96,7 @@ mol.iupac                # 'ethanol' -- structure -> name, via openclatura
 
 **Depiction**
 
-- 2D coordinate generation, default [SmilesDrawer](https://github.com/reymond-group/smilesDrawer), switchable to RDKit/CDK/Open Babel/Indigo (`clean2d_engine`)
+- 2D coordinate generation with Chython’s native engine by default. SmilesDrawer, RDKit, CDK, Open Babel, and Indigo are selectable through `clean2d_engine`.
 - SVG and SVGZ output with Jupyter support, and scalar data overlaid on the same scene
 - 3D: a stored conformer as an X3DOM document (`mol.depict3d()`) or a notebook widget (`mol.view3d()`)
 - 3D conformer generation with RDKit or CDPKit (`conformer_engine`)
@@ -111,8 +111,8 @@ Only Python 3.10+.
 pip install chython
 ```
 
-The default 2D layout backend needs no extra: its JS engine (QuickJS) is a required dependency and
-costs under 2.5 MB.
+The native 2D layout backend uses SmilesDrawer for components above 300 heavy atoms.
+QuickJS is included in the base install to support that fallback.
 
 A plain install has **no numpy**, and that is deliberate — the base install is about 7.5 MB of runtime
 files, small enough for a serverless bundle. Reading and writing every format, `standardize()`,

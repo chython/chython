@@ -38,7 +38,7 @@ sys.path.insert(0, '__PACKAGE_ROOT__')
 import chython.chemistry
 from chython.chemistry import _tables as t
 
-for name in ('_MACCS_CACHE', '_MACCS_CORPUS_CACHE', '_QED_ALERTS_CACHE'):
+for name in ('_MACCS_CACHE', '_QED_ALERTS_CACHE'):
     sys.stdout.write('%s\\t%s\\n' % (name, bool(getattr(t, name))))
 sys.stdout.write('NUMPY\\t%s\\n' % ('numpy' in sys.modules))
 """
@@ -55,7 +55,7 @@ def _probe(root):
 def test_no_descriptor_table_loads_on_import():
     state = _probe(ROOT)
     cold = [name for name, loaded in state.items() if name != 'NUMPY' and loaded == 'False']
-    assert len(cold) == 3, state
+    assert len(cold) == 2, state
     assert 'True' not in [state[n] for n in state if n != 'NUMPY'], state
 
 
@@ -71,10 +71,8 @@ def test_importing_chemistry_does_not_import_numpy():
 
 
 def test_the_tables_load_on_first_use_and_stay_loaded():
-    from chython.chemistry._tables import maccs_corpus, maccs_rules, qed_alerts
+    from chython.chemistry._tables import maccs_rules, qed_alerts
 
     assert len(maccs_rules()) == 166
     assert maccs_rules() is maccs_rules()          # the second call is the cache
-    assert len(maccs_corpus()) == 330              # 165 keys with a definition, set and unset
-    assert maccs_corpus() is maccs_corpus()
     assert qed_alerts() is qed_alerts()

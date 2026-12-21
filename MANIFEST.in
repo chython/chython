@@ -2,7 +2,7 @@
 #
 # `setup.py` cythonizes from source, so the .pyx modules and the .pxi layers they include must be in
 # the sdist or an install from it cannot compile.  `build_inchi.py` likewise: setup.py imports it.
-recursive-include chython *.pyx *.pxi
+recursive-include chython/core *.pyx *.pxi
 include build_inchi.py
 
 # Generated C is excluded on purpose.  It is checked in for the developer loop, but shipping it lets

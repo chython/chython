@@ -689,6 +689,42 @@ def test_a_view_taken_before_a_mutation_is_stale():
     assert m.atom(o).charge == -1   # a freshly taken view is fine
 
 
+def test_stale_views_cannot_write_after_ids_are_swapped():
+    m, c1, c2, o = _ethanol()
+    atom = m.atom(c1)
+    bond = m.bond(c1, c2)
+    m.remap({c1: o, o: c1})
+    for field, value in (('charge', -1), ('isotope', 13), ('map_number', 1), ('radical', True),
+                         ('is_radical', True), ('stereo', True), ('implicit_h', 0),
+                         ('x', 1.), ('y', 2.), ('xy', (1., 2.))):
+        with pytest.raises(RuntimeError, match='stale Atom'):
+            setattr(atom, field, value)
+    with pytest.raises(RuntimeError, match='stale Bond'):
+        bond.order = 2
+    assert m.atom(c1).atomic_symbol == 'O'
+    assert m.charge_of(c1) == 0
+    assert m.order_of(c1, c2) == 1
+
+
+def test_component_labels_on_shared_arena_are_published_complete():
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Barrier
+    from chython.core import read_smiles
+
+    size = 300_000
+    mol = read_smiles('.'.join(['C'] * size))
+    barrier = Barrier(2)
+
+    def read_labels(copy):
+        barrier.wait()
+        labels = copy.component_labels()
+        return len(labels) == size and all(n == label + 1 for n, label in labels.items())
+
+    with ThreadPoolExecutor(2) as pool:
+        reads = [pool.submit(read_labels, copy) for copy in (mol, mol.copy())]
+        assert all(read.result() for read in reads)
+
+
 def test_a_view_on_a_copy_survives_a_mutation_of_the_original():
     m, c1, c2, o = _ethanol()
     n = m.copy()
@@ -932,6 +968,20 @@ def test_coordinates_are_atom_attributes():
     assert a.xy == (3.0, -2.25)
     a.y = 0.5
     assert a.xy == (3.0, 0.5)
+
+
+def test_coordinate_view_setters_keep_the_latest_pair_inside_an_edit():
+    m, c1, c2, _ = _ethanol()
+    first = m.atom(c1)
+    first.xy = (1., 2.)
+    second = m.atom(c2)
+    with m.edit():
+        first.x = 3.
+        second.xy = (5., 6.)
+        first.y = -4.
+        second.y = -7.
+    assert m.xy_of(c1) == (3., -4.)
+    assert m.xy_of(c2) == (5., -7.)
 
 
 def test_remap_relabels_in_place_and_keeps_everything_else():

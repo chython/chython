@@ -2652,11 +2652,12 @@ def _append_isolation_probe(uint32_t atom_count, uint32_t bond_count):
     cdef list moved = [], shared = [], attached = []
     cdef tuple derived = (SEG_RING_BITS, SEG_RELEVANT_RINGS, SEG_FEATURES, SEG_ELEMENT_INDEX,
                           SEG_EDGE_WORD, SEG_COMPONENT_LABEL, SEG_STEREO_UNIT)
-    cdef int seg
+    cdef int seg, seg_index
     # a size that is generous relative to the persistent block, so that an in-buffer append has
     # every opportunity to move it; the contents are never read
     cdef size_t length = 4096
-    for seg in derived:
+    for seg_index in range(len(derived)):
+        seg = <int>derived[seg_index]
         structure_append(structure, seg, length)
         moved.append(<uintptr_t> structure.buffer != base)
         base = <uintptr_t> structure.buffer
@@ -3109,26 +3110,22 @@ cdef Py_ssize_t label_components(Structure structure, uint32_t *label) noexcept 
 
 
 cdef int ensure_component_labels(Structure structure) except -1:
-    """Fill SEG_COMPONENT_LABEL if it is not there yet; idempotent.
-
-    Only queries that use component grouping need this, and those are rare, so the segment is
-    filled on demand rather than by rebuild_derived.  Not nogil: it reallocates the arena through
-    structure_append -> PyMem_Realloc, so every caller must invoke it *before* taking any pointer
-    into the arena buffer.  In particular, the matcher must call this before caching
-    structure_edge_words, the CSR edge array, or the atom array into a struct -- those pointers
-    all become dangling after the reallocation.  A search that returns to Python between
-    solutions cannot rely on that ordering, because the caller's loop body may append; those two
-    generators call matcher_reseat on every resume instead.
-    """
-    if structure_has(structure, SEG_COMPONENT_LABEL):
-        return 0
-    cdef uint32_t n = structure.header.atom_count
-    structure_append(structure, SEG_COMPONENT_LABEL,
-                     sizeof(uint32_t) * (<size_t> n if n else 1))
-    cdef uint32_t *label = structure_component_labels(structure)
-    cdef Py_ssize_t comps
-    with nogil:
-        comps = label_components(structure, label)
-    if comps < 0:
-        raise MemoryError('component labelling scratch allocation failed')
+    """Compute and publish component labels once per shared arena."""
+    cdef size_t length
+    cdef uint32_t *label
+    with cython.critical_section(structure):
+        if structure_has(structure, SEG_COMPONENT_LABEL):
+            return 0
+        length = sizeof(uint32_t) * max(<size_t> structure.header.atom_count, <size_t> 1)
+        label = <uint32_t *> malloc(length)
+        if label is NULL:
+            raise MemoryError('component label allocation failed')
+        try:
+            if label_components(structure, label) < 0:
+                raise MemoryError('component labelling scratch allocation failed')
+            structure_append(structure, SEG_COMPONENT_LABEL, length)
+            if structure.header.atom_count:
+                memcpy(structure_component_labels(structure), label, length)
+        finally:
+            free(label)
     return 0

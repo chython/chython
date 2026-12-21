@@ -139,12 +139,11 @@ def test_to_iupac_raises_import_error_without_openclatura(opsin):
 
 @requires_openclatura
 def test_to_iupac_ethanol():
-    """`to_iupac` names ethanol correctly."""
-    from chython.interop._iupac import from_iupac, to_iupac
+    """Openclatura can name a molecule without OPSIN or Java."""
+    from chython.core import read_smiles
+    from chython.interop._iupac import to_iupac
 
-    mol = from_iupac('ethanol')
-    name = to_iupac(mol)
-    assert name == 'ethanol'
+    assert to_iupac(read_smiles('CCO')) == 'ethanol'
 
 
 # `to_iupac` returning None for a structure openclatura declines is deliberately not tested: which

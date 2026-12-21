@@ -25,14 +25,7 @@ dependencies = [
     # their output through typed memoryviews and the PEP 3118 buffer protocol, so `_core.so` carries
     # no numpy symbol and `python -m build --wheel` succeeds under default isolation.
     #
-    # JS engine for `clean2d_engine = 'smilesdrawer'`, the default 2D layout backend.  Required and
-    # not an extra: a default that works only once the user guesses an extra name is not a default.
-    # Affordable because the engine is QuickJS -- 0.5 MB on macOS/Windows, 2.4 MB on manylinux, and a
-    # 0.8 MB JS heap.
-    #
-    # `quickjs-ng` rather than `quickjs` for the wheel matrix: `cp310-abi3` means one wheel per
-    # platform serves every CPython from 3.10 onwards, over macOS arm64, manylinux and musllinux on
-    # x86_64/aarch64/i686, and win32/win_amd64.
+    # SmilesDrawer runs through QuickJS by default and handles large components for native layout.
     'quickjs-ng>=0.16',
 ]
 classifiers = [
@@ -112,74 +105,17 @@ docs = ['sphinx>=7.0', 'furo>=2024.1']
 include-package-data = false
 
 [tool.setuptools.packages.find]
-# `chython*` and nothing else: the repo root also holds `scripts/`, `mapping/`, `java/`, `pach/` and a
-# top-level `test/` of data files, none importable and all of which auto-discovery would otherwise
-# offer to package.  No `exclude` is needed -- every `chython*` package is a shipped one.
-include = ['chython*']
+include = ['chython', 'chython.*']
+exclude = ['*.test', '*.test.*']
+namespaces = false
 
-# Everything the installed package opens at runtime and cannot regenerate.  Nothing is globbed, so a
-# file omitted here is a file the wheel does not have.
-#
-#   clean2d.js     `depict/layout/molecule.py` reads it through `importlib.resources`; without it the
-#                  default 2D engine raises on first use rather than at import.
-#
-#   tables/*.tsv   `chemistry/_tables.py` opens each through `importlib.resources` the first time
-#                  anyone calls the pass that reads it -- `standardize()`, `fix_resonance()`, a salt
-#                  pass, a featurizer.  READ AT RUNTIME, so omitting one yields a wheel that imports
-#                  cleanly and raises on the first molecule; `_tables.py`'s FileNotFoundError names
-#                  this section.  No count is written here: the list below is the count.
-#
-#                  THE `tables/` PREFIX IS PART OF THE PATTERN, not a directory setuptools infers.
-#                  A package-data name is matched against the path relative to the package, so
-#                  `resonance.tsv` alone ships nothing when the file is a level down -- which is why
-#                  `test_packaging.py` compares relative paths and not bare filenames.
-#
-# libinchi IS DELIBERATELY ABSENT, the one runtime file that is.  `package_data` can only name files in
-# the SOURCE tree, so an entry here would oblige the build to write a binary into `chython/core/` and
-# make a wheel's contents a function of what lies in the checkout.  `setup.py` builds it into
-# `build/inchi/` and stages it into the wheel from there; `test_libinchi_staging.py` is its gate, since
-# this block's own gate (`test_packaging.py`) cannot be.
-#
-# `core`'s TSVs and RULES.md are not read at runtime.  They ship because `core/test/` ships and each
-# generator's `compile` verb is re-run against its TSV to prove the checked-in C tables are still that
-# file's output -- without the TSV that gate has no input.  RULES.md is what those tests cite.
-#
-# The pach corpora ship because they cannot be regenerated from this tree at all: every record was
-# written by an installed chython 2 (2.24 for v2, 1.42 for native v0), so they are the only surviving
-# specification of the legacy wire format `pack`/`unpack` read.  Without them `test_pach.py` is a
-# codec's acceptance test that cannot run and cannot be rebuilt.  `reaction_pach_v2_corpus.bin.gz` is
-# the same artefact one layer up, pinning the four header bytes `ReactionContainer.pack` prepends.
-#
-# `pach_v3_corpus.bin.gz` and `pach_v4_corpus.bin.gz` ship for the opposite reason: this tree CAN write
-# them, which is why they are frozen.  A fixture the test run regenerates pins no layout, so the
-# committed bytes are the artefact and `gen_pach3_corpus.py` is run by hand.
-# `pach_bond_group_corpus.bin.gz` is the same artefact for the bond enhanced-stereo block, written by the
-# same generator and pinning the header field the earlier fifty records all leave zero.
-#
-# `arena_v4_corpus.bin.gz` has the strongest reason of the three: it is arena `STRUCT_VERSION` 4, which
-# this tree no longer writes and no later build ever will, so `gen_v4_fixtures.py` cannot rerun.  It is
-# the only input to the migration gate that reads a pre-`SEG_PARITY` buffer.
-#
-# `modeling_view_corpus.json.gz` is a pin that CANNOT be rebuilt from this tree: it was recorded from
-# the dict-of-dicts union `modeling_view()` had before the array kernel, so regenerating it would
-# replace the pin with the thing being pinned.
-#
-# `golden_subset.smi` ships because the agreement floor in `reactions/test/test_attention.py` is a
-# number about a corpus, and a floor whose corpus the wheel lacks is a claim that cannot be rechecked
-# where it matters.  25 records of the public Golden benchmark, 10 kB; the full 1851 stay outside the
-# package and are run by `bench/bench_attention_mapping.py`.
-#
-# ONE ENTRY PER LINE, however long the line gets.  The reader of this block is a regex that needs it
-# flat: a wrapped list makes it take the continuation for a package name and fail on a path assembled
-# out of half a filename.
+# Explicit resource paths shared by the wheel and sdist.
 [tool.setuptools.package-data]
 'chython.depict.layout' = ['clean2d.js']
 'chython.depict.metrics' = ['helvetica.tsv', 'times.tsv']
 'chython.core' = ['valence_rules.tsv', 'elements.tsv', 'isotopes.tsv', 'RULES.md']
-'chython.chemistry' = ['tables/abbreviations.tsv', 'tables/standardize_groups.tsv', 'tables/standardize_metals.tsv', 'tables/resonance.tsv', 'tables/salts.tsv', 'tables/acids.tsv', 'tables/sybyl_types.tsv', 'tables/residues.tsv', 'tables/rotatable.tsv', 'tables/hbond.tsv', 'tables/pharmacophore.tsv', 'tables/tpsa.tsv', 'tables/crippen.tsv', 'tables/covalent_radii.tsv', 'tables/maccs.tsv', 'tables/maccs_corpus.tsv', 'tables/qed_alerts.tsv', 'tables/stereo_audit.tsv']
+'chython.chemistry' = ['tables/abbreviations.tsv', 'tables/standardize_groups.tsv', 'tables/standardize_metals.tsv', 'tables/resonance.tsv', 'tables/salts.tsv', 'tables/acids.tsv', 'tables/sybyl_types.tsv', 'tables/residues.tsv', 'tables/rotatable.tsv', 'tables/hbond.tsv', 'tables/pharmacophore.tsv', 'tables/tpsa.tsv', 'tables/crippen.tsv', 'tables/covalent_radii.tsv', 'tables/maccs.tsv', 'tables/qed_alerts.tsv', 'tables/stereo_audit.tsv']
 'chython.reactions' = ['tables/functional.tsv', 'tables/protective.tsv', 'tables/reactions.tsv', 'tables/roles.tsv']
-'chython.core.test' = ['pach_v2_corpus.bin.gz', 'pach_v0_corpus.bin.gz', 'pach_v0_native_corpus.bin.gz', 'reaction_pach_v2_corpus.bin.gz', 'arena_v4_corpus.bin.gz', 'pach_v3_corpus.bin.gz', 'pach_v4_corpus.bin.gz', 'pach_bond_group_corpus.bin.gz', 'modeling_view_corpus.json.gz']
-'chython.reactions.test' = ['golden_subset.smi']
 'chython.formats.ctfile' = ['CTFILE.md']
 'chython.formats.cdx' = ['vocabulary.tsv']
 'chython.polymers' = ['data/HELMCoreLibrary.json.gz', 'data/LICENSE-HELMMonomerSets']

@@ -22,14 +22,33 @@ A mis-transcribed key usually still parses and still matches something, so the m
 catches it.  The corpus rows are the oracle here -- no other implementation is consulted, and a bit that
 differs from another toolkit's is a documented difference rather than a defect.
 """
+from csv import DictReader
+from pathlib import Path
+from typing import NamedTuple
+
 from pytest import mark
 
 from chython.chemistry._maccs import maccs_keys, maccs_match_counts
-from chython.chemistry._tables import MACCS_UNSET_KEYS, maccs_corpus, maccs_rules_by_key
+from chython.chemistry._tables import MACCS_UNSET_KEYS, maccs_rules_by_key
 from chython.core import read_smiles
 
 
-CORPUS = [(r.key, r.expectation, r.smiles, r.name) for r in maccs_corpus()]
+class MaccsCorpusRow(NamedTuple):
+    key: int
+    expectation: str
+    smiles: str
+    name: str
+
+
+def maccs_corpus():
+    with Path(__file__).with_name('maccs_corpus.tsv').open(encoding='utf-8', newline='') as stream:
+        rows = DictReader((line for line in stream if line.strip() and not line.startswith('#')),
+                          delimiter='\t')
+        return tuple(MaccsCorpusRow(int(row['key']), row['expectation'], row['smiles'], row['name'])
+                     for row in rows)
+
+
+CORPUS = maccs_corpus()
 
 
 @mark.parametrize('key,expectation,smi,name', CORPUS)

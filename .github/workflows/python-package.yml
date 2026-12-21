@@ -73,7 +73,7 @@ jobs:
         python-version: ${{ matrix.python-version }}
     - name: Install dependencies
       run: |
-        python -m pip install --upgrade pip build twine
+        python -m pip install --upgrade pip build twine "tomli; python_version < '3.11'"
     - name: Build wheel
       # PEP 517, because the backend is setuptools: `poetry build` served the poetry backend this
       # project used through 2.24 and would now build nothing at all.  `build` reads
@@ -107,7 +107,10 @@ jobs:
         tag=$(echo "$supported" | tr ' ' '\n' | grep -m1 '^manylinux')
         echo "retagging as $tag"
         python -m wheel tags --remove --platform-tag "$tag" dist/*.whl
+    - name: Check release archive
+      run: python scripts/check_release_artifacts.py dist/*
     - name: Publish package
+      if: github.event_name == 'release'
       run: |
         twine upload -u __token__ -p ${{ secrets.PYPI_API_TOKEN }} --non-interactive --skip-existing dist/*
 
@@ -139,6 +142,9 @@ jobs:
       # at upload -- for the whole release, since `twine` uploads nothing when one file fails the check.
       run: |
         twine check dist/*
+    - name: Check release archive
+      run: python scripts/check_release_artifacts.py dist/*
     - name: Publish sdist
+      if: github.event_name == 'release'
       run: |
         twine upload -u __token__ -p ${{ secrets.PYPI_API_TOKEN }} --non-interactive --skip-existing dist/*
