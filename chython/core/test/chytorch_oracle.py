@@ -18,6 +18,8 @@
 #
 """chytorch's compiled `_unpack`, consulted out of process, as the differential for `state_view`.
 
+Build the public chytorch checkout with ``python build.py`` using the test interpreter, then run::
+
     CHYTORCH_PATH=/path/to/chytorch pytest chython/core/test/test_ml_unpack_differential.py
 
 WHY A SUBPROCESS.  The child must not import chython: an in-process comparison against a library that
@@ -29,10 +31,9 @@ parent's chython is importable, and a differential silently becomes a tautology.
 loaded by file path, not via a package import, so no `__init__` runs and neither `chython` nor
 `chytorch` ever reaches `sys.modules`.
 
-NO VERSION PIN.  chytorch declares no release version, so `verify()` asserts what the comparison
-actually needs -- that the child loaded chytorch's `_unpack` extension and that neither `chython` nor
-`chytorch` is in its `sys.modules` -- and `test_the_harness_can_disagree` proves the channel can
-report a mismatch.
+`verify()` checks that the child loaded chytorch's `_unpack` extension and that `sys.modules`
+contains neither package. `test_the_harness_can_disagree` checks that the comparison can report a
+mismatch.
 """
 import json
 from base64 import b64encode
@@ -65,7 +66,13 @@ if not _so_candidates:
 _spec = _iu.spec_from_file_location('_unpack', _so_candidates[0])
 _mod = _iu.module_from_spec(_spec)
 _spec.loader.exec_module(_mod)
-unpack_graph = _mod.unpack_graph
+if hasattr(_mod, 'unpack_graph'):
+    unpack_graph = _mod.unpack_graph
+else:
+    def unpack_graph(record, max_neighbors, max_distance):
+        # The public extension also returns the number of bytes consumed.
+        atoms, neighbors, distances, _ = _mod.unpack(record, 0, 0, 1, max_neighbors, max_distance)
+        return atoms, neighbors, distances
 _UNPACK_PATH = _so_candidates[0]
 """
 
@@ -115,37 +122,25 @@ def verify():
     return info
 
 
-def available():
-    """True when `verify()` passes; False on any exception. Called once at import time."""
-    try:
-        verify()
-    except Exception:
-        return False
-    return True
-
-
 def require():
-    """Skip the calling test when chytorch is not reachable.
+    """Skip the calling test when no chytorch checkout was configured.
 
     Set ``CHYTORCH_PATH`` to a chytorch checkout to enable the differential.
     """
-    try:
-        verify()
-    except Exception as e:
-        skip(f'chytorch oracle unavailable ({e}); '
-             f'set {ENV_VAR} to a chytorch checkout to enable the differential')
+    if ENV_VAR not in environ:
+        skip(f'set {ENV_VAR} to a compiled chytorch checkout to enable the differential')
+    verify()
 
 
-requires_oracle = mark.skipif(not available(),
-                              reason=(f'chytorch oracle unavailable; '
-                                      f'set {ENV_VAR} to a chytorch checkout to enable the differential'))
+requires_oracle = mark.skipif(ENV_VAR not in environ,
+                              reason=f'set {ENV_VAR} to a compiled chytorch checkout to enable the differential')
 
 
 def unpack(records, max_neighbors=14, max_distance=10):
     """`_unpack` over pach v2 records: one dict of `atoms`, `neighbors`, `distances` each.
 
-    Uses `unpack_graph(data, max_neighbors, max_distance)` -- no CLS row, no symmetric attention,
-    cross-component value is 1 (matching `disconnected=1` in the encoding).
+    Requests no CLS row, no symmetric attention, and the cross-component value 1, matching
+    `disconnected=1` in the encoding.
     """
     payload = {'records': [b64encode(r).decode('ascii') for r in records],
                'max_neighbors': max_neighbors, 'max_distance': max_distance}

@@ -16,8 +16,7 @@
 #  You should have received a copy of the GNU Lesser General Public License
 #  along with this program; if not, see <https://www.gnu.org/licenses/>.
 #
-"""Conventions of the drawn plane on `engine='chython'`: an xfail is one the controller has not learnt yet; the hard
-constraints carry none."""
+"""Geometric conventions for the native 2D layout engine."""
 from math import atan2, degrees, hypot, isfinite, pi, radians, tan
 
 import pytest
@@ -110,7 +109,6 @@ _TAXOL = ('CC1=C2[C@H](C(=O)[C@@]3([C@H](C[C@@H]4[C@]([C@H]3[C@@H]([C@@](C2(C)C)
           '(C5=CC=CC=C5)NC(=O)C6=CC=CC=C6)O)O)OC(=O)C7=CC=CC=C7)(CO4)OC(=O)C)O)C)OC(=O)C')
 
 
-@pytest.mark.xfail(strict=False, reason='a convention the cascade does not yet keep')
 def test_a_macrocycle_turns_its_crowded_atoms_to_outward_corners():
     # PubChem 23573650: a spiro piperidine on a 23-membered lactam ring
     mol = smiles('CCCCC(=O)NC1CC(=O)NCCCCC(NC(=O)C(NC(=O)C(NC(=O)C(NC(=O)C2(CCN(CC2)C3=CC=C(C=C3)C)NC1=O)CC4=CC=CC=C4)'
@@ -134,7 +132,6 @@ def test_a_macrocycle_turns_its_crowded_atoms_to_outward_corners():
     assert d['ovl'] == 0
 
 
-@pytest.mark.xfail(strict=False, reason='a convention the cascade does not yet keep')
 def test_an_odd_macrocycle_keeps_its_exits_off_the_bulge():
     # PubChem 12715322: a 37-membered ring bulged at one edge; the tosyl N sits on a 120-degree corner
     mol = smiles('CC1=CC=C(C=C1)S(=O)(=O)N2CCCCCCCCCCC(=O)N(CCCCCCCCCCCCN(C(=O)CCCCCCCCCC2)C)C')
@@ -145,7 +142,6 @@ def test_an_odd_macrocycle_keeps_its_exits_off_the_bulge():
         assert all(abs(g - 2 * pi / 3 * round(g / (2 * pi / 3))) < .03 for g in gaps)     # 120 or 240 degrees
 
 
-@pytest.mark.xfail(strict=False, reason='a convention the cascade does not yet keep')
 @pytest.mark.parametrize('s', CLEAN)
 def test_a_plane_with_no_defect_and_honoured_cis_trans(s):
     mol = smiles(s)
@@ -195,7 +191,6 @@ def test_a_symmetric_cage_draws_the_same_from_either_atom_order():
     assert by_rank(one) == pytest.approx(by_rank(two), abs=1e-4)
 
 
-@pytest.mark.xfail(strict=False, reason='a convention the cascade does not yet keep')
 def test_hexane_is_a_horizontal_zigzag():
     mol = smiles('CCCCCC')
     plane = chython_layout(mol)
@@ -232,7 +227,6 @@ def test_layout2d_dispatches_to_the_engine():
     assert set(plane) == set(mol)
 
 
-@pytest.mark.xfail(strict=False, reason='a convention the cascade does not yet keep')
 @pytest.mark.parametrize('s', [
     'CC#CC', 'N#Cc1ccccc1', 'CC(C)(C#N)C#N', 'CC#CC#CC#CC', 'C=C=C', 'CN=[N+]=[N-]', 'O=C=NC1CCCCC1',
     'N#CC(C#N)(C#N)C#N',                                    # PubChem 12716: tetracyanomethane
@@ -244,7 +238,6 @@ def test_a_triple_bond_or_a_cumulated_carbon_is_straight(s):
     assert shape(mol, chython_layout(mol))['lin'] == 0
 
 
-@pytest.mark.xfail(strict=False, reason='a convention the cascade does not yet keep')
 @pytest.mark.parametrize('s', [
     'CC(C)(C)C',                                            # PubChem 10041: neopentane
     'CS(N)(=O)=O',                                          # PubChem 72879: methanesulfonamide
@@ -264,7 +257,6 @@ def test_an_acyclic_atom_of_four_neighbours_is_a_right_angled_cross(s):
     assert (d['ovl61'], d['crs'], d['aob']) == (0, 0, 0)
 
 
-@pytest.mark.xfail(strict=False, reason='a convention the cascade does not yet keep')
 @pytest.mark.parametrize('s, centres', [
     ('CC(C)(C)[Si](C)(C)OCC(=C)O[Si](Cl)(Cl)Cl', (2, 5, 13)),                      # PubChem 10496032
     ('CC(C)(C)CC(C)(C)OP(=O)(OC)OC(C)(C)CC(C)(C)C', (2, 6, 10, 15, 19)),            # PubChem 14324920
@@ -276,7 +268,6 @@ def test_neighbouring_crosses_are_squared_together(s, centres):
         assert all(abs(g - 90) < 1e-6 for g in _gaps(mol, plane, x)), (x, _gaps(mol, plane, x))
 
 
-@pytest.mark.xfail(strict=False, reason='a convention the cascade does not yet keep')
 @pytest.mark.parametrize('s, centres', [
     ('CCCCCCCCCCCCS(=O)(=O)N[C@@H](CC(=O)[O-])C[N+](C)(C)C', (13,)),                  # PubChem 11731938
     ('CCCC[Sn](CCCC)(CCCC)C(C)N(C(=O)OC)C(=O)OC(C)(C)C', (5,)),                      # PubChem 11123834
@@ -313,10 +304,10 @@ def test_a_bond_between_two_labels_one_of_two_letters_is_stretched(s, pairs):
     assert (d['ovl61'], d['crs'], d['aob']) == (0, 0, 0)
 
 
-@pytest.mark.xfail(strict=False, reason='a convention the cascade does not yet keep')
 @pytest.mark.parametrize('s, hubs', [
     ('CCCCCCCC/C(=C/S(=O)(=O)O)/S(=O)(=O)O', ((9, 15),)),                          # PubChem 20387168
-    ('CCCCCCCCCCCC(=O)OCCC(C)(O[Si](C)(C)C)P(=O)(OC)OC', ((17, 24),)),            # PubChem 15666550
+    pytest.param('CCCCCCCCCCCC(=O)OCCC(C)(O[Si](C)(C)C)P(=O)(OC)OC', ((17, 24),),  # PubChem 15666550
+                 marks=pytest.mark.xfail(raises=AssertionError, reason='the bond to the crowded hub stays short')),
 ])
 def test_a_crowded_labelled_hub_is_pushed_out(s, hubs):
     mol = smiles(s)
@@ -337,7 +328,6 @@ def test_a_crowded_labelled_hub_is_pushed_out(s, hubs):
     assert (d['ovl61'], d['crs'], d['aob']) == (0, 0, 0)
 
 
-@pytest.mark.xfail(strict=False, reason='a convention the cascade does not yet keep')
 @pytest.mark.parametrize('s', ['[N-]=[N+]=[N-]', '[N-]=O', 'CC(C)(C)C#N'])     # azide, nitric oxide, pivalonitrile
 def test_a_short_linear_molecule_lies_horizontal(s):
     mol = smiles(s)
@@ -346,7 +336,6 @@ def test_a_short_linear_molecule_lies_horizontal(s):
     assert abs(plane[a][1] - plane[b][1]) < 1e-6
 
 
-@pytest.mark.xfail(strict=False, reason='a convention the cascade does not yet keep')
 @pytest.mark.parametrize('s, a, b', [('C1CCC2(CC1)CCCC2', 1, 4),        # spiro[4.5]decane, across its cyclohexane
                                       ('CCN(CC)P(CC)CC', 3, 6)])            # PubChem 2785275, its N-P bond
 def test_a_mirror_through_a_spiro_atom_or_an_acyclic_bond_lies_horizontal(s, a, b):
@@ -361,7 +350,6 @@ def test_a_benzene_keeps_its_vertical_bonds():
     assert any(abs(plane[b.n][0] - plane[b.m][0]) < 1e-6 for b in mol.bonds())
 
 
-@pytest.mark.xfail(strict=False, reason='a convention the cascade does not yet keep')
 def test_a_lone_four_arm_centre_is_an_upright_cross():
     mol = smiles('Br[Mo](Br)(Br)Br')                                     # PubChem 160388133, its MoBr4
     plane = chython_layout(mol)
@@ -370,7 +358,6 @@ def test_a_lone_four_arm_centre_is_an_upright_cross():
                   for y in mol.neighbors_of(x)) == [0, 90, 180, 270]
 
 
-@pytest.mark.xfail(strict=False, reason='a convention the cascade does not yet keep')
 @pytest.mark.parametrize('s', ['C1=CC=C(C=C1)N=[Mo](Cl)(Cl)(Cl)Cl',             # PubChem 141304503
                                'O[W](=O)(=O)O[W](=O)(=O)O[W](=O)([O-])([O-])[O-]'])   # PubChem 6369825
 def test_a_five_arm_centre_spaces_its_arms_equally(s):
@@ -381,7 +368,6 @@ def test_a_five_arm_centre_spaces_its_arms_equally(s):
             assert all(abs(g - 72) < 1 for g in _gaps(mol, plane, x)), x
 
 
-@pytest.mark.xfail(strict=False, reason='a convention the cascade does not yet keep')
 @pytest.mark.parametrize('s', ['C[C@](F)(Cl)CC',
                                'C[C@](CC(=C)F)(C(=O)NC)N'])        # PubChem 11182770
 def test_a_stereocentre_is_a_cross(s):
@@ -391,7 +377,6 @@ def test_a_stereocentre_is_a_cross(s):
     assert all(abs(g - 90) < 5 for g in _gaps(mol, plane, x))
 
 
-@pytest.mark.xfail(strict=False, reason='a convention the cascade does not yet keep')
 def test_two_bonded_crosses_both_square_on_a_stretched_bond():
     # PubChem 19087371: C7 and C11 square only with their bond stretched and a crowded arm mirrored or pushed alone
     mol = smiles('C1CCC(CC1)C(C(=O)O)(C(C2CCCCC2)(C(=O)O)OC3CCCCC3)OC4CCCCC4')
@@ -399,7 +384,6 @@ def test_two_bonded_crosses_both_square_on_a_stretched_bond():
     assert all(abs(g - 90) < 5 for x in (7, 11) for g in _gaps(mol, plane, x))
 
 
-@pytest.mark.xfail(strict=False, reason='a convention the cascade does not yet keep')
 def test_a_splayed_atom_spreads_on_a_stretched_bond_behind_it():
     # PubChem 16172150: the benzhydryl C39 of the N-O ether spreads onto thirds, the N-O bond stretched, O38 at 120
     mol = smiles(CEPHEM_ESTER)
@@ -408,7 +392,6 @@ def test_a_splayed_atom_spreads_on_a_stretched_bond_behind_it():
     assert min(_gaps(mol, plane, 38)) == pytest.approx(120, abs=5)
 
 
-@pytest.mark.xfail(strict=False, reason='a convention the cascade does not yet keep')
 def test_a_splayed_atom_on_a_ring_stem_spreads_on_the_stretched_bond_into_the_ring():
     # PubChem 13038664: the ylide C15 keeps 120 with its pyridine bond stretched; the ring side, the smaller end, moves
     mol = smiles('COC(=O)C1=C(C(=NC(=C1C(=O)OC)C(=P(C2=CC=CC=C2)(C3=CC=CC=C3)C4=CC=CC=C4)C5=CC=CC=C5)C(=C(Cl)Cl)Cl)'
@@ -417,7 +400,6 @@ def test_a_splayed_atom_on_a_ring_stem_spreads_on_the_stretched_bond_into_the_ri
     assert all(abs(g - 120) < 5 for g in _gaps(mol, plane, 15))
 
 
-@pytest.mark.xfail(strict=False, reason='a convention the cascade does not yet keep')
 def test_a_crowded_ring_branch_turns_outward_on_a_stretched_bridge():
     # PubChem 25242259: the OH of C21 sits on its ring's bisector; the next sugar, crowding it, moves out on O25-C26
     mol = smiles('C[C@@H]1[C@H]([C@@H]([C@H](O[C@H]1O[C@H]2[C@@H]([C@H](O[C@H]([C@@H]2O)O[C@@H]3[C@H](O[C@@H]'
@@ -437,7 +419,6 @@ def test_a_crowded_bulky_ring_branch_keeps_the_bisector_on_a_stretched_bond():
     assert hypot(plane[6][0] - plane[46][0], plane[6][1] - plane[46][1]) > 1.2 * L
 
 
-@pytest.mark.xfail(strict=False, reason='a convention the cascade does not yet keep')
 def test_a_cross_with_a_long_arm_moves_out_along_its_held_bond():
     # PubChem 13038664: the ylide P16 leaves C15 on a long P=C so that its three phenyls sit at L, square
     mol = smiles('COC(=O)C1=C(C(=NC(=C1C(=O)OC)C(=P(C2=CC=CC=C2)(C3=CC=CC=C3)C4=CC=CC=C4)C5=CC=CC=C5)'
@@ -465,7 +446,6 @@ def test_a_cis_sulfonyl_keeps_120_on_a_stretched_double_bond():
     assert min(_gaps(mol, plane, 10)) > 115
 
 
-@pytest.mark.xfail(strict=False, reason='a convention the cascade does not yet keep')
 def test_a_repair_flip_leaves_an_alkene_carbon_at_120():
     # PubChem 13196961: pulling back a stretched C-F arm flips the chain, C2 of the C=C staying at 120 degrees
     mol = smiles('C(=C(/N(C(C(F)(F)F)(F)F)C(C(F)(F)F)(F)F)\\F)(\\C(C(C(F)(F)F)(F)F)(F)F)/C(F)(F)F')
@@ -473,7 +453,6 @@ def test_a_repair_flip_leaves_an_alkene_carbon_at_120():
     assert min(_gaps(mol, plane, 2)) > 115
 
 
-@pytest.mark.xfail(strict=False, reason='a convention the cascade does not yet keep')
 @pytest.mark.parametrize('text, x', [('CC(=O)NC1CC1', 5), ('c1ccccc1C1CC1', 7), ('CC(=O)NC1CCC1', 5)])
 def test_a_small_ring_exit_bisects_the_angle_outside_the_ring(text, x):
     # PubChem 47220652: the bond off a cyclopropyl or cyclobutyl atom leaves at equal angles to both ring bonds
@@ -498,7 +477,6 @@ def test_crowded_heteroatoms_spread_by_a_mirror():
                for a in mol for b in mol.neighbors_of(a))
 
 
-@pytest.mark.xfail(strict=False, reason='a convention the cascade does not yet keep')
 def test_a_ring_metal_fans_its_exits_evenly_outside_the_ring():
     # PubChem 6368903: Mo14 and Mo17 of the middle Mo2O2 square space their terminal oxygens evenly about the bridge
     mol = smiles('O[Mo](=O)(=O)O[Mo]1(=O)(O[Mo](=O)(O1)(O)O[Mo]2(=O)(O[Mo](=O)(O2)(O)O[Mo]3(=O)(O[Mo](=O)(=O)O3)O)O)O')
@@ -508,7 +486,6 @@ def test_a_ring_metal_fans_its_exits_evenly_outside_the_ring():
         assert gaps[-2] - gaps[0] < 5, (x, gaps)
 
 
-@pytest.mark.xfail(strict=False, reason='a convention the cascade does not yet keep')
 def test_a_pentagon_with_two_heavy_atoms_turns_regular_on_their_bond():
     # PubChem 27591152: the pyrrolidine and the oxazolidine are regular, each held on another atom or bond
     mol = smiles('CC1(COCN1C(=O)C2=CC3=CC=CC=C3N2C[C@@H]4CCCN4CC5=CC(=CC=C5)C(F)(F)F)C')
@@ -518,7 +495,6 @@ def test_a_pentagon_with_two_heavy_atoms_turns_regular_on_their_bond():
                    for a, b in zip(ring, ring[1:] + ring[:1]))
 
 
-@pytest.mark.xfail(strict=False, reason='a convention the cascade does not yet keep')
 def test_a_fused_pentagon_seeds_its_long_lattice_edge_off_the_fused_bond():
     # PubChem 11179070: the furanose and the dioxolane fused on C3-C4 both draw regular
     mol = smiles('C[C@H]1[C@@H]2[C@H](O[C@H]1[C@@H](CCC(C)OCC3=CC=CC=C3)CO[Si](C)(C)C(C)(C)C)OC(O2)(C)C')
@@ -585,7 +561,6 @@ def test_ortho_branches_one_bond_apart_stretch_their_smaller_stem():
     assert all(abs(g - 120) < 5 for g in _gaps(mol, plane, 2))
 
 
-@pytest.mark.xfail(strict=False, reason='a convention the cascade does not yet keep')
 def test_a_traded_cross_takes_its_shortest_clear_square():
     # the silicon of PubChem 13529450 squares on its ring bond; of the clear squares, none reaching 3 L is kept
     mol = smiles('CC(C)[Si]1(N[Si](N1[Si](N(C)[Si](C)(C)C)(N(C)[Si](C)(C)C)F)(C(C)C)C(C)C)C(C)C')
@@ -595,7 +570,6 @@ def test_a_traded_cross_takes_its_shortest_clear_square():
     assert max(hypot(plane[y][0] - plane[x][0], plane[y][1] - plane[x][1]) for y in mol.neighbors_of(x)) < 2.1 * L
 
 
-@pytest.mark.xfail(strict=False, reason='a convention the cascade does not yet keep')
 @pytest.mark.parametrize('s, x', [(r'CC(C)/C(=C(\C)/C(F)(F)F)/C(C(F)(F)F)(F)F', 7),              # PubChem 22665005
                                   ('CCCCCCCC/C(=C/S(=O)(=O)O)/S(=O)(=O)O', 11)])                # PubChem 20387168
 def test_a_crowded_cx3_is_pushed_out_square(s, x):
@@ -605,7 +579,6 @@ def test_a_crowded_cx3_is_pushed_out_square(s, x):
     assert all(abs(g - 90) < 5 for g in _gaps(mol, plane, x))
 
 
-@pytest.mark.xfail(strict=False, reason='a convention the cascade does not yet keep')
 @pytest.mark.parametrize('s', ['COC1=C(C=CC(=C1)C=CC2C3=CCC4C(C3CC5C2(C(=O)N(C5=O)NC6=CC=C(C=C6)F)C7=CC=C(C=C7)Cl)'
                                'C(=O)N(C4=O)C8=CC=CC(=C8)C(=O)O)O',                             # PubChem 3423984
                                'CCOP(=O)(COC1=C(C2=C(C=C1)C3=C(P2(=O)OC)C(=C(C=C3)OCP(=O)(OCC)OCC)C4=C(C(=CC(=C4)C(C'
@@ -616,7 +589,6 @@ def test_no_block_is_placed_through_a_ring(s):
     assert defects(mol, chython_layout(mol))['aob'] == 0
 
 
-@pytest.mark.xfail(strict=False, reason='a convention the cascade does not yet keep')
 def test_crowded_crosses_square_with_their_arms_stretched():
     # PubChem 13196961: perfluoro enamine; the CF2 crosses square only once their turned arms stretch
     mol = smiles(r'C(=C(/N(C(C(F)(F)F)(F)F)C(C(F)(F)F)(F)F)\F)(\C(C(C(F)(F)F)(F)F)(F)F)/C(F)(F)F')
@@ -625,7 +597,6 @@ def test_crowded_crosses_square_with_their_arms_stretched():
         assert all(abs(g - 90) < 5 for g in _gaps(mol, plane, x)), x
 
 
-@pytest.mark.xfail(strict=False, reason='a convention the cascade does not yet keep')
 @pytest.mark.parametrize('s', [
     'CCOP(=O)(C1=CC=C(C=C1)C[C@@](C)(C(=O)N[C@@H](CC(=O)N)C(=O)NCCCC2=CC=CC3=CC=CC=C32)NC(=O)[C@@H]'
     '(CC4=CC=C(C=C4)CP(=O)(OC(C)(C)C)OC(C)(C)C)CC(=O)OC(C)(C)C)OCC',                         # PubChem 15974362
@@ -641,7 +612,6 @@ def test_every_tert_butyl_is_square(s):
             assert all(abs(g - 90) < 5 for g in _gaps(mol, plane, x)), x
 
 
-@pytest.mark.xfail(strict=False, reason='a convention the cascade does not yet keep')
 def test_a_phosphate_chain_is_a_straight_run_of_crosses():
     # PubChem 5957: ATP, stereo left out
     mol = smiles('Nc1ncnc2c1ncn2C1OC(COP(=O)(O)OP(=O)(O)OP(=O)(O)O)C(O)C1O')
@@ -658,7 +628,6 @@ def test_a_phosphate_chain_is_a_straight_run_of_crosses():
     assert (d['ovl61'], d['crs'], d['aob']) == (0, 0, 0)
 
 
-@pytest.mark.xfail(strict=False, reason='a convention the cascade does not yet keep')
 @pytest.mark.parametrize('s', [
     'C1C2=CC(=CC=C2)CC3=CC(=CC=C3)CC4=CC=CC(=C4)CC5=CC=CC1=C5',      # the corpus's hard:calix[4]arene core
 ])
@@ -668,7 +637,6 @@ def test_a_small_ring_of_a_macrocycle_is_convex(s):
     assert all(_convex(plane, r) for r in mol.sssr if len(r) <= 8)
 
 
-@pytest.mark.xfail(strict=False, reason='a convention the cascade does not yet keep')
 @pytest.mark.parametrize('s', [PORPHINE, CALIXARENE])
 def test_a_macrocycle_of_rigid_units_draws_as_one_closed_polygon(s):
     mol = smiles(s)
@@ -681,7 +649,6 @@ def test_a_macrocycle_of_rigid_units_draws_as_one_closed_polygon(s):
     assert (d['ovl61'], d['crs'], d['aob']) == (0, 0, 0)
 
 
-@pytest.mark.xfail(strict=False, reason='a convention the cascade does not yet keep')
 def test_porphine_is_fourfold():
     mol = smiles(PORPHINE)
     plane = chython_layout(mol)
@@ -691,7 +658,6 @@ def test_porphine_is_fourfold():
     assert max(r) - min(r) < 1e-6
 
 
-@pytest.mark.xfail(strict=False, reason='a convention the cascade does not yet keep')
 def test_a_ring_branch_bisects_the_outside_angle_of_its_atom():
     mol = smiles(CALIXARENE)
     plane = chython_layout(mol)
@@ -713,7 +679,6 @@ def test_a_ring_branch_bisects_the_outside_angle_of_its_atom():
     assert seen == 8
 
 
-@pytest.mark.xfail(strict=False, reason='a convention the cascade does not yet keep')
 @pytest.mark.parametrize('s, x', [('CC1=CC=C(C=C1)C(C2C(=O)O[Sn](OC3=CC=CC=C3C=N2)(C4=CC=CC=C4)C5=CC=CC=C5)O',
                                    29)])                                                        # PubChem 16713265
 def test_a_pendant_hexagon_turns_onto_its_bond(s, x):
@@ -723,7 +688,6 @@ def test_a_pendant_hexagon_turns_onto_its_bond(s, x):
     assert all(abs(g - 120) < 2 for g in _gaps(mol, plane, x))
 
 
-@pytest.mark.xfail(strict=False, reason='a convention the cascade does not yet keep')
 def test_a_saturated_bridge_of_two_units_holds_120_degrees():
     mol = smiles('C1C2=CC(=CC=C2)CC3=CC(=CC=C3)CC4=CC=CC(=C4)CC5=CC=CC1=C5')        # the calix[4]arene core
     plane = chython_layout(mol)
@@ -735,11 +699,12 @@ def test_a_saturated_bridge_of_two_units_holds_120_degrees():
     assert (d['ovl61'], d['crs'], d['aob']) == (0, 0, 0)
 
 
-@pytest.mark.xfail(strict=False, reason='a convention the cascade does not yet keep')
 @pytest.mark.parametrize('s', [
     'C1COCCOCCOCCOCCO1',                                    # PubChem 36336: 15-crown-5
-    'C1CCCCCCCCCCCCCC1',                                    # PubChem 9200: cyclopentadecane
-    'C1CCCCCCCCCCCC(C)CC1',                                 # methylcyclopentadecane: the spike turns inward
+    pytest.param('C1CCCCCCCCCCCCCC1',                       # PubChem 9200: cyclopentadecane
+                 marks=pytest.mark.xfail(raises=AssertionError, reason='cyclopentadecane has a sharp corner')),
+    pytest.param('C1CCCCCCCCCCCC(C)CC1',                    # methylcyclopentadecane
+                 marks=pytest.mark.xfail(raises=AssertionError, reason='methylcyclopentadecane has an inward corner')),
 ])
 def test_an_odd_macrocycle_has_no_spike(s):
     mol = smiles(s)
@@ -757,7 +722,6 @@ def test_an_odd_macrocycle_has_no_spike(s):
     assert (d['ovl61'], d['crs'], d['aob']) == (0, 0, 0)
 
 
-@pytest.mark.xfail(strict=False, reason='a convention the cascade does not yet keep')
 @pytest.mark.parametrize('s', [
     'C[C@]12CC[C@H]3[C@H]([C@@H]1CC[C@@H]2O)CCC4=CC(=O)CC[C@]34C',      # PubChem 6013: testosterone
     'C[C@H](CCCC(C)C)[C@H]1CC[C@@H]2[C@@]1(CC[C@H]3[C@H]2CC=C4[C@@]3(CC[C@@H](C4)O)C)C',    # PubChem 5997
@@ -778,7 +742,6 @@ def test_a_five_ring_of_a_macrocycle_unit_is_regular():
     assert _polygon_rmsd([plane[x] for x in ring]) < .01
 
 
-@pytest.mark.xfail(strict=False, reason='a convention the cascade does not yet keep')
 def test_two_fused_five_rings_are_both_regular():
     # PubChem 21597303: a dioxolane on the furanose of a 6-5-5 block
     mol = smiles('C[C@@H]([C@@H]1[C@@H]2[C@@H]([C@@H]3[C@H](O2)OC(O3)(C)C)OC(O1)(C)C)O[Si](C)(C)C(C)(C)C')
@@ -834,7 +797,6 @@ def test_a_ribbon_macrocycle_is_redrawn_round():
     assert all(hypot(plane[b.n][0] - plane[b.m][0], plane[b.n][1] - plane[b.m][1]) < 1.1 * L for b in mol.bonds())
 
 
-@pytest.mark.xfail(strict=False, reason='a convention the cascade does not yet keep')
 def test_a_fullerene_is_a_sphere_seen_down_a_pentagon():
     mol = smiles(C60)
     rank = mol.canonical_order()
@@ -846,7 +808,6 @@ def test_a_fullerene_is_a_sphere_seen_down_a_pentagon():
     assert perm(mol, chython_layout, k=3) == 0
 
 
-@pytest.mark.xfail(strict=False, reason='a convention the cascade does not yet keep')
 def test_a_small_cage_stays_planar():
     mol = smiles('C12C3C4C5C1C6C7C2C8C3C9C4C1C5C6C2C7C8C9C12')                 # dodecahedrane
     (atoms, rings), = ring_blocks(mol)
@@ -886,7 +847,6 @@ def test_a_ring_fused_to_a_nonagon_takes_an_edge_with_room_outside():
     assert not any(v > 1.2 * median and fused.intersection(k) for k, v in ls.items())  # the chord sits clear of them
 
 
-@pytest.mark.xfail(strict=False, reason='a convention the cascade does not yet keep')
 @pytest.mark.parametrize('s', [
     'CN1CC[C@]23[C@@H]4[C@H]1CC5=C2C(=C(C=C5)O)O[C@H]3[C@H](C=C4)O',                 # PubChem 5288826: morphine
     'CN1CCC23CCCCC2C1CC4=C3C=C(C=C4)OC',                                            # dextromethorphan, no stereo
@@ -903,7 +863,6 @@ def test_a_morphinan_takes_its_template(s):
     assert perm(mol, chython_layout, k=5) == 0
 
 
-@pytest.mark.xfail(strict=False, reason='a convention the cascade does not yet keep')
 @pytest.mark.parametrize('s', [
     'C1=CC2=CC3=CC=C(N3)C=C4C=CC(=N4)C=C5C=CC(=N5)C=C1N2',                          # PubChem 66868: porphine
     'CC1=C(C2=CC3=NC(=CC4=C(C(=C([N-]4)C=C5C(=C(C(=N5)C=C1[N-]2)C)C=C)C)C=C)C(=C3CCC(=O)O)C)CCC(=O)O.[Fe+2]',  # heme b
@@ -927,7 +886,6 @@ def test_a_porphyrin_is_the_square_of_its_template(s):
     assert (d['ovl61'], d['crs'], d['aob']) == (0, 0, 0)
 
 
-@pytest.mark.xfail(strict=False, reason='a convention the cascade does not yet keep')
 @pytest.mark.parametrize('s', [
     _TAXOL,                                                                             # PubChem 36314: paclitaxel
     _TAXOL.replace('NC(=O)C6=CC=CC=C6', 'NC(=O)OC(C)(C)C')[:-7] + 'O',                  # PubChem 148124: docetaxel
@@ -948,7 +906,6 @@ def test_a_taxane_keeps_ring_a_regular_and_its_gem_dimethyl_in_ring_b(s):
     assert (d['ovl61'], d['crs'], d['aob']) == (0, 0, 0)
 
 
-@pytest.mark.xfail(strict=False, reason='a convention the cascade does not yet keep')
 @pytest.mark.parametrize('s', [
     'C[C@@H]1CC[C@H]2[C@H](C(=O)O[C@H]3[C@@]24[C@H]1CC[C@](O3)(OO4)C)C',               # PubChem 68827: artemisinin
     'C[C@@H]1CC[C@H]2[C@H]([C@@H](O[C@H]3[C@@]24[C@H]1CC[C@](O3)(OO4)C)OC)C',          # PubChem 68911: artemether
@@ -967,7 +924,6 @@ def test_an_artemisinin_draws_its_peroxide_inside_the_cycloheptane(s):
     assert perm(mol, chython_layout, k=5) == 0
 
 
-@pytest.mark.xfail(strict=False, reason='a convention the cascade does not yet keep')
 def test_strychnine_is_three_hexagons_and_a_pentagon_on_the_honeycomb():
     # PubChem 441071: strychnine
     mol = smiles('C1CN2CC3=CCO[C@H]4CC(=O)N5[C@H]6[C@H]4[C@H]3C[C@H]2[C@@]61C7=CC=CC=C75')
@@ -983,7 +939,6 @@ def test_strychnine_is_three_hexagons_and_a_pentagon_on_the_honeycomb():
     assert perm(mol, chython_layout, k=5) == 0
 
 
-@pytest.mark.xfail(strict=False, reason='a convention the cascade does not yet keep')
 def test_two_aryls_on_vicinal_atoms_stagger_clear_of_each_other():
     # PubChem 3598851: phenyl and dimethoxyphenol hang side by side from a succinimide's ring fusion
     mol = smiles('COC1=CC(=CC(=C1O)OC)C2C3=CCC4C(C3CC5C2(C(=O)N(C5=O)C6=CC(=CC=C6)Cl)C7=CC=CC=C7)C(=O)N(C4=O)'
@@ -997,7 +952,6 @@ def test_two_aryls_on_vicinal_atoms_stagger_clear_of_each_other():
     assert perm(mol, chython_layout, k=5) == 0
 
 
-@pytest.mark.xfail(strict=False, reason='a convention the cascade does not yet keep')
 def test_a_branch_leaves_its_siblings_their_slots():
     # PubChem 14240641: the isobutyl branch, grown first, leaves the carbamate oxygen its slot
     mol = smiles('CC(C)CC(CC(C=C)O)OC(=O)N(C)C')
@@ -1010,7 +964,6 @@ def test_a_branch_leaves_its_siblings_their_slots():
             assert min((v - u) % (2 * pi) for u, v in zip(a, a[1:] + a[:1])) > 119 * pi / 180, x
 
 
-@pytest.mark.xfail(strict=False, reason='a convention the cascade does not yet keep')
 def test_a_ring_s_branches_leave_each_other_their_slots():
     # PubChem 14441915: the imine's ring system grows first; the fluorine keeps its bisector on the aryl
     mol = smiles('C=CCOC1=C(C=C(C(=C1)N=C2N3CCCCC3CCS2)F)Cl')
@@ -1033,7 +986,6 @@ def test_a_norbornane_fused_to_a_ring_is_drawn_in_perspective(s):
     assert len(cage.atoms) == 7 and cage.gaps
 
 
-@pytest.mark.xfail(strict=False, reason='a convention the cascade does not yet keep')
 @pytest.mark.parametrize('s', ['C1C2=CC=CC=C2C3=CC=CC=C31', 'N1C2=CC=CC=C2C3=CC=CC=C31', 'O1C2=CC=CC=C2C3=CC=CC=C31'])
 def test_a_mirror_symmetric_ring_system_stands_on_its_axis(s):
     # fluorene, carbazole, dibenzofuran: atom 1 is on the mirror line, which is drawn vertical
@@ -1047,7 +999,6 @@ def test_a_mirror_symmetric_ring_system_stands_on_its_axis(s):
                    for y, (qx, qy) in plane.items())
 
 
-@pytest.mark.xfail(strict=False, reason='a convention the cascade does not yet keep')
 @pytest.mark.parametrize('s', ['C1CCCCCCC1', 'C1=CC=CC=CC=C1'])
 def test_an_octagon_stands_on_an_edge(s):
     # cyclooctane, cyclooctatetraene: two bonds vertical, two horizontal
@@ -1058,7 +1009,6 @@ def test_an_octagon_stands_on_an_edge(s):
     assert sum(d < .01 * L for d in dx) == sum(d < .01 * L for d in dy) == 2
 
 
-@pytest.mark.xfail(strict=False, reason='a convention the cascade does not yet keep')
 def test_the_rings_of_a_spiro_atom_face_opposite_ways():
     # spiro[4.5]decane: the bisectors of the spiro atom's two ring bonds on each side are one line
     mol = smiles('C1CCC2(C1)CCCCC2')
@@ -1086,7 +1036,6 @@ def test_five_terminal_ligands_are_a_regular_star(s):
                for y in mol.neighbors_of(x))
 
 
-@pytest.mark.xfail(strict=False, reason='a convention the cascade does not yet keep')
 @pytest.mark.parametrize('s', ['C1=CC2=C3C(=C1)C=CC3=CC=C2', 'C1CC2=CC=CC3=C2C1=CC=C3'])
 def test_a_peri_fused_pentagon_is_an_arc_of_unit_bonds_on_top(s):
     # acenaphthylene, acenaphthene: the naphthalene holds, the pentagon's free bond is horizontal above it
@@ -1100,10 +1049,13 @@ def test_a_peri_fused_pentagon_is_an_arc_of_unit_bonds_on_top(s):
     assert plane[a][1] == pytest.approx(plane[b][1], abs=.01 * L) and plane[a][1] > cy
 
 
-@pytest.mark.xfail(strict=False, reason='a convention the cascade does not yet keep')
-@pytest.mark.parametrize('s', ['C[C@H](CCCC(C)C)[C@H]1CC[C@@H]2[C@@]1(CC[C@H]3[C@H]2CC=C4[C@@]3(CC[C@@H](C4)O)C)C',
-                               'C[C@]12CC[C@H]3[C@H]([C@@H]1CC[C@@H]2O)CCC4=CC(=O)CC[C@]34C',
-                               'C[C@]12CC[C@H]3[C@H]([C@@H]1CC[C@@H]2O)CCC4=C3C=CC(=C4)O'])
+@pytest.mark.parametrize('s', [
+    pytest.param('C[C@H](CCCC(C)C)[C@H]1CC[C@@H]2[C@@]1(CC[C@H]3[C@H]2CC=C4[C@@]3(CC[C@@H](C4)O)C)C',
+                 marks=pytest.mark.xfail(raises=AssertionError,
+                                         reason='cholesterol tilts past the ring orientation tolerance')),
+    'C[C@]12CC[C@H]3[C@H]([C@@H]1CC[C@@H]2O)CCC4=CC(=O)CC[C@]34C',
+    'C[C@]12CC[C@H]3[C@H]([C@@H]1CC[C@@H]2O)CCC4=C3C=CC(=C4)O',
+])
 def test_a_steroid_lies_horizontal_ring_a_on_the_left(s):
     # cholesterol, testosterone, estradiol: ring A left of ring D, the A-D axis nearer horizontal than 30 degrees
     mol = smiles(s)
@@ -1117,7 +1069,6 @@ def test_a_steroid_lies_horizontal_ring_a_on_the_left(s):
     assert ax < dx and abs(dy - ay) < tan(radians(30)) * (dx - ax)
 
 
-@pytest.mark.xfail(strict=False, reason='a convention the cascade does not yet keep')
 @pytest.mark.parametrize('s', [
     'CC(C)(C)CC(C)(C)OP(=O)(OC)OC(C)(C)CC(C)(C)C',          # PubChem 14324920
     'CC1=CN(C(=O)NC1=O)[C@H]2C[C@@H]([C@H](O2)CO)O'])      # thymidine, PubChem 5789
@@ -1133,7 +1084,6 @@ def test_a_long_drawing_lies_horizontal(s):
     assert abs(degrees(atan2(2 * xy, xx - yy) / 2)) < 15
 
 
-@pytest.mark.xfail(strict=False, reason='a convention the cascade does not yet keep')
 def test_a_corrin_is_mirror_symmetric_about_its_direct_bond():
     # cyanocobalamin, PubChem 5311498: the corrin's axis runs through its A-D bond and the opposite meso carbon
     mol = smiles(
@@ -1157,7 +1107,6 @@ def test_a_corrin_is_mirror_symmetric_about_its_direct_bond():
         assert min(hypot(rx - plane[y][0], ry - plane[y][1]) for y in core) < .05 * L
 
 
-@pytest.mark.xfail(strict=False, reason='a convention the cascade does not yet keep')
 def test_a_relaxed_drawing_taller_than_wide_turns_level():
     # NAD+, PubChem 5892: regularizing the furanoses swings the diphosphate chain off the lattice pose
     plane = chython_layout(smiles('C1=CC(=C[N+](=C1)[C@H]2[C@@H]([C@@H]([C@H](O2)COP(=O)([O-])OP(=O)(O)OC[C@@H]3'
@@ -1173,7 +1122,6 @@ def _rmsd(plane, ring):
     return _polygon_rmsd([plane[x] for x in ring])
 
 
-@pytest.mark.xfail(strict=False, reason='a convention the cascade does not yet keep')
 def test_a_substituent_turns_with_its_ring_atom():
     mol = smiles('Cn1ccc2ccccc21')
     plane = chython_layout(mol)
@@ -1183,7 +1131,6 @@ def test_a_substituent_turns_with_its_ring_atom():
     assert defects(mol, plane)['ovl61'] == 0
 
 
-@pytest.mark.xfail(strict=False, reason='a convention the cascade does not yet keep')
 def test_a_fused_pentagon_turns_its_squeezed_branch_onto_the_exit():
     # PubChem 27591152: an N-alkyl indole-2-carboxamide; the pyrrole ring held off a pentagon by its N branch
     mol = smiles('CC1(COCN1C(=O)C2=CC3=CC=CC=C3N2C[C@@H]4CCCN4CC5=CC(=CC=C5)C(F)(F)F)C')
@@ -1193,14 +1140,12 @@ def test_a_fused_pentagon_turns_its_squeezed_branch_onto_the_exit():
     assert ls == pytest.approx([L] * 5, rel=.03)
 
 
-@pytest.mark.xfail(strict=False, reason='a convention the cascade does not yet keep')
 def test_a_clean_layout_logs_nothing():
     log = []
     chython_layout(smiles('c1ccc2[nH]ccc2c1'), log=log)
     assert log == []
 
 
-@pytest.mark.xfail(strict=False, reason='a convention the cascade does not yet keep')
 def test_a_fused_pentagon_carrying_a_spiro_ring_is_regular():
     mol = smiles('C1CCC2(C1)CCC1=CC=CC=C12')                # spiro[cyclopentane-1,1'-indane]
     plane = chython_layout(mol)
@@ -1208,7 +1153,6 @@ def test_a_fused_pentagon_carrying_a_spiro_ring_is_regular():
     assert _rmsd(plane, five) < 1e-6
 
 
-@pytest.mark.xfail(strict=False, reason='a convention the cascade does not yet keep')
 @pytest.mark.parametrize('s', ['CC1(C)CCCCC1', 'CC1(C)CCCC1', 'OC1(CCN(C)CC1)C1=CC=C(Cl)C=C1'])
 def test_two_branches_of_a_ring_atom_split_its_outside_gap_in_thirds(s):
     mol = smiles(s)
@@ -1220,7 +1164,6 @@ def test_two_branches_of_a_ring_atom_split_its_outside_gap_in_thirds(s):
     assert gaps[2] - gaps[0] < 1e-6 and gaps[3] < pi
 
 
-@pytest.mark.xfail(strict=False, reason='a convention the cascade does not yet keep')
 def test_a_ring_straight_on_the_lattice_turns_its_branch_outward():
     # PubChem 49276653: the diazepane's N is straight on the lattice, its chain outside; regular, the chain stays out
     mol = smiles('CC(C)CCOCCN1CCCN2CCCC2C1')
@@ -1230,7 +1173,6 @@ def test_a_ring_straight_on_the_lattice_turns_its_branch_outward():
     assert defects(mol, plane)['ovl61'] == 0
 
 
-@pytest.mark.xfail(strict=False, reason='a convention the cascade does not yet keep')
 @pytest.mark.parametrize('s', [
     'COC1=CC(=CC(=C1OC)OC)C(=O)N(CC2=CC=CC=C2)C3=NC4=C(S3)C=CC=C4SC',                 # PubChem 41679762
     'CC(C)(C)OC(=O)N[C@H](CC1=CC=C(C=C1)[N+](=O)[O-])CC(=O)[O-]',                     # PubChem 7021580
@@ -1246,7 +1188,6 @@ def test_a_straight_chain_atom_bends_where_it_has_room(s):
     assert (d['ovl61'], d['crs'], d['aob']) == (0, 0, 0)
 
 
-@pytest.mark.xfail(strict=False, reason='a convention the cascade does not yet keep')
 def test_a_straight_atom_stretches_a_bond_to_bend_120_degrees():
     # PubChem 14240641: the isobutyl CH2 has no room for 120 degrees at one bond, only at a stretched one
     mol = smiles('CC(C)CC(CC(C=C)O)OC(=O)N(C)C')
@@ -1258,7 +1199,6 @@ def test_a_straight_atom_stretches_a_bond_to_bend_120_degrees():
     assert (d['ovl61'], d['crs'], d['aob']) == (0, 0, 0)
 
 
-@pytest.mark.xfail(strict=False, reason='a convention the cascade does not yet keep')
 @pytest.mark.parametrize('s', ['C1CCC(C1)C1=CC=CC=C1','C1CCCC(CC1)C1=CC=CC=C1', 'C1=NN=NN1C1CCCC1'])
 def test_a_ring_fused_to_nothing_is_regular_at_one_bond(s):
     mol = smiles(s)
@@ -1267,7 +1207,6 @@ def test_a_ring_fused_to_nothing_is_regular_at_one_bond(s):
     assert max(ls) - min(ls) < 1e-6
 
 
-@pytest.mark.xfail(strict=False, reason='a convention the cascade does not yet keep')
 def test_an_ester_carbon_crowded_to_one_side_spreads_its_bonds():
     # PubChem 10033120: a peracetylated lactoside; two acetyl carbons carry all three bonds within 240 degrees
     mol = smiles('CCN(CC)C(=S)S[C@H]1[C@@H]([C@H]([C@@H]([C@H](O1)COC(=O)C)O[C@H]2[C@@H]([C@H]([C@@H]([C@H](O2)'
@@ -1278,7 +1217,6 @@ def test_an_ester_carbon_crowded_to_one_side_spreads_its_bonds():
     assert (d['ovl61'], d['crs'], d['aob']) == (0, 0, 0)
 
 
-@pytest.mark.xfail(strict=False, reason='a convention the cascade does not yet keep')
 @pytest.mark.parametrize('s', ['c1ccc2c(c1)[nH]c1ccccc12', 'C1c2ccccc2-c2ccccc21', 'c1ccc2c(c1)oc1ccccc12',
                                'O=C1c2ccccc2-c2ccccc21', 'CC1(C)c2ccccc2-c2ccc(N)cc21', 'CC(=O)OCC1c2ccccc2-c2ccccc21'])
 def test_a_ring_fused_on_two_bonds_is_regular(s):
@@ -1290,7 +1228,6 @@ def test_a_ring_fused_on_two_bonds_is_regular(s):
     assert (d['ovl61'], d['crs'], d['aob']) == (0, 0, 0)
 
 
-@pytest.mark.xfail(strict=False, reason='a convention the cascade does not yet keep')
 @pytest.mark.parametrize('s', [
     'C[C@]12CCC(=O)N(C1CCC3C2CC[C@]4(C3CC[C@]4(C#CCCCI)O)C)C',                         # PubChem 44266403
     'C[C@]12CC[C@H]3[C@H]([C@@H]1CC[C@]2(C#C)O)CCC4=C3C=CC(=C4)O',                     # ethinylestradiol, CID 5991
@@ -1303,10 +1240,10 @@ def test_a_pentagon_atom_carrying_two_branches_is_regular_with_them_on_the_third
     assert (d['ovl61'], d['crs'], d['aob']) == (0, 0, 0)
 
 
-@pytest.mark.xfail(strict=False, reason='a convention the cascade does not yet keep')
 @pytest.mark.parametrize('s', [
-    'CCOC(=O)N(CC1=C(C=C(C=C1)OC)OC)C[C@@]2(CC[C@@H]3[C@@]2(CCC=C(CC[C@@H](CC4=CC(=C3C=C4)C(=O)C5=CC=CC=C5C6=CC=CC=C6)'
-    'O)C)C)O',                                                                          # PubChem 6728223
+    pytest.param('CCOC(=O)N(CC1=C(C=C(C=C1)OC)OC)C[C@@]2(CC[C@@H]3[C@@]2(CCC=C(CC[C@@H](CC4=CC(=C3C=C4)'
+                 'C(=O)C5=CC=CC=C5C6=CC=CC=C6)O)C)C)O',                                # PubChem 6728223
+                 marks=pytest.mark.xfail(raises=AssertionError, reason='one atom overlaps a bond')),
     'CCN[C@@H](CC1=CC=C(C=C1)O)CN[C@@H](CC2=CC=C(C=C2)O)CN[C@@H](CC3=CC=CC=C3)CN4CCC[C@H]4CN[C@@H](CN5CCC[C@H]5CN)'
     '[C@@H](C)O',                                                                       # PubChem 44415029
     # PubChem 44373163
@@ -1320,7 +1257,6 @@ def test_a_splayed_atom_whose_thirds_are_taken_turns_with_its_branches_about_its
     assert (d['ovl61'], d['crs'], d['aob']) == (0, 0, 0)
 
 
-@pytest.mark.xfail(strict=False, reason='a convention the cascade does not yet keep')
 @pytest.mark.parametrize('s', [
     'CC1(C)CC[C@]2(CC[C@]3(C)C(=CC[C@@H]4[C@@]5(C)CC[C@H](O)C(C)(C)[C@@H]5CC[C@]43C)[C@@H]2C1)C(=O)O',  # CID 10494
     # CID 10114

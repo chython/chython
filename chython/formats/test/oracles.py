@@ -1593,7 +1593,7 @@ def seed_of(key):
 
 
 def is_reaction(seed):
-    return '>' in seed.cxsmiles
+    return 'reaction_sides' in seed.features
 
 
 # ----------------------------------------------------------------------------------- chython's writers

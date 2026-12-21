@@ -150,10 +150,17 @@ DIALECT = {
         'why the inbound cell has nothing to recover and skips.',
 }
 
-#: Cells that are chython's own reading or writing to close, with the measurement that says what closes
-#: them.  Kept as claims rather than as a report file: a claim is rechecked on every run and fails the day
-#: it is fixed, which is how the finding reaches whoever fixed it.
-HANDOFF = {}
+DATIVE_HANDOFF = {
+    'cxsmiles': 'Chython writes its order-8 contact as `~`, which these readers interpret as a wildcard.',
+    'sdf': 'Chython writes CTfile type 8, which these readers interpret as a query bond or lose.',
+    'v2000': 'Chython writes CTfile type 8, which these readers interpret as a query bond or lose.',
+    'v3000': 'Chython writes CTfile type 8, which these readers interpret as a query bond or lose.',
+}
+
+#: The current export spellings lose coordination in these readers. A successful round trip invalidates
+#: the corresponding claim. The MRV cells still require the normal comparison.
+HANDOFF = {Cell('dative', fmt, toolkit, 'OUT', 'ammonia_borane'): reason
+           for fmt, reason in DATIVE_HANDOFF.items() for toolkit in ('rdkit', 'indigo', 'marvin')}
 
 #: Every claim, whichever kind.  A cell may not be in both.
 CLAIMS = {**DIALECT, **HANDOFF}
@@ -196,10 +203,7 @@ def classify_inbound(cell, written, parses):
 
 def classify_outbound(cell, written, parses):
     """What a reference reader recovers from chython's file: `(outcome, evidence)`."""
-    try:
-        text = write_once(written, 'chython', cell.fmt, seed_of(cell.seed))
-    except Exception as error:
-        return NOT_WRITTEN, f'chython has no {cell.fmt} spelling for {cell.seed}: {error}'
+    text = write_once(written, 'chython', cell.fmt, seed_of(cell.seed))
     mine = CHYTHON_PROBES[cell.feature](read_chython(text, cell.fmt))
     if not mine:
         return NOT_WRITTEN, f'chython wrote {cell.fmt} without the feature; nothing to recover'
@@ -216,11 +220,16 @@ def classify_outbound(cell, written, parses):
 
 
 def _assert(cell, outcome, evidence, versions):
+    if cell in HANDOFF:
+        expected = REFUSED if cell.toolkit == 'indigo' else ABSENT
+        assert outcome == expected, (f'{_id(cell)} with {cell.toolkit} at {versions[cell.toolkit]}: '
+                                     f'expected {expected}, got {outcome}. {HANDOFF[cell]}\n{evidence}')
+        return
     if outcome in (NOT_WRITTEN, DECLARED):
         skip(evidence)
-    if cell in CLAIMS:
+    if cell in DIALECT:
         assert outcome != RECOVERED, (
-            f'{_id(cell)} is claimed as {CLAIMS[cell]!r} and now round-trips.  Delete the claim -- a '
+            f'{_id(cell)} is claimed as {DIALECT[cell]!r} and now round-trips.  Delete the claim -- a '
             f'stale claim is a cell nobody measures.')
         return
     assert outcome == RECOVERED, (
@@ -248,16 +257,17 @@ def test_a_reference_reader_reads_chython_as_the_same_molecule(fmt, toolkit, see
     """Constitution before feature: formula, `/c` and `/h` from the reader's own InChI must match
     chython's.  A feature can survive a write the molecule does not, and that is the worse loss."""
     require(toolkit)
-    try:
-        text = write_once(written, 'chython', fmt, seed_of(seed_key))
-    except Exception as error:
-        skip(str(error))
+    text = write_once(written, 'chython', fmt, seed_of(seed_key))
     parsed = parse_once(parses, toolkit, fmt, text)
     if parsed.error is not None:
         skip(f'{toolkit} refused the file; the feature assertion records that: {parsed.error}')
     if parsed.skeleton is None:
         skip(f'{toolkit} states no InChI for {fmt}; the feature assertion still runs')
     mine = skeleton_of(molecule_to_inchi(container_of(read_chython(text, fmt))))
+    if Cell('dative', fmt, toolkit, 'OUT', seed_key) in HANDOFF and toolkit == 'marvin':
+        # Marvin's reading of the wildcard drops one hydrogen from each atom.
+        assert (mine, parsed.skeleton) == ('BH6N/c1-2/h1-2H3', 'BH4N/c1-2/h1-2H2')
+        return
     assert parsed.skeleton == mine, (
         f'{seed_key} in {fmt} with {toolkit} {oracle_versions[toolkit]}: chython wrote {mine}, '
         f'{toolkit} read {parsed.skeleton}\ncall: {parsed.evidence}\n'

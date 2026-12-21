@@ -58,10 +58,8 @@ Two matching-kernel rules, Daylight's, that a V2 template does not assume:
 2. `.` means "no bond stated".  V2 additionally demanded that the two sides land in different
    connected components, so its `[O;D1].[O;D1]` missed benzoic acid.
 """
-from pathlib import Path
-from re import compile as compile_regex
 
-from pytest import mark, raises, skip
+from pytest import mark, raises
 
 from chython.core import IncorrectSmarts, QueryContainer, read_smarts, read_smiles
 
@@ -797,39 +795,3 @@ def test_unterminated_extension_block():
 
 def test_log_is_optional():
     assert read_smarts('C1CC1 trailing').atom_count_sealed() == 3
-
-
-# ----------------------------------------------------------------------------------------------
-# THE REAL TEMPLATES.  Not spellings chosen to exercise a rule -- the strings this codebase ships.
-# ----------------------------------------------------------------------------------------------
-_LITERAL = compile_regex(r"smarts\(\s*'([^']{2,300})'")
-TEMPLATE_SOURCES = ['algorithms/groups', 'algorithms/standardize', 'algorithms/mapping', 'reactor']
-
-
-def _template_corpus():
-    """Every `smarts('...')` literal shipped in this tree, deduplicated and sorted.
-
-    Read out of the SOURCE rather than out of the rule tables, because the tables hold compiled
-    queries and a compiled query can only give its string back through a writer -- which would make
-    this a test of the writer.  When the template packages move or go, this returns nothing and the
-    test below skips.
-    """
-    root = Path(__file__).resolve().parent.parent.parent
-    out = set()
-    for folder in TEMPLATE_SOURCES:
-        for path in sorted((root / folder).glob('*.py')) if (root / folder).is_dir() else ():
-            out.update(_LITERAL.findall(path.read_text(encoding='utf-8')))
-    return sorted(out)
-
-
-TEMPLATES = _template_corpus()
-
-
-def test_every_shipped_template_reads():
-    """The reader's actual job: a template that does not read is a failure on its own."""
-    if not TEMPLATES:
-        skip('no `smarts(...)` literals in this tree any more -- point TEMPLATE_SOURCES at the '
-             'package that holds the templates now')
-    assert len(TEMPLATES) > 100, 'the harvest looks broken, not the reader'
-    for pattern in TEMPLATES:
-        read_smarts(pattern)

@@ -199,9 +199,8 @@ UNREACHED = (frozenset(('groups:44', 'groups:50')) | frozenset(gen.ADDED)
 def _cases():
     for raw, expected in DATA:
         if raw in NEEDS_INFERRED_RADICAL:
-            marks = [pytest.mark.xfail(strict=True, reason='V3 does not infer a radical from a '
-                                       'short bracket valence; see SPELLED_RADICAL')]
-        elif raw in NOT_A_SMILES_ROUNDTRIP:
+            continue  # covered below with the radical specified in CXSMILES
+        if raw in NOT_A_SMILES_ROUNDTRIP:
             marks = [pytest.mark.xfail(strict=True, reason='product carries an H_UNKNOWN sulfur the '
                                        'reader would give 0 H; asserted atom by atom instead')]
         else:

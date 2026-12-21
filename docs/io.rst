@@ -753,6 +753,11 @@ unchanged by all of them but ``h``:
 ``C:C`` is outside OpenSMILES — an aromatic bond between aliphatic atoms — so no rule says what
 hydrogen count it implies and readers differ. Stating the count makes every reader agree.
 
+Chython stores dative and ionic contacts as bond order 8. Its SMILES writer uses ``~`` for these
+contacts, and its molfile writers use CTfile type 8. Readers that interpret these spellings as query
+bonds can reject the structure or change its hydrogen count. The MRV interchange tests with
+Marvin recover ammonia borane's dative bond and molecular formula.
+
 ``r`` writes the same molecule a different way each call, which is what a training-set augmenter wants:
 
 .. testcode::

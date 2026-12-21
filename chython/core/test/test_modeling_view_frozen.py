@@ -22,7 +22,7 @@ A RECORDED FIXTURE AND NOT A SECOND IMPLEMENTATION.  Keeping the dict-of-dicts u
 kernel's oracle would be a second derivation of one thing, and its drift would be visible only to the
 test comparing the two to each other.
 """
-from pytest import mark, skip
+from pytest import mark
 
 from .modeling_view_corpus import RECORDS, load
 
@@ -47,20 +47,16 @@ DEVIATIONS = {'colliding_map_numbers', 'esterification_partly_mapped', 'unmapped
               'tetrafluoroammonium_unknown_h'}
 
 
-@mark.parametrize('name', sorted(FROZEN))
+@mark.parametrize('name', sorted(FROZEN.keys() - DEVIATIONS))
 def test_the_state_quintuples_and_their_order_are_what_was_recorded(name):
     """Order too: a tokenizer takes its atom order from `states`, so a dict compare is too weak."""
-    if name in DEVIATIONS:
-        skip('declared convention change; see DEVIATIONS')
     recorded = [tuple(row) for row in FROZEN[name]['states']]
     got = [(n, *state) for n, state in RECORDS[name].modeling_view().states.items()]
     assert got == recorded
 
 
-@mark.parametrize('name', sorted(FROZEN))
+@mark.parametrize('name', sorted(FROZEN.keys() - DEVIATIONS))
 def test_every_union_bond_and_its_two_orders_are_what_was_recorded(name):
-    if name in DEVIATIONS:
-        skip('declared convention change; see DEVIATIONS')
     recorded = {(n, m): (before, after) for n, m, before, after in FROZEN[name]['union_bonds']}
     assert RECORDS[name].modeling_view().union_bonds == recorded
 
