@@ -31,9 +31,8 @@ reader sees -- one asset per preceding block, no naming rule.
 | figure | `svg`    | `images/*.svg`  | `.. figure::` / `.. image::`  |
 | scene  | `xml`    | `scenes/*.html` | `.. raw:: html` with `:file:` |
 
-`to_svg` and `depict3d` are deterministic given a plane, so `--check` compares text rather than
-images -- but a plane the QuickJS layout computed is NOT bit-identical across hosts, so the comparison
-is `same_drawing` below and not equality.  `chython/test/test_doc_figures.py` runs it.
+Run `--check` on the host used to generate the assets. It compares markup with a numeric tolerance.
+The pytest checks validate asset references and render the samples on each host.
 """
 from pathlib import Path
 from re import compile as re_compile
@@ -192,44 +191,6 @@ def same_drawing(committed: str, rendered: str) -> float | None:
     return None if worst <= TOLERANCE else worst
 
 
-#: Every attribute whose value the plane decides.  `text-anchor` is one of them: which side of an atom
-#: its label sits on is a comparison between two coordinates, so it flips wherever the plane does.
-_PLACED = frozenset({'d', 'x', 'y', 'x1', 'y1', 'x2', 'y2', 'cx', 'cy', 'r', 'rx', 'ry', 'points',
-                     'transform', 'viewBox', 'width', 'height', 'text-anchor', 'dx', 'dy'})
-
-
-def same_content(committed: str, rendered: str) -> bool:
-    """Whether the two drawings state the same thing, with the geometry dropped.
-
-    What is left is what no host can disagree about: the element sequence, the text of every label, and
-    the attributes that are style rather than position.  A lost atom, a changed element, a dropped bond
-    or a recoloured one still fails; a fragment that converged elsewhere does not.
-
-    This is the comparison a host that did not render the committed file can make.  Measured on the
-    GitHub runners, two of the 54 figures differ across them by more than any usable tolerance --
-    `smirks-stereo-racemic.svg` by 0.2848 in 36 of its 770 numbers on Linux and Windows both, and
-    `smirks-masked.svg` by 0.6228 on Windows, which also drops a `text-anchor`.  The engine answers
-    `Math` from the platform's libm, so one fragment takes the other branch of a tie and lands about a
-    quarter of a bond away, and the label side goes with it.  Neither host is the reference: for the
-    first figure macOS is the odd one out and for the second Windows is.
-    """
-    committed_content = _content(committed)
-    # `None` on either side is not a match: two scenes nobody could parse are not thereby the same one
-    return committed_content is not None and committed_content == _content(rendered)
-
-
-def _content(svg: str) -> list | None:
-    """`svg` as `[(tag, style attributes, text), ...]` in document order, or `None` if it is not XML."""
-    from xml.etree.ElementTree import ParseError, fromstring
-
-    try:
-        root = fromstring(svg)
-    except ParseError:      # a scene is an HTML fragment, which only `same_drawing` speaks about
-        return None
-    return [(e.tag, tuple(sorted((k, v) for k, v in e.attrib.items() if k not in _PLACED)),
-             (e.text or '').strip()) for e in root.iter()]
-
-
 def body(kind: str, value: str) -> str:
     """What the committed file holds: an SVG verbatim, a scene inside a box that has a height."""
     if kind == 'scene':
@@ -250,7 +211,7 @@ def _gated(page: Path, line: int, condition: str, namespace: dict) -> bool:
         raise SystemExit(f'{page.name}:{line} has an unevaluable :skipif: -- {e!r}')
 
 
-def render(page: Path) -> dict[tuple[str, str], str | None]:
+def render(page: Path, *, runtime='quickjs') -> dict[tuple[str, str], str | None]:
     """`{(kind, name): file body}` for one page, by running its blocks in order in one namespace.
 
     `None` is an asset this host cannot draw: the block above it carries a `:skipif:` that holds, which
@@ -264,13 +225,13 @@ def render(page: Path) -> dict[tuple[str, str], str | None]:
     drawn: dict[tuple[str, str], str | None] = {}
     pending: dict[str, str] = {}                   # each kind's variable from the last block, if a string
     skipped = False                                # whether that last block is one this host skipped
-    was, runtime = getcwd(), get_js_runtime()
+    was, previous_runtime = getcwd(), get_js_runtime()
     with TemporaryDirectory() as scratch:
         try:
             chdir(scratch)                         # a sample that writes a file writes it here
             # The committed figures are QuickJS drawings, the runtime every install has: V8 draws the same
             # shapes but breaks some symmetric ties the other way, turning a fragment round.
-            set_js_runtime('quickjs')
+            set_js_runtime(runtime)
             for kind, payload, line, options in items(page):
                 if kind == 'code':
                     pending = {}
@@ -294,7 +255,7 @@ def render(page: Path) -> dict[tuple[str, str], str | None]:
                                      f'above it left no `{_ASSETS[kind].variable}` string')
         finally:
             chdir(was)
-            set_js_runtime(runtime)
+            set_js_runtime(previous_runtime)
     return drawn
 
 

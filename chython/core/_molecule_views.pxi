@@ -346,8 +346,6 @@ cdef class Atom:
                     and self._n == (<Atom> other)._n)
         return NotImplemented
 
-    __hash__ = None
-
     def __repr__(self):
         return 'Atom(%s, n=%d)' % (symbol_of(self._ptr()), int(self._n))
 
@@ -436,8 +434,6 @@ cdef class Bond:
             return (self._molecule is (<Bond> other)._molecule
                     and {self._n, self._m} == {(<Bond> other)._n, (<Bond> other)._m})
         return NotImplemented
-
-    __hash__ = None
 
     def __repr__(self):
         return 'Bond(%d, %d-%d)' % (self._ptr().order, int(self._n), int(self._m))

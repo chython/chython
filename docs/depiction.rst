@@ -192,14 +192,18 @@ Name one for a single call, or for the process:
     import chython
     from chython.depict import get_clean2d_engine, set_clean2d_engine
 
-    print(chython.clean2d_engine)             # the process default
+    previous_engine = get_clean2d_engine()
+    print(previous_engine)
 
     mol = smiles('c1ccccc1')
-    plane = mol.layout2d(engine='smilesdrawer')   # this call only
+    plane = mol.layout2d(engine='smilesdrawer')  # this call only
 
-    set_clean2d_engine('smilesdrawer')        # process-wide; validated at assignment
-    chython.clean2d_engine = 'smilesdrawer'   # the same setter, through the facade
-    print(get_clean2d_engine())
+    try:
+        set_clean2d_engine('smilesdrawer')      # process-wide
+        chython.clean2d_engine = 'smilesdrawer'  # the same setter through the facade
+        print(get_clean2d_engine())
+    finally:
+        set_clean2d_engine(previous_engine)
 
 .. testoutput::
 
@@ -1073,16 +1077,17 @@ to zoom. Cyclohexane in its ideal chair, where a flat figure is the wrong medium
     :file: scenes/chair.html
 
 ``docs/scenes/`` holds no markup a person wrote: ``python docs/figures.py`` regenerates each scene from the
-block above it exactly as it regenerates ``docs/images/``, and ``--check`` compares byte for byte.
+block above it, just as it regenerates the figures in ``docs/images/``.
 
 
 Regenerating the Figures
 ------------------------
 
-Every picture on this page is the ``svg`` variable of the sample above it, and every 3D scene the ``xml``
-variable, written out by ``python docs/figures.py``.  ``python docs/figures.py --check`` fails, naming the
-files, if a sample and its output have come apart -- which is how the pictures stay true to the code
-beside them.
+Every picture on this page comes from the sample's ``svg`` variable, and every 3D scene comes from
+its ``xml`` variable. On the host used to generate the figures, run ``python docs/figures.py --check``
+to compare the output with the committed files. The check requires the same markup and allows
+numeric differences of up to 0.01. Drawing coordinates and markup can vary across platforms, so
+the portable tests check that the samples render and that every committed asset is referenced.
 
 ======  ========  =================  =================================
 Asset   Variable  Committed as       Referenced by

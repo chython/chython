@@ -114,8 +114,12 @@ pip install chython
 The native 2D layout backend uses SmilesDrawer for components above 300 heavy atoms.
 QuickJS is included in the base install to support that fallback.
 
+Release wheels include the InChI library. To build with InChI support from source, use a
+checkout with the `INCHI` submodule initialized and CMake installed. Check availability
+with `chython.inchi_library_loaded()`.
+
 A plain install has **no numpy**, and that is deliberate — the base install is about 7.5 MB of runtime
-files, small enough for a serverless bundle. Reading and writing every format, `standardize()`,
+files, small enough for a serverless bundle. Format readers and writers, `standardize()`,
 `kekule()`, `thiele()`, `canonicalize()`, stereo, substructure matching, template application and
 depiction all work without it. What needs `chython[ml]` is the surface that answers a numpy array: the
 fingerprints, `atom_invariants`, `adjacency_matrix`, `distance_matrix`, the distance-derived graph

@@ -4086,20 +4086,17 @@ cdef int ensure_stereo_units_unmarked(Structure structure) except -1:
     direction, because an unmarked variant named at a handful of call sites cannot silently unmark a
     reader, whereas unmarked-by-default would have broken every caller not found by grep.
 
-    Not nogil, and the order of what it does is load-bearing: it reallocates the arena through
-    `structure_append` -> `PyMem_Realloc`, so every caller must invoke it *before* taking any
-    pointer into the arena buffer, and it must itself finish perceiving before it appends.  That
-    is why perception writes into a scratch block rather than into the segment: the record count
-    is not known until the walk is over, the segment cannot be sized before that, and a walk that
-    held arena pointers across the append would be walking freed memory.
+    Perception writes into a scratch block because the segment's size depends on the number of
+    units found. Publish the completed table once, even when two readers perceive it concurrently.
 
     The record region is one record per atom, which is exact rather than generous -- see the anchor
     no-collision invariant in the fragment comment, which `_stereo_emit` asserts and which this
     bound is the third consumer of.  The other three regions are one word or one byte per atom, and
     all four are carved from ONE block (RULES.md 5.2); `su_scratch_t` says which of them arrive zeroed.
     """
-    if structure_has(structure, SEG_STEREO_UNIT):
-        return 0
+    with cython.critical_section(structure):
+        if structure_has(structure, SEG_STEREO_UNIT):
+            return 0
     cdef uint32_t n = structure.header.atom_count
     cdef size_t slots = <size_t> n if n else 1
     cdef Py_ssize_t count = 0
@@ -4128,16 +4125,15 @@ cdef int ensure_stereo_units_unmarked(Structure structure) except -1:
         # perception takes, and an enforcement that cannot be observed is worse than one that is live
         # and covered.  A later kind that fills a record by hand would bypass both, so no kind may;
         # `_anchor_taken` is the one place outside the gate where the invariant is reasoned about.
-        structure_append(structure, SEG_STEREO_UNIT,
-                         SU_COUNT_HEADER + <size_t> count * sizeof(stereo_unit_t))
-        # every pointer taken AFTER the append that may have moved the buffer
-        (<uint32_t *> structure.segment(SEG_STEREO_UNIT))[0] = <uint32_t> count
-        (<uint32_t *> structure.segment(SEG_STEREO_UNIT))[1] = 0    # truncated: no search has run
-        (<uint32_t *> structure.segment(SEG_STEREO_UNIT))[2] = 0    # marked: `ensure_stereo_units`
-        (<uint32_t *> structure.segment(SEG_STEREO_UNIT))[3] = 0    # reserved
-        if count:
-            memcpy(structure_stereo_units(structure), scratch.units,
-                   <size_t> count * sizeof(stereo_unit_t))
+        with cython.critical_section(structure):
+            if structure_has(structure, SEG_STEREO_UNIT):
+                return 0
+            structure_append(structure, SEG_STEREO_UNIT,
+                             SU_COUNT_HEADER + <size_t> count * sizeof(stereo_unit_t))
+            (<uint32_t *> structure.segment(SEG_STEREO_UNIT))[0] = <uint32_t> count
+            if count:
+                memcpy(structure_stereo_units(structure), scratch.units,
+                       <size_t> count * sizeof(stereo_unit_t))
     finally:
         PyMem_Free(scratch.block)
     return 0

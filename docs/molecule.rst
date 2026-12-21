@@ -468,8 +468,9 @@ object is built:
 Nine of the view's fields are writable -- ``charge``, ``isotope``, ``radical`` (or ``is_radical``),
 ``implicit_h``, ``map_number``, ``stereo``, ``x``, ``y`` and ``xy`` -- and ``Bond.order`` is too. Each
 assignment goes through the molecule's own setter, so an edit journalled through a view is the same
-edit as one journalled through the container. Mutating the molecule through another handle invalidates
-the view. Subsequent property reads and writes through that view raise ``RuntimeError``.
+edit as one journalled through the container. When a committed edit advances the molecule's
+generation, views held before the edit become stale. A view that made an immediate edit stays
+current. Reading or writing an atom or bond field through a stale view raises ``RuntimeError``.
 
 .. testcode::
 
@@ -489,9 +490,8 @@ the view. Subsequent property reads and writes through that view raise ``Runtime
     1
     stale Atom view: the molecule was mutated
 
-Each writable field also has a scalar setter on the molecule, which is the form a loop wants, and two
-fields have only that spelling -- an atom's element and a bond's order carry consequences a plain
-assignment would hide:
+The molecule also provides setters for these fields. Change an atom's element with
+``set_element()`` and set both coordinates at once with ``set_xy()``.
 
 .. testcode::
 

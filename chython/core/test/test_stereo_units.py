@@ -17,12 +17,29 @@
 #  along with this program; if not, see <https://www.gnu.org/licenses/>.
 #
 import re
+from concurrent.futures import ThreadPoolExecutor
+from threading import Barrier
 
 import pytest
 
 from chython.core import MoleculeContainer, _core, read_smiles
 
 _SYMBOL = re.compile(r'[A-Z][a-z]?')
+
+
+def test_concurrent_readers_can_perceive_stereo_on_the_same_molecule():
+    fragment = 'CC(O)CO'
+    copies = 2000
+    expected = len(read_smiles(fragment).stereo_units()) * copies
+    molecule = read_smiles('.'.join([fragment] * copies))
+    ready = Barrier(8)
+
+    def count_units(_):
+        ready.wait()
+        return len(molecule.stereo_units())
+
+    with ThreadPoolExecutor(max_workers=ready.parties) as workers:
+        assert list(workers.map(count_units, range(ready.parties))) == [expected] * ready.parties
 
 
 def _symbols(atoms):

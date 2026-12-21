@@ -1,9 +1,10 @@
-"""Check local release archives against tracked source and declared package data."""
+"""Check local release archives against committed source and declared package data."""
 
 import argparse
 import re
 import subprocess
 import tarfile
+from io import BytesIO
 from pathlib import Path
 from stat import S_ISLNK
 from zipfile import ZipFile
@@ -24,9 +25,10 @@ NATIVE = re.compile(r'chython/core/(?:_core(?:\.[\w-]+)?\.(?:so|pyd)|libinchi\.(
 TEXT_SUFFIXES = {'.in', '.js', '.md', '.pxi', '.py', '.pyx', '.toml', '.tsv'}
 
 
-def source_members(config, wheel):
-    """Select shipped source and resources from the Git index."""
-    raw = subprocess.check_output(['git', 'ls-files', '-z', '--', 'chython', *sorted(SDIST_SOURCE)], cwd=ROOT)
+def committed_sources(config, revision, wheel):
+    """Read release inputs from one Git commit."""
+    raw = subprocess.check_output(['git', 'ls-tree', '-rz', '--name-only', revision, '--', 'chython',
+                                   *sorted(SDIST_SOURCE)], cwd=ROOT)
     tracked = set(raw.decode().split('\0'))
     modules = {
         name for name in tracked
@@ -42,9 +44,22 @@ def source_members(config, wheel):
         source |= SDIST_SOURCE | {
             name for name in tracked if name.startswith('chython/core/') and name.endswith(('.pyx', '.pxi'))
         }
-    if missing := source - tracked:
-        raise ValueError('untracked release inputs: ' + ', '.join(sorted(missing)))
-    return source
+    paths = source | {'LICENSE', 'README.md'}
+    if missing := paths - tracked:
+        raise ValueError('uncommitted release inputs: ' + ', '.join(sorted(missing)))
+    raw = subprocess.check_output(['git', 'archive', '--format=tar', revision, '--', *sorted(paths)], cwd=ROOT)
+    files = {}
+    with tarfile.open(fileobj=BytesIO(raw), mode='r:') as archive:
+        for member in archive:
+            if member.isdir():
+                continue
+            if not member.isfile():
+                raise ValueError(f'non-file release input: {member.name}')
+            with archive.extractfile(member) as stream:
+                files[member.name] = stream.read()
+    if missing := paths - files.keys():
+        raise ValueError('missing committed release inputs: ' + ', '.join(sorted(missing)))
+    return source, files
 
 
 def archive_members(path, version):
@@ -69,13 +84,15 @@ def archive_members(path, version):
                 yield member.name[len(prefix):], stream.read()
 
 
-def check(path, config):
+def check(path, config, revision):
     wheel = path.suffix == '.whl'
     version = config['project']['version']
-    source = source_members(config, wheel)
+    source, files = committed_sources(config, revision, wheel)
     metadata = SDIST_METADATA
     wheel_license = f'chython-{version}.dist-info/licenses/LICENSE'
+    descriptions = {'PKG-INFO', 'chython.egg-info/PKG-INFO'}
     if wheel:
+        descriptions = {f'chython-{version}.dist-info/METADATA'}
         metadata = {
             f'chython-{version}.dist-info/{name}'
             for name in ('METADATA', 'WHEEL', 'top_level.txt', 'RECORD')
@@ -87,15 +104,18 @@ def check(path, config):
             raise ValueError(f'duplicate member: {name}')
         seen.add(name)
         if name in source or wheel and name == wheel_license:
-            original = ROOT / ('LICENSE' if wheel and name == wheel_license else name)
-            if original.is_symlink():
-                raise ValueError(f'symlink in release inputs: {name}')
-            expected = original.read_bytes()
+            original = Path('LICENSE' if wheel and name == wheel_license else name)
+            expected = files[original.as_posix()]
             if original.suffix in TEXT_SUFFIXES or original.name.startswith('LICENSE'):
                 contents = contents.replace(b'\r\n', b'\n')
                 expected = expected.replace(b'\r\n', b'\n')
             if contents != expected:
-                raise ValueError(f'archive member differs from tracked release input: {name}')
+                raise ValueError(f'archive member differs from committed release input: {name}')
+        elif name in descriptions:
+            _, separator, description = contents.replace(b'\r\n', b'\n').partition(b'\n\n')
+            readme = files['README.md'].replace(b'\r\n', b'\n')
+            if not separator or description.rstrip(b'\n') != readme.rstrip(b'\n'):
+                raise ValueError(f'archive description differs from committed README.md: {name}')
         elif wheel and NATIVE.fullmatch(name):
             native.add(name)
         elif name not in metadata:
@@ -111,11 +131,12 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('archives', nargs='+', type=Path)
     args = parser.parse_args()
-    with (ROOT / 'pyproject.toml').open('rb') as stream:
-        config = tomllib.load(stream)
+    revision = subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=ROOT, text=True).strip()
+    project = subprocess.check_output(['git', 'show', f'{revision}:pyproject.toml'], cwd=ROOT)
+    config = tomllib.loads(project.decode('utf-8'))
     for path in args.archives:
         try:
-            check(path, config)
+            check(path, config, revision)
         except ValueError as exc:
             parser.error(f'{path.name}: {exc}')
 

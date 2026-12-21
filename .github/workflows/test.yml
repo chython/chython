@@ -81,6 +81,7 @@ jobs:
         chython/core/test/test_molecule.py
         chython/core/test/test_magic.py
         chython/core/test/test_cip_assign.py
+        chython/core/test/test_stereo_units.py
         chython/core/test/test_inchi.py
         chython/core/test/test_pach.py
         chython/chemistry/test/test_smarts.py
@@ -90,6 +91,8 @@ jobs:
         chython/test/test_release_build.py
         chython/test/test_libinchi_staging.py
         chython/test/test_optional_numpy.py
+        chython/test/test_doc_samples.py
+        chython/test/test_doc_figures.py
 
   oracles:
     if: github.event_name != 'pull_request'
