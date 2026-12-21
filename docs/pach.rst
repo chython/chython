@@ -219,37 +219,43 @@ a lossy record at all, and ``drop=`` says "I know" and logs nothing.
 Converting stored records to SMILES
 -----------------------------------
 
-Use ``smiles(unpach(record), spec='m')`` to convert a binary record with its atom maps. The default
-CXSMILES extensions carry radicals and enhanced stereo. For a reaction, use ``spec='m!c'`` to keep
-the participant order within each side as well. Reaction CXSMILES can renumber stereo collections
-because it uses a single namespace across the three sides.
+Use ``smiles(unpach(record), spec='mp')`` when Chython needs to read back the stored stereo and atom
+maps. For a reaction, use ``spec='mp!c'`` to keep the participant order within each side as well.
 
 .. testcode::
 
     from chython import pach, smiles, unpach
 
-    record = pach(smiles('[13CH3:42][O-:9]'))
-    text = smiles(unpach(record), spec='m')
+    record = pach(smiles('[CH3:42][C@H:7]([OH:9])[Cl:12] |o13:1|'))
+    text = smiles(unpach(record), spec='mp')
     restored = smiles(text)
     print(sorted(a.map_number for a in restored.atoms()))
+    print(sorted(restored.stereo_groups()))
 
 .. testoutput::
 
-    [9, 42]
+    [7, 9, 12, 42]
+    [(2, 13)]
 
-Explicit hydrogen atoms remain part of the graph, including their isotopes and maps. Implicit
-hydrogen counts and their pinned status can change. SMILES assigns atom IDs in text order, so
-standalone legacy molecule IDs can change too. Version 1 reaction records decode those IDs as
-atom maps. An empty binary molecule exports as an empty string, and the SMILES reader requires
+The ``p`` specifier adds a Chython ``chythonStereo`` atom property to the CXSMILES tail.
+Chython uses it to recover tetrahedral, double-bond and cumulene, allene, atropisomeric, helical and
+planar parities in their original reference frames. It also restores which parities were unset,
+which atom or axis belongs to each enhanced stereo group, the original group numbers within each
+reaction participant, and any up, down or either wedge stored by pach. When the property is present,
+it restores the original relative atom order and implicit hydrogen counts because both can change
+stereo perception. Stable IDs follow SMILES token order.
+
+For exchange using standard CXSMILES fields alone, use ``spec='m'``. The fields carry radicals,
+stereo configurations and enhanced stereo. A coordinate-free ``wU`` or ``wD`` describes a
+configuration. The drawing wedge, ambiguous atom-versus-axis group ownership and the original
+participant-local group numbers require Chython's atom property. Other toolkits can read the
+stereo conventions they support from the ordinary fields. See :doc:`stereo` for details.
+
+Explicit hydrogen atoms remain part of the graph, including their isotopes and maps. Coordinates
+are omitted. Outside the stereo property, implicit hydrogen counts can change. Their pinned status
+can also change. Standalone legacy molecule IDs can change too. Version 1 reaction records decode
+those IDs as atom maps. An empty binary molecule exports as an empty string, and the SMILES reader requires
 at least one atom for a molecule.
-
-Version 3 pach records can carry the coordinates and exact wedge marks of a drawing. CXSMILES
-exports stereochemical configurations, with its own wedge tokens for axes, helices and planar
-units. Its collection members use atom indices, which can be ambiguous when the same atoms own
-several stereo units. A change of atom order can also hide an atropisomer axis between two
-eight-membered Kekulé rings if both pivots become anchors for adjacent double bonds. Keep the
-binary record when you need these details. See :doc:`stereo` for the format limits.
-
 
 Versions 3 and 4
 ----------------

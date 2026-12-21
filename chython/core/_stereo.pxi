@@ -2215,6 +2215,50 @@ cdef struct su_scratch_t:
     uint32_t *queue         # ...and that walk's BFS queue, one slot per atom
 
 
+cdef bint _free_stereo_anchor(atom_t *atoms, uint32_t *ptr, halfedge_t *edges,
+                              stereo_unit_t *units, Py_ssize_t count, uint8_t *anchored,
+                              uint32_t slot, uint32_t *path) noexcept nogil:
+    """Move two-ended units to their other owners until `slot` is available."""
+    cdef Py_ssize_t steps = 0, index
+    cdef uint32_t old_slot, ref
+    cdef uint8_t unnamed
+    cdef stereo_unit_t *u
+    while anchored[slot]:
+        if steps == count:
+            return False
+        for index in range(count):
+            if units[index].anchor == slot:
+                break
+        else:
+            return False
+        slot = _stereo_partner_raw(atoms, ptr, edges, &units[index])
+        if slot == SU_NO_REF:
+            return False
+        path[steps] = <uint32_t> index
+        steps += 1
+
+    # Only change the table once the entire path reaches a free slot. Exchanging the two
+    # direction pairs is an even permutation, and the unnamed bits travel with the pairs.
+    while steps:
+        steps -= 1
+        u = &units[path[steps]]
+        old_slot = u.anchor
+        u.anchor = slot
+        ref = u.refs[0]
+        u.refs[0] = u.refs[2]
+        u.refs[2] = ref
+        ref = u.refs[1]
+        u.refs[1] = u.refs[3]
+        u.refs[3] = ref
+        unnamed = u.spare >> SU_UNNAMED_SHIFT
+        unnamed = ((unnamed & 3) << 2) | (unnamed >> 2)
+        u.spare = (u.spare & SU_FLAG_MASK) | (unnamed << SU_UNNAMED_SHIFT)
+        anchored[slot] = 1
+        slot = old_slot
+    anchored[slot] = 0
+    return True
+
+
 cdef Py_ssize_t _perceive_stereo_units(Structure structure, su_scratch_t *scratch) noexcept nogil:
     """Fill `scratch.units` with the molecule's stereo units and return how many there are; -1 on a
     collision (see `_stereo_emit`).
@@ -2494,20 +2538,13 @@ cdef Py_ssize_t _perceive_stereo_units(Structure structure, su_scratch_t *scratc
                 pivot = edges[k].to
                 other_pivot = i
                 if _anchor_taken(anchored, pivot):
-                    # Both pivots claimed.  This IS reachable, and rarely: an ortho-substituted
-                    # bi(cyclooctatetraenyl) whose two rings each alternate from the pivot gives each
-                    # pivot the LOWER terminal of its own ring double bond, so the cumulene pass
-                    # anchors at both pivots and the axis has nowhere left to go
-                    # (test_a_biaryl_of_eight_rings_can_lose_its_axis_to_both_pivots).  It is a
-                    # REFUSAL rather than an assertion because losing one candidate is a thing
-                    # perception is allowed to do and raising on a valid molecule is not.
-                    #
-                    # The principled fix is one more step of the same relocation: a cis/trans unit may
-                    # also anchor at EITHER terminal, so the colliding one moves to its own other
-                    # terminal and frees a pivot.  Deferred deliberately -- it turns anchor choice into
-                    # a cascade (the relocated unit may collide in turn), and the molecules that need
-                    # it are eight-ring biaryls, not chemistry anyone draws.
-                    continue
+                    # Both pivots can anchor ring double bonds after a SMILES reorders the atoms.
+                    # Keep the axis by moving an existing unit to the other end of its frame.
+                    if not _free_stereo_anchor(atoms, ptr, edges, out, count, anchored, pivot, queue):
+                        if not _free_stereo_anchor(atoms, ptr, edges, out, count, anchored, i, queue):
+                            continue
+                        pivot = i
+                        other_pivot = edges[k].to
             # Both ends already qualified inside the predicate; these two calls are what collects
             # the refs.  Kept separate so the heuristic stays in one function.  The anchor's pair
             # leads, which is what makes the relocation above meaning-preserving.
@@ -2990,7 +3027,7 @@ cdef inline int stereo_unit_owners(atom_t *atoms, uint32_t *ptr, halfedge_t *edg
     | Kind | Owners | Anchor |
     | --- | --- | --- |
     | SU_TETRA | the centre | the centre |
-    | SU_CIS_TRANS | the two chain terminals | the lower of them |
+    | SU_CIS_TRANS | the two chain terminals | either terminal |
     | SU_ALLENE | the two chain terminals | the chain's MIDPOINT, which is neither owner |
     | SU_ATROPISOMER | the two pivots | one pivot, and not always the lower (ruling F45) |
     | SU_HELICAL | the two fjord atoms, not bonded | one of them, and not always the lower |

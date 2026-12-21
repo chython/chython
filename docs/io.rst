@@ -723,6 +723,7 @@ something that is on by default; they combine in one string (``'mh'``, ``'h!b'``
 specifier  effect
 =========  ===============================================================
 ``m``      include atom map numbers
+``p``      preserve stored stereo for Chython read-back (see :doc:`pach`)
 ``h``      write implicit hydrogen counts explicitly
 ``a``      asymmetric ring closures
 ``A``      aromaticity on the bonds (``:``) instead of lowercase atoms
@@ -733,6 +734,10 @@ specifier  effect
 ``!z``     without charges
 ``!b``     without bond tokens
 =========  ===============================================================
+
+``p`` works on complete molecules and reactions. It requires CXSMILES, stereo, bond orders and
+charges. Combine it with ``m`` to keep atom maps and with ``!c`` on reactions to keep participant
+order. ``!e`` omits enhanced stereo groups even when ``p`` is used.
 
 Only the specifiers a given molecule can actually exercise change its string, so ethanol above is
 unchanged by all of them but ``h``:

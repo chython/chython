@@ -718,8 +718,6 @@ def test_an_atropisomer_group_is_a_fixed_point_of_three_write_read_cycles():
     every cycle while still writing the tail (note 4 at the top of `_smiles_write.pxi`).  The axis
     configuration itself travels as the tail's wedge.
 
-    Diiodo, not the iodo/methyl twin: that one's canonical Kekule form puts both pivots on ring double
-    bonds, where the axis is lost (`test_a_biaryl_of_eight_rings_can_lose_its_axis_to_both_pivots`).
     """
     mol = read_smiles('C12=CC=CC=CC=C1I.IC1=CC=CC=CC=C12')
     with mol.edit() as e:

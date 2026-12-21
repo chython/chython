@@ -1028,20 +1028,8 @@ def test_a_biaryl_of_eight_rings_relocates_its_atropisomer_anchor():
     assert len(units) == 1 and units[0]['kind'] == 3 and units[0]['anchor'] == c[0]
 
 
-def test_a_biaryl_of_eight_rings_can_lose_its_axis_to_both_pivots():
-    """The other side of ruling F45's relocation: when BOTH pivots are taken, the axis is dropped.
-
-    The relocation above needs one free pivot. Join the two eight-rings at the atom each ring's
-    Kekule chain starts from -- atoms 0 and 8 -- and each pivot is the LOWER terminal of its own ring
-    double bond, so the cumulene pass anchors at both and the axis has nowhere to go. The shape is
-    REACHABLE, which is why this test exists. Both bond orientations of the rings are here because the
-    answer must not depend on which way round the Kekule chain is written.
-
-    What is asserted is the CURRENT behaviour, not the ideal one: perception is allowed to lose a
-    candidate, and the principled fix (relocate the colliding cis/trans unit to its own other
-    terminal) is a cascade that this branch does not build. If a later task builds it, this test
-    changes -- deliberately, with the axis appearing on one of the two pivots.
-    """
+def test_a_biaryl_of_eight_rings_relocates_a_double_bond_anchor():
+    """Both Kekulé orientations preserve the atropisomer axis and the eight ring double bonds."""
     hydrogens = [0, 0] + [1] * 6 + [0, 0] + [1] * 6 + [0, 0]
     for chain_from_the_pivot in (True, False):
         one, two = (_COT_ONE, _COT_TWO) if chain_from_the_pivot else (
@@ -1049,11 +1037,11 @@ def test_a_biaryl_of_eight_rings_can_lose_its_axis_to_both_pivots():
         m, a = _mol(atoms='C' * 16 + 'ClI', hydrogens=hydrogens,
                     bonds=one + two + [(0, 8, 1), (1, 16, 1), (9, 17, 1)])
         units = m.stereo_units()
-        # every ring double bond is a cis/trans unit and nothing else is emitted
-        assert {u['kind'] for u in units} == {1}
-        assert len(units) == 8
-        # both pivots are among the anchors -- that is precisely why the axis was refused
-        assert a[0] in {u['anchor'] for u in units} and a[8] in {u['anchor'] for u in units}
+        assert len(units) == len({u['anchor'] for u in units}) == 9
+        assert {u['owners'] for u in units if u['kind'] == 1} == {
+            tuple(sorted((a[i], a[j]))) for i, j, order in one + two if order == 2}
+        (axis,) = [u for u in units if u['kind'] == 3]
+        assert axis['owners'] == (a[0], a[8])
 
 
 # 1,1'-binaphthyl: two `_NAPHTHALENE_BONDS` rings, the second offset by ten, joined at the atoms

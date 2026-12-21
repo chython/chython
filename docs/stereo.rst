@@ -1571,6 +1571,12 @@ counterclockwise           WEDGE at the pivot written first, or DASH at the othe
                            and ``STEREOATROPCW``
 =========================  ==================================================================
 
+RDKit adopted this coordinate-free convention in release 2024.03.2.
+See the `RDKit implementation <https://github.com/rdkit/rdkit/pull/7301>`_ and the
+`RDKit Book example <https://www.rdkit.org/docs/RDKit_Book.html#interpreting-atropisomers-without-coordinates>`_.
+Chython's ``p`` SMILES specifier also preserves the original drawing wedge and its direction when
+they are stored in pach. See :doc:`pach`.
+
 A tail that also carries coordinates has its wedges logged ``smiles:cx-wedge-not-applied``, as does a
 wedge that names no axis.  Plain SMILES (``!x``) writes the atoms without the axis and logs LOST
 ``smiles:stereo-not-written``; MOL keeps the axis as a drawn wedge.
@@ -1711,6 +1717,8 @@ written anyway -- a token is never suppressed on a prediction -- and the axis is
 ``smiles:stereo-group-axis-ambiguous``: the index carries the collection, and which of that atom's two
 elements the collection is on is what it cannot carry.  ``C12=CC=CC=CC=C1I.CC1=CC=CC=CC=C12`` with its
 axis configured is the case, its pivots being atropisomer owners and ring cis/trans terminals at once.
+Chython's ``p`` specifier records the original group membership and restores it when Chython reads
+the string.
 
 .. testcode::
 

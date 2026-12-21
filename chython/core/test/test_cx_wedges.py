@@ -93,6 +93,25 @@ def test_plain_smiles_logs_the_axis_it_cannot_write():
     assert _rules(log) == ['smiles:stereo-not-written'], log
 
 
+def test_rdkit_book_coordinate_free_wedge_example():
+    Chem = importorskip('rdkit.Chem')
+    params = Chem.SmilesParserParams()
+    writer = Chem.SmilesWriteParams()
+    atrop_field = Chem.CXSmilesFields.CX_BOND_ATROPISOMER
+    for wedge, parity, expected in [('wU', 1, Chem.BondStereo.STEREOATROPCCW),
+                                    ('wD', 2, Chem.BondStereo.STEREOATROPCW)]:
+        text = f'CC1=CC=CC(I)=C1N1C(C)=CC=C1Br |{wedge}:7.7|'
+        mol = read_smiles(text)
+        assert mol.parity_of(_axis(mol)['anchor']) == parity
+        written = write_smiles(mol, 'p')
+        rdkit = Chem.MolFromSmiles(written, params)
+        assert rdkit is not None
+        assert sum('ATROP' in str(b.GetStereo()) for b in rdkit.GetBonds()) == 1
+        reference = Chem.MolFromSmiles(text, params)
+        assert expected in [b.GetStereo() for b in reference.GetBonds()]
+        assert Chem.MolToCXSmiles(reference, writer, atrop_field) == Chem.MolToCXSmiles(rdkit, writer, atrop_field)
+
+
 def _parity_of_conformer(text, rd):
     """chython's parity of the axis in RDKit's conformer `rd`, whose atoms are `text`'s in order."""
     mol = read_smiles(text.split(' ')[0])

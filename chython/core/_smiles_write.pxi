@@ -136,6 +136,7 @@ cdef struct smw_opts_t:
     bint bonds              # emit bond tokens at all
     bint charges            # emit charges
     bint cxsmiles           # append the CXSMILES tail
+    bint stored_stereo      # preserve exact pach stereo in a CXSMILES atom property
     bint asymmetric_closure  # write the bond token on the opening side of a closure only
     bint group_phase        # write each AND collection in its canonical phase; not a spec key
     bint meaning            # write the canonical meaning (`canonicalize_stereo_groups()`'s), not the
@@ -2554,7 +2555,7 @@ cdef str smw_label_text(bytes raw):
     return ''.join(out)
 
 
-cdef str smw_tail_text(tuple t, list fgroups=None, list wedges=None):
+cdef str smw_tail_text(tuple t, list fgroups=None, list wedges=None, list stored=None):
     """`(radicals, abs_atoms, and_groups, or_groups, labels)` as ` |...|`, or `''` when there is
     nothing.
 
@@ -2615,6 +2616,8 @@ cdef str smw_tail_text(tuple t, list fgroups=None, list wedges=None):
                 group.append(str(w[1]))
         if group:
             parts.append('ctu:' + ','.join(sorted(group, key=int)))
+    if stored:
+        parts.append('atomProp:' + ':'.join('%d.chythonStereo.%s' % pair for pair in stored))
     if fgroups:
         group = []
         for key in fgroups:
@@ -2626,14 +2629,14 @@ cdef str smw_tail_text(tuple t, list fgroups=None, list wedges=None):
 
 
 cdef int smw_cxsmiles(Structure structure, smw_scratch_t *s, smw_buf_t *b,
-                      dict groups, dict aliases, list wedges=None) except -1:
+                      dict groups, dict aliases, list wedges=None, list stored=None) except -1:
     """The ` |...|` tail into the buffer: `$...$` labels, `^1:` radicals, the three
     enhanced-stereo group forms and the axial wedges."""
     # BOUND TO A LOCAL FIRST.  `<char *> (...).encode()` casts a temporary whose last reference is
     # the cast itself, so the pointer is dangling before `smw_puts` reads it -- a use-after-free
     # that works in practice most of the time, which is the worst kind.
     cdef bytes tail = smw_tail_text(smw_tail_parts(structure, s, groups, aliases), None,
-                                    wedges).encode('ascii')
+                                    wedges, stored).encode('ascii')
     if not tail:
         return 0
     smw_puts(b, <const char *> tail, <size_t> len(tail))
@@ -2854,7 +2857,7 @@ cdef int smw_parse_spec(str spec, smw_opts_t *o) except -1:
     `''` canonical with everything on; `!s` no stereo; `!e` no enhanced stereo; `A` aromatic bonds
     rather than lowercase atoms; `m` atom mapping; `h` every hydrogen count explicit; `!b` no bond
     tokens; `!x` no CXSMILES; `!z` no charges; `a` asymmetric ring-closure bonds; `i` stored slot
-    order; `r` a random atom order.
+    order; `r` a random atom order; `p` preserve stored stereo in CXSMILES.
 
     `!s` AND `!e` ARE TWO WIDTHS OF ONE CUT, and `!s` is the wider: it drops the signs and the
     collections both, so `!e` under it selects nothing further.  `!e` alone keeps every sign and drops
@@ -2875,6 +2878,7 @@ cdef int smw_parse_spec(str spec, smw_opts_t *o) except -1:
     o.bonds = True
     o.charges = True
     o.cxsmiles = True
+    o.stored_stereo = False
     o.asymmetric_closure = False
     o.group_phase = True
     o.meaning = False
@@ -2906,6 +2910,8 @@ cdef int smw_parse_spec(str spec, smw_opts_t *o) except -1:
             o.bonds = not negate
         elif c == 'x':
             o.cxsmiles = not negate
+        elif c == 'p':
+            o.stored_stereo = not negate
         elif c == 'z':
             o.charges = not negate
         elif c == 'a':
@@ -2919,6 +2925,8 @@ cdef int smw_parse_spec(str spec, smw_opts_t *o) except -1:
     # after the loop, so that the refusal does not depend on which key was written first
     if o.random_order and not o.canonical:
         raise ValueError("format keys 'i' and 'r' both name the atom order and cannot be combined")
+    if o.stored_stereo and not (o.stereo and o.cxsmiles and o.bonds and o.charges):
+        raise ValueError("format key 'p' requires stereo, CXSMILES, bond orders and charges")
     return 0
 
 
@@ -2969,6 +2977,8 @@ def normalize_smiles_spec(str spec=''):
         out.append('A')
     if o.mapping:
         out.append('m')
+    if o.stored_stereo:
+        out.append('p')
     if o.hydrogens:
         out.append('h')
     if not o.bonds:
@@ -3602,12 +3612,14 @@ def write_smiles(MoleculeContainer molecule not None, str spec='', bint return_o
     o.wedges = o.cxsmiles
     if n == 0:
         return ('', ()) if return_order else ''
-    structure = smw_structure(molecule, &o, log)
+    cdef list standard_log = None if o.stored_stereo else log
+    structure = smw_structure(molecule, &o, standard_log)
 
     cdef smw_scratch_t s
     cdef smw_buf_t b
     cdef dict groups
     cdef object out
+    cdef str stored = ''
     cdef list order
     cdef atom_t *atoms
     cdef uint32_t i
@@ -3618,13 +3630,16 @@ def write_smiles(MoleculeContainer molecule not None, str spec='', bint return_o
     b.cap = 0
     b.oom = False
     try:
-        groups = smw_prepare(molecule, structure, &s, &o, NULL, NULL, log)
+        groups = smw_prepare(molecule, structure, &s, &o, NULL, NULL, standard_log)
         smw_emit(structure, &s, &b, &o, NULL)
-        if o.stereo:
+        if o.stereo and not o.stored_stereo:
             smw_report_axes(structure, &s, log)
         if o.cxsmiles:
+            if o.stored_stereo:
+                stored = smw_stored_stereo(molecule, s.out_idx, o.enhanced_stereo)
             smw_cxsmiles(structure, &s, &b, groups, molecule.aliases,
-                         smw_axis_wedges(structure, &s) if o.stereo else None)
+                         smw_axis_wedges(structure, &s) if o.stereo else None,
+                         [(0, stored)] if stored else None)
         if b.oom:
             raise MemoryError()
         out = b.data[:b.length].decode('ascii')
@@ -3654,7 +3669,7 @@ def write_smiles(MoleculeContainer molecule not None, str spec='', bint return_o
 
 cdef tuple smw_reaction_part(MoleculeContainer molecule, smw_opts_t *o, list log=None):
     """One molecule of a reaction: `(text, ids, tail parts, components, map numbers, wedges, bond
-    count)`, ids and map numbers both in WRITTEN order and the wedges in the molecule's own indices.
+    count, stored stereo)`, ids and maps in written order and wedge indices local to the molecule.
 
     A REACTION-SHAPED `write_smiles`.  The text carries no tail of its own and the tail comes back
     unformatted, which is the one thing `write_smiles` cannot answer: by the time it returns, its tail
@@ -3663,16 +3678,18 @@ cdef tuple smw_reaction_part(MoleculeContainer molecule, smw_opts_t *o, list log
     the same canonical writer as a molecule on its own.
     """
     molecule._require_clean()
-    cdef Structure structure = smw_structure(molecule, o, log)
+    cdef list standard_log = None if o.stored_stereo else log
+    cdef Structure structure = smw_structure(molecule, o, standard_log)
     cdef uint32_t n = structure.header.atom_count
     cdef uint32_t components = molecule.connected_components_count if n else 1
     if n == 0:
-        return ('', (), ([], [], {}, {}, []), 1, (), [], 0)
+        return ('', (), ([], [], {}, {}, []), 1, (), [], 0, '')
 
     cdef smw_scratch_t s
     cdef smw_buf_t b
     cdef dict groups
     cdef str out
+    cdef str stored = ''
     cdef list order, maps
     cdef tuple parts
     cdef list wedges = []
@@ -3686,17 +3703,19 @@ cdef tuple smw_reaction_part(MoleculeContainer molecule, smw_opts_t *o, list log
     b.cap = 0
     b.oom = False
     try:
-        groups = smw_prepare(molecule, structure, &s, o, NULL, NULL, log)
+        groups = smw_prepare(molecule, structure, &s, o, NULL, NULL, standard_log)
         smw_emit(structure, &s, &b, o, NULL)
         if b.oom:
             raise MemoryError()
         out = b.data[:b.length].decode('ascii')
-        if o.stereo:
+        if o.stereo and not o.stored_stereo:
             smw_report_axes(structure, &s, log)
         parts = smw_tail_parts(structure, &s, groups, molecule.aliases) if o.cxsmiles \
             else ([], [], {}, {}, [])
         if o.cxsmiles and o.stereo:
             wedges = smw_axis_wedges(structure, &s)
+        if o.stored_stereo:
+            stored = smw_stored_stereo(molecule, s.out_idx, o.enhanced_stereo)
         # re-borrowed after `smw_prepare`, which can append the stereo-unit segment and move the
         # buffer -- the same ruling `write_smiles` cites
         atoms = structure.atoms()
@@ -3708,7 +3727,7 @@ cdef tuple smw_reaction_part(MoleculeContainer molecule, smw_opts_t *o, list log
     finally:
         PyMem_Free(b.data)
         smw_scratch_free(&s)
-    return (out, tuple(order), parts, components, tuple(maps), wedges, bonds)
+    return (out, tuple(order), parts, components, tuple(maps), wedges, bonds, stored)
 
 
 cdef set smw_linked_molecules(list molecules):
@@ -3823,7 +3842,7 @@ def write_reaction_smiles(rxn not None, str spec='', list log=None):
     o.wedges = o.cxsmiles
 
     cdef list side_texts = []
-    cdef list radicals = [], abs_atoms = [], fgroups = [], labels = [], wedges = []
+    cdef list radicals = [], abs_atoms = [], fgroups = [], labels = [], wedges = [], properties = []
     cdef list and_pending = [], or_pending = []
     cdef uint32_t atom_base = 0, bond_base = 0, component_base = 0, components, i, j
     cdef list rows, keys, texts, group, order
@@ -3889,6 +3908,8 @@ def write_reaction_smiles(rxn not None, str spec='', list log=None):
                 smw_collect_groups(<dict> tail[3], maps, <int> atom_base, or_pending)
                 for key in <list> row[5]:
                     wedges.append((<int> key[0] + <int> atom_base, <int> key[1] + <int> bond_base, key[2]))
+                if row[7]:
+                    properties.append((atom_base, row[7]))
             component_base += components
             atom_base += <uint32_t> len(order)
             bond_base += <uint32_t> row[6]
@@ -3899,7 +3920,8 @@ def write_reaction_smiles(rxn not None, str spec='', list log=None):
     if o.cxsmiles:
         and_groups = smw_merge_groups(and_pending)
         or_groups = smw_merge_groups(or_pending)
-        return body + smw_tail_text((radicals, abs_atoms, and_groups, or_groups, labels), fgroups, wedges)
+        return body + smw_tail_text((radicals, abs_atoms, and_groups, or_groups, labels),
+                                    fgroups, wedges, properties)
     return body
 
 
@@ -4085,6 +4107,8 @@ def detached_smiles(MoleculeContainer molecule not None, cuts not None, str spec
     cdef smw_opts_t o
     cdef smw_cuts_t c
     smw_parse_spec(spec, &o)
+    if o.stored_stereo:
+        raise ValueError("format key 'p' requires a whole molecule or reaction")
     structure = smw_structure(molecule, &o, log)
     smw_build_cuts(molecule, cuts, reserve, &c)
 
@@ -4193,6 +4217,8 @@ def sticky_smiles(MoleculeContainer molecule not None, left=None, right=None, st
     cdef smw_opts_t o
     cdef smw_sticky_t k
     smw_parse_spec(spec, &o)
+    if o.stored_stereo:
+        raise ValueError("format key 'p' requires a whole molecule or reaction")
     o.cxsmiles = False
     structure = smw_structure(molecule, &o)
 

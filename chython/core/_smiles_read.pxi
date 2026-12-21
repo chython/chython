@@ -267,6 +267,8 @@ cdef struct smi_parse_t:
     uint32_t sg_marks      # enhanced stereo group marks the tail placed, so the apply can be skipped
     uint32_t cip_marks     # CIP descriptors the tail stated, likewise
     uint32_t wedge_marks   # bonds the tail's `wU:`/`wD:` fields name
+    uint32_t stored_at     # first byte of the chythonStereo atom property, or zero
+    uint32_t stored_end    # one past the last byte, or zero for a duplicate property
     uint32_t brace_axes    # the `{...}` tail's `C<i>,<j>=` axis configurations
     uint32_t open_atom[SMI_CLOSURES]
     uint32_t open_pos[SMI_CLOSURES]
@@ -312,6 +314,8 @@ cdef int smi_alloc(smi_parse_t *p, uint32_t n) except -1:
     p.sg_marks = 0
     p.cip_marks = 0
     p.wedge_marks = 0
+    p.stored_at = 0
+    p.stored_end = 0
     p.brace_axes = 0
     cdef uint32_t i
     for i in range(SMI_CLOSURES):
@@ -1433,6 +1437,35 @@ cdef int smi_cx_ctu(smi_parse_t *ps, uint32_t count, const char *s, uint32_t k, 
     return 0
 
 
+cdef bint smi_cx_stored_stereo(smi_parse_t *ps, uint32_t count, bytes block, uint32_t i,
+                               uint32_t end, object log) except -1:
+    cdef const char *s = <const char *> block
+    cdef uint32_t start, name, value, idx, owner, local = 0
+    cdef bint handled = False
+    while i < end:
+        start = i
+        while i < end and s[i] != 58:
+            i += 1
+        name = start
+        idx = smi_digits(s, i, &name, 10)
+        value = name + len(b'.chythonStereo.')
+        if name > start and value <= i and block[name:value] == b'.chythonStereo.':
+            owner = smi_cx_owner(ps, count, idx, &local)
+            if owner == count or local or ps[owner].stored_at or value == i:
+                log.append(mc_record('smiles:stored-stereo-invalid', (),
+                                     'expected one nonempty chythonStereo property on the first atom '
+                                     'of a molecule', mc_lost()))
+                if owner != count and not local:
+                    ps[owner].stored_at = value
+                    ps[owner].stored_end = 0
+            else:
+                ps[owner].stored_at = value
+                ps[owner].stored_end = i
+            handled = True
+        i += 1
+    return handled
+
+
 cdef int smi_cx(smi_parse_t *ps, uint32_t count, bytes block, object log,
                 bint f_handled) except -1:
     """Apply the CXSMILES tail.  Radicals, stereo groups and atom labels are applied; every other
@@ -1554,6 +1587,9 @@ cdef int smi_cx(smi_parse_t *ps, uint32_t count, bytes block, object log,
             smi_cx_wavy(ps, count, s, i + 2, j, block, i, log)
         elif c == 99 and block[i:i + 4] == b'ctu:':               # `ctu:` cis/trans unknown
             smi_cx_ctu(ps, count, s, i + 4, j, block, i, log)
+        elif c == 97 and block[i:i + 9] == b'atomProp:' and \
+                smi_cx_stored_stereo(ps, count, block, i + 9, j, log):
+            pass
         elif c == 111 or c == 38:                                 # `o<n>:` OR, `&<n>:` AND
             k = i + 1
             mult = smi_digits(s, j, &k, 4)
@@ -1908,24 +1944,34 @@ cdef int smi_read_h(smi_parse_t *p, object log) except -1:
     return 0
 
 
-cdef MoleculeContainer smi_build(smi_parse_t *p):
-    """One edit scope, one arena build.  Atoms in string order, so a stable id names its token."""
+DEF SMI_STEREO_ATOM_LEN = 3
+
+
+cdef MoleculeContainer smi_build(smi_parse_t *p, const unsigned char *source_atoms=NULL):
+    """Build from SMILES tokens or use the exact stereo export's order and hydrogen counts."""
     cdef MoleculeContainer mol = MoleculeContainer()
     cdef uint32_t i
+    cdef uint8_t implicit_h
     cdef smi_atom_t *a
     cdef smi_bond_t *b
     with mol.edit():
-        if p.chiral_count or p.dir_count or p.wedge_marks or p.brace_axes:
+        if p.chiral_count or p.dir_count or p.wedge_marks or p.brace_axes or p.stored_end:
             # `smi_stereo` writes parities into the SEALED arena -- a parity is read against the frame
             # perception derives, so the frame must exist first -- and a persistent segment is laid out
             # once.  So the segment is asked for HERE, where the layout is still open, on the same
             # condition `smi_parse_build` uses to decide whether to call `smi_stereo` at all.
             mol.request_parity()
         for i in range(p.n_atoms):
-            a = p.atoms + i
+            if source_atoms is NULL:
+                a = p.atoms + i
+                implicit_h = a.implicit_h
+            else:
+                a = p.atoms + _p3_u16(source_atoms)
+                implicit_h = source_atoms[2]
+                source_atoms += SMI_STEREO_ATOM_LEN
             a.sid = mol.add_atom(<int> a.element, charge=a.charge, isotope=a.isotope,
                                  radical=a.radical, map_number=a.map_number,
-                                 implicit_h=a.implicit_h)
+                                 implicit_h=implicit_h)
             if a.r_index:
                 mol.set_r_index(a.sid, a.r_index)
         for i in range(p.n_bonds):
@@ -3025,14 +3071,20 @@ cdef MoleculeContainer smi_parse_build(smi_parse_t *p, bytes src, bytes tail, ob
     offsets in the parse graph point into one or the other.  `brace` is the `{...}` tail's bond fields.
     """
     cdef list hlog
-    cdef MoleculeContainer mol
+    cdef MoleculeContainer mol = None
+    cdef MoleculeContainer restored = None
     # when promotion may run, the first hydrogen pass describes orders that may be replaced, so its
     # lines are held back until it is known whether they survive
     hlog = mylog if not p.promote_hint else []
     smi_read_h(p, hlog)
-    mol = smi_build(p)
-    if p.promote_hint and not smi_promote(p, mol, mylog):
-        mylog.extend(hlog)
+    if p.stored_end:
+        restored = smi_restore_stereo(p, tail[p.stored_at:p.stored_end], mylog)
+    if restored is None:
+        mol = smi_build(p)
+        if p.promote_hint and not smi_promote(p, mol, mylog):
+            mylog.extend(hlog)
+    else:
+        mol = restored
     if p.dative_arrows:
         # the order is stored, the arrow is not: nothing in the arena distinguishes a donor from an
         # acceptor, and `write_smiles` spells every order-8 bond `~`.  One line rather than silence,
@@ -3040,11 +3092,12 @@ cdef MoleculeContainer smi_parse_build(smi_parse_t *p, bytes src, bytes tail, ob
         mylog.append(mc_record('smiles:dative-arrow-direction-lost', (),
                                '%d dative bond(s) were written as an arrow; order 8 is stored but which '
                                'atom donates is not' % p.dative_arrows, mc_lost()))
-    if p.sg_marks or p.cip_marks or smi_brace_has(brace, 'B'):
-        smi_marks(p, mol, mylog, brace)
-    if p.chiral_count or p.dir_count or p.wedge_marks or p.brace_axes:
-        # after the groups, which edit, because this writes into the arena the edit leaves
-        smi_stereo(p, mol, mylog, brace)
+    if restored is None:
+        if p.sg_marks or p.cip_marks or smi_brace_has(brace, 'B'):
+            smi_marks(p, mol, mylog, brace)
+        if p.chiral_count or p.dir_count or p.wedge_marks or p.brace_axes:
+            # after the groups, which edit, because this writes into the arena the edit leaves
+            smi_stereo(p, mol, mylog, brace)
     smi_labels(p, src, tail, mol)
     return mol
 
