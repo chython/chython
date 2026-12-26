@@ -987,6 +987,28 @@ carbonyl. The neighbouring OR sign survives, and inverting that sign gives a dis
 
     True False C(N[C@@H](CC)C)=O |o1:2|
 
+Here a second formamido group makes the two arms at atom 6 constitutionally identical
+after canonicalization. With opposite configurations at atoms 4 and 8 they are mirror
+images, so atom 6 has a lowercase descriptor. With matching configurations the arms
+are identical and the middle sign disappears. Both amide drawings give the same result.
+
+.. testcode::
+
+    for middle, end in [('@', '@'), ('@@', '@'), ('@', '@@')]:
+        body = f'[C@H](C)[C{middle}H](O)[C{end}H](C)NC=O |a:3,5,7|'
+        a, b = (smiles(prefix + body) for prefix in ('O=CN', '[O-]C=[NH+]'))
+        for m in (a, b):
+            m.canonicalize()
+            m.assign_cip()
+        assert a == b and a.atom_cips() == b.atom_cips()
+        print(a.atom_cips(), a.stereo_groups())
+
+.. testoutput::
+
+    {4: 'R', 6: 'r', 8: 'S'} {(1, 0): [4, 6, 8]}
+    {4: 'R', 6: 's', 8: 'S'} {(1, 0): [4, 6, 8]}
+    {4: 'R', 8: 'R'} {(1, 0): [4, 8]}
+
 In a tertiary amide the nitrogen has no proton to transfer. When a source uses this dipolar
 spelling, call ``fix_resonance()`` explicitly before canonicalizing. Check the resulting stereo
 after the repair. Two equivalent formamido groups on one carbon remove the basis for a sign there.

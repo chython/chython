@@ -40,10 +40,11 @@ wedges are stored ones, as a file's are.
                 for (k, g), v in sorted(m.stereo_groups().items())] or ['no collection']
 
 
-    def grid(panels, columns=4, ids=False, cip=False):
-        """One figure of `(molecule, caption lines)` cells at one scale; the first caption line is bold.
-        `ids` numbers every atom, `cip` draws each stored R/S."""
-        style = DepictStyle.preset('screen')
+    def grid(panels, columns=4, ids=False, cip=False, style=None):
+        """Draw `(molecule, caption lines)` cells at one scale with the first caption line in bold.
+        `ids` numbers every atom, `cip` draws the stored CIP descriptors."""
+        if style is None:
+            style = DepictStyle.preset('screen')
         if cip:
             style = style.tuned(**{'atom.stereo_labels': True})
         scenes = []
@@ -102,9 +103,10 @@ stereogenic site. In this example the two equivalent walks describe the same ena
 The Cahn–Ingold–Prelog (CIP) rules rank ligands by their constitution and, where needed, isotope mass
 and other distinguishing features. At a tetrahedral centre, view the arrangement with the lowest
 priority ligand pointing away. The order from highest to third-highest priority is clockwise for
-*R* and counterclockwise for *S*. For butan-2-ol the priorities are OH, ethyl, methyl, then H. Chython's
-``assign_cip()`` assigns tetrahedral descriptors when rules 1a, 1b and 2 resolve the ranking.
-See the CIP examples in :doc:`molecule` for ties and for descriptors read from a file.
+*R* and counterclockwise for *S*. For butan-2-ol the priorities are OH, ethyl, methyl, then H.
+``assign_cip()`` also uses the configurations of other units to distinguish ligands when necessary.
+It uses lowercase ``r`` and ``s`` for pseudo-asymmetric centres.
+See `Meso forms and pseudo-asymmetric centres`_ for an example.
 
 .. testcode::
 
@@ -177,6 +179,8 @@ butane-2,3-diol. Reversing both signs gives the same racemate. Reversing only on
 
     def stereo_key(record):
         m = record.copy()
+        if m.stereo_truncated or m.identity_approximate:
+            raise ValueError('Stereo search limit reached on input')
         m.canonicalize_stereo_groups()
         if m.stereo_truncated or m.identity_approximate:
             raise ValueError('Stereo search limit reached')
@@ -920,8 +924,11 @@ pseudoephedrine becomes ephedrine.
 
 .. testcode::
 
+    import re
+
     def inverted(text):
-        return text.replace('@@', '#').replace('@', '@@').replace('#', '@')
+        """Swap the tetrahedral signs in these examples."""
+        return re.sub(r'@@?', lambda sign: '@' if sign[0] == '@@' else '@@', text)
 
     for kind in ('&1', 'o1'):
         drawn = f'C[C@H](NC)[C@@H](O)c1ccccc1 |{kind}:1,4|'
@@ -937,10 +944,6 @@ pseudoephedrine becomes ephedrine.
     {'C1C[C@@H]([C@H](O)CC1)O |a:2,3|'} False
 
 .. testcode::
-
-    def inverted(text):
-        return text.replace('@@', '#').replace('@', '@@').replace('#', '@')
-
 
     cells = []
     for name, text in [('butan-2-ol', 'C[C@H](O)CC |*1:1|'),
@@ -1067,11 +1070,13 @@ AND phase              each AND collection inverted into its canonical phase
 ids                    OR and AND ids numbered canonically per kind
 =====================  =====================================================================
 
-Ids and phases are read in the order ``str(mol)`` writes the result in, so its string read back is
-already canonical.  An inverted unit's stored wedges and its ``R``/``S`` are
-inverted with it; any other descriptor on it, and a wedge on a unit left unconfigured, are dropped and
-logged.  ``live_stereo_groups()`` is the labelling the rewrite would keep against the stored signs;
-the canonical form may hold an AND collection in its other phase to state fewer labels, as on
+Ids and phases follow the order in which ``str(mol)`` writes the result, so the string reads back
+in canonical form. Inverting a unit reverses its wedges. An ``R`` or ``S`` determined by constitution
+and isotope mass reverses with it. When a ranking depends on other configurations, Chython
+recomputes the stored descriptor even if only a neighbour changed phase. It drops and logs a
+descriptor the new phase cannot support and a wedge on a unit left unconfigured.
+``live_stereo_groups()`` gives the labelling the rewrite would keep against the stored signs.
+The canonical form may hold an AND collection in its other phase to state fewer labels, as on
 ``C[C@H](O)[C@H](O)[C@@H](O)C |&1:3,5|``, stored with C3 as ABS.
 
 Each changed atom is one INFO record on ``mol.log`` at stage ``stereo-groups``.  It is the last stage of
@@ -1159,16 +1164,13 @@ a collection over one centre                    live: ``|&1:0|`` is the meso for
 ``assign_cip()``                                R and S
 ==============================================  ==============================================================
 
-A **pseudo-asymmetric** centre carries two constitutionally equal ligands of opposite configuration, so it
-is stereogenic only while those two differ.  The pentane-2,3,4-triol handbook below enumerates one: its C3
-is ``r`` or ``s`` in the two meso forms and states nothing in the chiral pair.  ``assign_cip()`` gives such
-a centre no descriptor and logs ``cip:undecided`` (:doc:`molecule`).
+A **pseudo-asymmetric** tetrahedral centre has one pair of enantiomorphic ligands. For example,
+C3 of ribo-pentane-2,3,4-triol carries an OH, a hydrogen and two hydroxyethyl arms. Rule 5 ranks the
+``R`` arm above the ``S`` arm. Reflecting the whole molecule reverses both the local configuration
+and the order of those arms, so C3 keeps its lowercase descriptor. Inverting only C3 exchanges
+``r`` and ``s``. If both arms have the same configuration, C3 has no descriptor.
 
 .. testcode::
-
-    def inverted(text):
-        return text.replace('@@', '#').replace('@', '@@').replace('#', '@')
-
 
     MESO, L = '[C@@H]([C@@H](C(=O)O)O)(C(=O)O)O', '[C@@H]([C@H](C(=O)O)O)(C(=O)O)O'
     meso = smiles(MESO)
@@ -1190,19 +1192,53 @@ a centre no descriptor and logs ``cip:undecided`` (:doc:`molecule`).
 
 .. testcode::
 
-    triol = smiles('C[C@H](O)[C@H](O)[C@H](O)C')
-    triol.assign_cip()
+    ribo = 'C[C@H](O)[C@H](O)[C@H](O)C'
+    triol = smiles(ribo)
+    mirror = smiles(inverted(ribo))
+    for m in (triol, mirror):
+        m.assign_cip()
+        print(m.atom_cips())
+
+.. testoutput::
+
+    {2: 'S', 4: 's', 6: 'R'}
+    {2: 'R', 4: 's', 6: 'S'}
+
+The middle carbon is atom 4 in Chython's atom numbering. The chain locant C3 counts only carbons.
+
+.. testcode::
+
     cells = [(smiles(MESO), ['meso-tartaric acid', f'== inverted: {smiles(MESO) == smiles(inverted(MESO))}']),
              (smiles(L), ['L-tartaric acid', f'== inverted: {smiles(L) == smiles(inverted(L))}']),
              (meso, ['meso-tartaric acid', 'R, S']),
-             (triol, ['ribo-pentane-2,3,4-triol', 'C3 pseudo-asymmetric, no descriptor'])]
-    svg = grid(cells, columns=4, cip=True)
+             (triol, ['ribo-pentane-2,3,4-triol', 'C3 pseudo-asymmetric (s)'])]
+    style = DepictStyle.preset('screen').tuned(**{'label.annotation_rise': .24, 'label.pad': .20})
+    svg = grid(cells, columns=4, cip=True, style=style)
 
 .. figure:: images/stereo-meso.svg
-   :width: 640px
+   :width: 720px
 
-   meso- and L-tartaric acid against their inversions, and the stored descriptors of a meso form and of
-   a pseudo-asymmetric centre.
+   Tartaric acid and the triol illustrate two kinds of meso compound. The triol has a
+   pseudo-asymmetric centre at C3.
+
+The spiro carbon in 2,6-dichlorospiro[3.3]heptane has **two** pairs of paths whose
+priorities reverse on reflection. Those two exchanges cancel each other. The local
+configuration still reverses, so the descriptor at atom 4 changes from ``S`` to ``R``.
+The first drawing is the example in IUPAC's *Blue Book*, P-93.5.3.5 (record ``VS298``).
+
+.. testcode::
+
+    spiro = 'Cl[C@H]1C[C@@]2(C[C@@H](Cl)C2)C1'
+    left, right = smiles(spiro), smiles(inverted(spiro))
+    assert left != right
+    for m in (left, right):
+        m.assign_cip()
+        print(m.atom_cips())
+
+.. testoutput::
+
+    {2: 'R', 4: 'S', 6: 'R'}
+    {2: 'S', 4: 'R', 6: 'S'}
 
 
 Testing the symmetry
@@ -1268,8 +1304,8 @@ The four stereoisomers
 ~~~~~~~~~~~~~~~~~~~~~~
 
 The names use carbohydrate configurational prefixes. D and L are the two arabino enantiomers.
-The CIP column numbers the carbon chain from left to right in the displayed SMILES. Lowercase
-``r`` and ``s`` describe C3 chemically. Chython leaves those descriptors unassigned.
+The CIP column numbers the carbon chain from left to right in the displayed SMILES.
+``assign_cip()`` gives C3 a lowercase descriptor in the two meso forms.
 
 ==========  ============  ==================================  ======  =====================================
 Name        CIP           SMILES                              Chiral  C3
@@ -1289,11 +1325,12 @@ drawn with either sign at C3.
     ISOMERS = {'ribo': ('@', '@', '@'), 'xylo': ('@', '@@', '@'), 'D': ('@@', '@', '@'), 'L': ('@', '@', '@@')}
     NAME = {str(smiles(TRIOL % signs)): name for name, signs in ISOMERS.items()}
     assert len(NAME) == 4
+    expected = {'ribo': {2: 'S', 4: 's', 6: 'R'}, 'xylo': {2: 'S', 4: 'r', 6: 'R'},
+                'D': {2: 'R', 6: 'R'}, 'L': {2: 'S', 6: 'S'}}
     for name, signs in ISOMERS.items():
         m = smiles(TRIOL % signs)
         m.assign_cip()
-        expected = {'ribo': 'SR', 'xylo': 'SR', 'D': 'RR', 'L': 'SS'}[name]
-        assert m.atom_cips() == {2: expected[0], 6: expected[1]}
+        assert m.atom_cips() == expected[name]
 
 
     def isomer(signs):
@@ -1576,14 +1613,16 @@ Each meaning writes one string, no string names two meanings, and every string r
 the same enumeration over hexane-2,3,4,5-tetrol is ``test_no_string_states_two_meanings`` in
 ``chython/core/test/test_stereo_group_signs.py``.
 
-The search runs per block: a component with every component a chain of AND or OR groups joins it to.
-ABS joins nothing, since it states each member alone.  Blocks are independent: no OR choice, AND phase,
-reading of unlabelled signs or cleared unit reaches across two of them, so each block's least labelling
-is found apart and three copies of hexane-2,3,4,5-tetrol, twelve units, are three exact searches of
-four. The search considers at most five units and 65,536 candidate labellings per block, in a
-molecule of at most 1,000 atoms. A unit can count even if it is open in the drawing. If a block
-exceeds a limit, the fallback can leave two spellings of one meaning distinct. Check
-``identity_approximate`` and the ``stereo:identity-approximate`` entry in the rewrite log.
+Chython searches each block independently. A block comprises a connected component and any
+other components linked to it through AND or OR groups. ABS states each member separately.
+For example, three copies of hexane-2,3,4,5-tetrol with no shared group give three searches of
+four units each.
+
+For a block with symmetry, the search first identifies the pure stereoisomers obtained by
+setting every sign. It uses those identities to find which AND groups can give the drawn
+mixture, which sites can stay open and which OR groups reproduce the alternatives. Only
+labellings that preserve all readings of the unlabelled signs can be chosen. In the example
+below the same procedure handles both three and seven centres.
 
 .. testcode::
 
@@ -1593,17 +1632,46 @@ exceeds a limit, the fallback can leave two spellings of one meaning distinct. C
               'C[C@H](O)[C@H]([C@H]([C@H]([C@H]([C@H](O)[C@H](C)O)O)O)O)O |a:4,6,&1:7,&2:1,&3:5,&4:9,&5:3|')]
     cells = []
     for name, left, right in pairs:
-        one, other = canonical(left), canonical(right)
-        cells += [(one, [name, left.split()[-1]]), (other, [name, right.split()[-1], f'== left: {one == other}'])]
-        assert one.identity_approximate == (name != 'triol')
-    svg = grid(cells, columns=2)
+        one, other = smiles(left), smiles(right)
+        for m in (one, other):
+            assert not m.identity_approximate and not m.stereo_truncated
+            m.canonicalize_stereo_groups()
+            assert not m.identity_approximate and not m.stereo_truncated
+            assert not m.canonicalize_stereo_groups()
+        assert one.canonical_bytes == other.canonical_bytes and str(one) == str(other)
+        cells += [(one, [name, 'Input A  ' + left.split()[-1]]), (other, [name, 'Input B  ' + right.split()[-1]])]
+    style = DepictStyle.preset('screen').tuned(**{'label.annotation_rise': .12, 'label.stereo_scale': .65,
+                                                  'label.pad': .18})
+    svg = grid(cells, columns=2, style=style)
 
 .. figure:: images/stereo-relabel-cap.svg
    :width: 640px
 
-   Two labellings of one meaning each.  The triol's three units are searched and the two are equal; the
-   heptol's seven exceed the search and they are not: its middle three carry the triol's two labellings,
-   its outer four an AND group each.
+   The captions give the original CXSMILES labels. Each row shows the common result after
+   the rewrite. The heptol's middle three sites carry the triol's two labellings. Each outer
+   site has its own AND group. Six signs suffice for the heptol in either drawing.
+
+The cost depends on the size of the molecule and the alternatives in each block. For ``k`` units,
+including open sites that can become stereogenic, the pure table has ``2**k`` rows. The largest
+table may use up to 262,144 atom visits (``len(m) * 2**k``). A separate budget of 2,097,152 steps
+limits comparisons of candidate labellings and readings. The search applies to molecules of at
+most 1,000 atoms. Blocks that need no search can still be canonicalized directly.
+
+When the search runs out of work or a required symmetry check cannot finish, Chython uses
+local relabelling. Equivalent inputs can then produce different keys. ``identity_approximate``
+reports this risk. ``stereo_truncated`` reports an incomplete search for stereogenic units.
+The flags can differ even on the same molecule.
+
+.. testcode::
+
+    large = smiles('C' + '[C@H](O)' * 16 + 'C |&63:1,3|')
+    print(large.identity_approximate, large.stereo_truncated)
+    large.canonicalize_stereo_groups()
+    assert any(r.rule == 'stereo:identity-approximate' for r in large.log)
+
+.. testoutput::
+
+    True False
 
 Each figure below draws every meaning with that many worlds from its first string; the bold line is
 the drawn world.
@@ -1934,19 +2002,19 @@ Limit                       Behaviour
                             ``chython/core/test/test_stereo_perception.py`` is the case.  A unit with two
                             equivalent branches that can move no other unit (a 4,4-difluorocyclohexyl's
                             C1) is refused even then
-``identity_approximate``    True when a block exceeds the unit, candidate or atom limit for the search.
-                            Equivalent meanings can then have different keys (`Labelled drawings`_)
+``identity_approximate``    True when a required symmetry check or search for a block's least
+                            labelling could not finish. Equivalent meanings can then have
+                            different keys (`Labelled drawings`_)
 not perceived               an amine nitrogen outside the rule of `Stereo units`_, a P(III)-H or N-H
                             centre, oxonium, bismuthine, a ring C=C below 8 atoms, a bond of an
                             alternating cycle, a biaryl pivot carrying hydrogen
 metals                      a four-coordinate metal is a tetrahedral centre; ``@SP``, ``@TB`` and ``@OH``
                             read unconfigured, LOST ``smiles:chiral-class-unsupported``; a metallocene
                             written as separate ions perceives no planar unit
-``assign_cip()``            rules 1a, 1b and 2, each over the whole digraph in turn; a double bond at
-                            a four-coordinate P(V) or S(VI) counts as single (P-93.2.4), an S(IV) S=O
-                            is duplicated, an aromatic atom takes one mancude duplicate (P-92.1.4.4);
-                            no Rp/Sp, no axial Ra/Sa or M/P, no r/s; a centre the rules do not decide
-                            stays ``None`` and logs ``cip:undecided``
+``assign_cip()``            Assigns tetrahedral ``R/S`` and ``r/s`` for the stored configuration.
+                            Bond, axial, planar and helical descriptors require input annotations.
+                            An unresolved ranking produces ``cip:undecided``. See :doc:`molecule`
+                            for the sequence rules and the work limit
 InChI                       a configured atropisomer axis is not written and logs nothing; a helix and a
                             planar unit are omitted, LOST ``inchi:stereo-kind-not-represented``
 MOL after ``clean2d()``     a trans-cycloalkene is drawn cis and reads back Z; an extended cis/trans chain
@@ -1976,6 +2044,21 @@ plain SMILES                atropisomer, helix and planar units are not written,
     C[P@](CC)CCC         [0]
     C1CCCC=CCC1          [1]
     C[Pt](F)(Cl)Br ['smiles:chiral-class-unsupported']
+
+
+Checking tetrahedral assignments
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+``chython/test/test_cip_bluebook.py`` compares the descriptors at each atom to the
+``CIP_LABELS`` in the 300-record validation set of
+`Hanson et al. (2018) <https://doi.org/10.1021/acs.jcim.8b00392>`_. It also checks
+reflection, aromatic normalization and changes of SMILES traversal. All 188 reference
+``r/s`` descriptors and 789 of 792 ``R/S`` descriptors agree. Three sites remain unassigned.
+
+* In ``VS069`` the reader leaves the two fixed bridgeheads of norbornene without stored
+  parities. Check ``parity_of()`` when a site has no letter and no ranking diagnostic.
+* In ``VS170`` the implicit hydrogen counts on the two atoms of ``S#I`` are unknown.
+  Ranking the neighbouring centre gives ``cip:undecided``.
 
 
 Auditing labels
@@ -2127,9 +2210,8 @@ Three records come from an answer rather than an edit, in ``molecule.log``:
 =============================================  ==========================================================
 Rule                                           When
 =============================================  ==========================================================
-``stereo:identity-approximate``                ``canonicalize_stereo_groups()``; a block of groups
-                                               exceeds the labelling search, its labels are relabelled,
-                                               not searched, and ``identity_approximate`` is True
+``stereo:identity-approximate``                ``canonicalize_stereo_groups()`` needed a fallback
+                                               for a block. ``identity_approximate`` is True
 ``stereo:bridgehead-unrealisable``             an identity, SMILES or InChI write (LOST), once;
                                                two coupled bridgeheads
                                                carry signs no out,out bicycle realises, so both read
@@ -2366,7 +2448,8 @@ Rule                                            Severity          Stage         
 ``stereo-groups:phase``                         INFO              stereo-groups  an AND group inverted into its
                                                                                  canonical phase
 ``stereo-groups:wedge-dropped``                 INFO              stereo-groups  a wedge on an unconfigured unit
-``stereo-groups:cip-dropped``                   INFO              stereo-groups  a descriptor of the other phase
+``stereo-groups:cip-dropped``                   INFO              stereo-groups  the new phase no longer supports the
+                                                                                 descriptor
 ``edit:stereo-group-not-an-axis``               REPAIRED          edit           a group on a pair no unit owns, kept as
                                                                                  a label
 ``edit:stereo-group-anchor-taken``              LOST              edit           a re-anchored unit lands on an atom
@@ -2503,7 +2586,7 @@ Rule                                            Severity          Stage         
                                                                                  drawn crossed
 ==============================================  ================  =============  =======================================
 
-Five families are documented with the pass that emits them:
+Five families of log records are documented with the pass that emits them.
 
 ==================================  ===============  ================
 Rules                               Stage            Page

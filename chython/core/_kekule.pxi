@@ -1309,8 +1309,68 @@ cdef void arom_rank_atoms(uint32_t *atoms, uint32_t count, list rank):
 DEF AROM_STRUCTURES_MAX = 4096
 
 
+cdef bint _cip_ring_pi_site(atom_t *atoms, uint32_t *ptr, halfedge_t *edges, uint32_t slot) noexcept nogil:
+    """A neutral C or N with one localized pi bond in a ring. Exclude cumulenes."""
+    cdef atom_t *atom = &atoms[slot]
+    cdef uint32_t k, count = 0
+    cdef halfedge_t *edge
+    if (atom.element != AROM_Z_C and atom.element != AROM_Z_N) or atom.charge or at_radical(atom):
+        return False
+    for k in range(ptr[slot], ptr[slot + 1]):
+        edge = &edges[k]
+        if edge.order != 1:
+            if edge.order != 2 or not (edge.flags & HE_IN_RING):
+                return False
+            count += 1
+    return count == 1
+
+
+cdef list _cip_ring_bonds(MoleculeContainer mol):
+    """Candidate edges for the mancude mean (P-92.1.4.4), in either bond spelling.
+
+    Include ring single bonds between pi sites. A localized double bond with no
+    alternative in any perfect matching keeps its single partner. Return None to
+    use the stored aromatic edges directly when there are no localized pairs.
+    """
+    cdef Structure structure = mol._structure
+    cdef uint32_t *ptr = csr_ptr(structure)
+    cdef halfedge_t *edges = csr_edges(structure)
+    cdef atom_t *atoms = structure.atoms()
+    cdef uint32_t i, j, k, n = structure.header.atom_count
+    cdef halfedge_t *edge
+    cdef set localized = set(), aromatic = set()
+    cdef list numbers = mol._numbers, bonds
+    for i in range(n):
+        for k in range(ptr[i], ptr[i + 1]):
+            edge = &edges[k]
+            j = edge.to
+            if j <= i or not (edge.flags & HE_IN_RING):
+                continue
+            if edge.order == 4:
+                aromatic.add(i)
+                aromatic.add(j)
+            elif (edge.order == 2 and _cip_ring_pi_site(atoms, ptr, edges, i)
+                  and _cip_ring_pi_site(atoms, ptr, edges, j)):
+                localized.add(i)
+                localized.add(j)
+    if not localized:
+        return None
+    bonds = []
+    for i in range(n):
+        for k in range(ptr[i], ptr[i + 1]):
+            edge = &edges[k]
+            j = edge.to
+            if j <= i:
+                continue
+            if edge.order == 4 or (edge.flags & HE_IN_RING and edge.order <= 2 and
+                                   ((i in localized and (j in localized or j in aromatic))
+                                    or (i in aromatic and j in localized))):
+                bonds.append((numbers[i], numbers[j]))
+    return bonds
+
+
 cdef dict arom_kekule_partners(MoleculeContainer mol):
-    """The ring double-bond partners every Kekule structure gives each aromatic atom: `{slot: set of slots}`.
+    """All possible double-bond partners of each mancude atom, as `{slot: set of slots}`.
 
     The CIP mancude question (`cip_ctx_mancude`), asked of the molecule as it stands: the union over all
     structures, not the one `kekule()` picks.  The classification is `arom_setup`'s, so a pyrrole N, a
@@ -1322,7 +1382,7 @@ cdef dict arom_kekule_partners(MoleculeContainer mol):
     AROM_STRUCTURES_MAX.  Atoms off every live aromatic edge are absent.
     """
     cdef dict out = {}
-    cdef _AromRun run = arom_setup(mol, None, None)
+    cdef _AromRun run = arom_setup(mol, _cip_ring_bonds(mol), None)
     cdef arom_scratch_t *sc = &run.sc
     cdef uint32_t n = run.n
     cdef uint32_t i, v, w, k, count, structures

@@ -1269,6 +1269,7 @@ cdef class MoleculeContainer:
     cdef str _smiles_cache        # str(self), the EMPTY spec only, valid while _smiles_gen == _gen
     cdef uint32_t _smiles_gen
     cdef tuple _view_cache        # (gen, {phases: (view, dead, approximate), 2: stored}); `_live_view`
+    cdef frozenset _cip_computed  # slots assigned on this handle, for cleanup only. A file states its own claims.
     cdef object _log              # this handle's Log, created on first use; see the `log` property
     cdef dict _meta               # record metadata, created on first access; see the `meta` property
     cdef bint _representation_change   # set ONLY by kekule/thiele around their own edit scope
@@ -1296,6 +1297,7 @@ cdef class MoleculeContainer:
         self._smiles_cache = None
         self._smiles_gen = 0
         self._view_cache = None
+        self._cip_computed = None
         self._log = None
         self._meta = None
         self._representation_change = False
@@ -1609,6 +1611,7 @@ cdef class MoleculeContainer:
         cdef uint32_t ccount = 0
         cdef uint32_t n_dropped = 0
         cdef bint cip_stale = False
+        cdef set stated_cips = None
         cdef bint want_xy = structure_has(self._structure, SEG_XY)
         cdef bint want_sg = structure_has(self._structure, SEG_STEREO_GROUPS)
         cdef uint32_t src_models = structure_conformer_count(self._structure)
@@ -2018,6 +2021,10 @@ cdef class MoleculeContainer:
                     # yet -- so a descriptor op that precedes its atom's ADD_ATOM fails here rather
                     # than landing on whatever slot that index happens to name.
                     at_set_cip(wa, <uint8_t> rec.v)
+                    if self._cip_computed and not cip_stale:
+                        if stated_cips is None:
+                            stated_cips = set()
+                        stated_cips.add(wi)
                 elif op == OP_SET_BOND_CIP:
                     # Overwrite in place if this bond already has an entry, so a scope that sets the
                     # same bond twice does not spend two slots -- `ccount` is bounded by `e_max`, and
@@ -2296,6 +2303,11 @@ cdef class MoleculeContainer:
             index_of = {}
             for i in range(n_new):
                 index_of[numbers[i]] = i
+            # Slots are stable until a structural edit, which also drops the descriptors.
+            if cip_stale:
+                self._cip_computed = None
+            elif stated_cips:
+                self._cip_computed = self._cip_computed.difference(stated_cips)
             self._structure = fresh
             self._numbers = numbers
             self._index_of = index_of
@@ -2624,6 +2636,7 @@ cdef class MoleculeContainer:
         mol._next_id = self._next_id
         mol._first_pending = self._next_id
         mol._gen = self._gen
+        mol._cip_computed = self._cip_computed
         # The canonical form travels with the copy: it is a function of the arena, the arena is
         # immutable and shared, so recomputing it would buy nothing and cost the whole
         # canonicalisation.  `_order_cache` is left behind only because it is keyed by stable id and
@@ -4821,12 +4834,14 @@ cdef class MoleculeContainer:
         """Compute this molecule's CIP descriptors and store them.  True when one was written.
 
         RECOMPUTES.  A stored descriptor is never read as a hint, a tie-break or a cache, and the
-        computed answer overwrites what an input stated (RULES.md 1.5).  This phase writes R and S where
-        CIP rules 1a, 1b and 2 decide the site; every other configured site is left with no descriptor
-        and one `cip:undecided` line in `log.by_stage('cip')`.
+        computed answer overwrites what an input stated (RULES.md 1.5). A tetrahedral centre
+        receives R/S or, for a pseudo-asymmetric centre, r/s. Unresolved rankings are reported
+        as `cip:undecided` in `log.by_stage('cip')`.
 
-        A site with no parity gets no descriptor and no line: a ranking without a configuration is not a
-        descriptor, and a molecule that states nothing is not a molecule with a problem.
+        A site with no parity receives no assignment. A tetrahedral descriptor unsupported
+        by a signed site, or a previous assignment that lost its sign, is removed and
+        reported as `cip:dropped`. A claim stated on an unconfigured site survives.
+        A copy shares the assignment history. A file stores just the descriptors.
 
         THE WRITE GOES INTO A CLONE (ruling F65): `copy()` shares the arena, so a nibble written in place
         would label every container sharing it.  Every computed descriptor already stored is a pure read
@@ -4840,10 +4855,9 @@ cdef class MoleculeContainer:
         cdef stereo_unit_t *u
         cdef atom_t *atoms
         cdef uint32_t count, i
-        cdef uint32_t order[4]
         cdef uint8_t parity, code, stored
-        cdef int decided
-        cdef uint32_t written = 0
+        cdef set computed = set()
+        cdef set stale = set(self._cip_computed) if self._cip_computed else set()
         cdef list numbers = self._numbers
         cdef list changed = []
         cdef str reason
@@ -4866,28 +4880,30 @@ cdef class MoleculeContainer:
                 cip_ctx_mancude(&ctx, partners)
             for i in range(count):
                 u = &units[i]
-                if u.kind != SU_TETRA or not (u.spare & SU_STEREOGENIC):
+                if u.kind != SU_TETRA:
                     continue
                 parity = structure_parity_at(structure, u.anchor)
                 if parity == 0:
                     continue
-                reason = 'rules 1a/1b/2 do not settle the site'
+                stored = at_cip(&atoms[u.anchor])
+                if stored and stored <= CIP_CODE_PSEUDO_S:
+                    # A sign may survive in the record even when the two arms are now
+                    # identical. Validate its letter equally after a file round trip.
+                    stale.add(u.anchor)
+                if not (u.spare & SU_STEREOGENIC):
+                    continue
+                reason = 'CIP sequence rules do not settle the site'
                 try:
-                    decided = cip_rank_directions(&ctx, u, order)
+                    code = cip_assign_tetra(&ctx, structure, u, parity)
                 except OverflowError as exc:
                     # a node wider than CIP_KIDS_MAX, a branch deeper than CIP_DEPTH_MAX or a site past
                     # CIP_WORK_MAX: refuse it through the same channel a tie takes, and go on to the next
-                    decided = 1
+                    code = 0
                     reason = str(exc)
-                if decided:
+                if not code:
                     self._log_event('cip:undecided', 'cip', 'atom %d: %s' % (numbers[u.anchor], reason),
                                     mc_refused())
                     continue
-                if translate_parity(parity, order) == CIP_R_PARITY:
-                    code = CIP_CODE_R
-                else:
-                    code = CIP_CODE_S
-                stored = at_cip(&atoms[u.anchor])
                 if stored and stored != code:
                     self._log_event('cip:disagreed', 'cip',
                                     'atom %d: stated %s, computed %s'
@@ -4895,9 +4911,15 @@ cdef class MoleculeContainer:
                                        ATOM_CIP_CODES[code]), mc_repaired())
                 if stored != code:
                     changed.append((u.anchor, code))
-                written += 1
+                computed.add(u.anchor)
         finally:
             cip_ctx_free(&ctx)
+        for i in sorted(stale - computed):
+            stored = at_cip(&atoms[i])
+            if stored and stored <= CIP_CODE_PSEUDO_S:
+                changed.append((i, 0))
+                self._log_event('cip:dropped', 'cip', 'atom %d: dropped %s without a supported configuration'
+                                % (numbers[i], ATOM_CIP_CODES[stored]), mc_lost())
         if changed:
             # the nibble is outside the canonical form, the feature words and every derived segment, so
             # the clone needs no invalidation; the bump only over-invalidates the caches
@@ -4907,8 +4929,9 @@ cdef class MoleculeContainer:
                 at_set_cip(&atoms[i], code)
             self._structure = fresh
             self._gen += 1
-        self._log_event('cip:assigned', 'cip', '%d descriptor(s) computed' % written, mc_info())
-        return written > 0
+        self._cip_computed = frozenset(computed) if computed else None
+        self._log_event('cip:assigned', 'cip', '%d descriptor(s) computed' % len(computed), mc_info())
+        return bool(computed)
 
     def wedges(self):
         self._require_clean()
@@ -6082,9 +6105,9 @@ cdef class MoleculeContainer:
         writes the result in, so its string read back is already canonical.  A record with no collection
         is rewritten too: a sign that states nothing beside an open partner is dropped.
 
-        An inverted unit's wedges and its `R`/`S` are inverted with it, so a writer, `depict()` and
-        `atom_cips()` state the phase stored; a descriptor that cannot be inverted without a ranking of
-        its configurations is dropped as `stereo-groups:cip-dropped`.  Idempotent.
+        Wedges follow the new phase. Stereo-dependent tetrahedral descriptors are re-evaluated
+        even if only a neighbouring centre changed phase. A descriptor that cannot be carried
+        is dropped and logged as `stereo-groups:cip-dropped`. Idempotent.
 
         `ReactionContainer.canonicalize()` does not run this: a racemic input's drawn sign against the
         product's can be what tells retention from inversion.
@@ -6154,7 +6177,8 @@ cdef class MoleculeContainer:
         | ------------------------------------------ | --------------------------------------------- |
         | wedge up/down on an inverted unit          | swapped                                       |
         | `R`/`S` ranked by rules 1a/1b/2            | swapped: that ranking reads no configuration  |
-        | any other descriptor on an inverted unit   | dropped, `stereo-groups:cip-dropped`          |
+        | stereo-dependent tetrahedral descriptor    | reranked in the affected component            |
+        | a descriptor that loses its configuration  | dropped, `stereo-groups:cip-dropped`          |
         | wedge on an unconfigured unit              | dropped, `stereo-groups:wedge-dropped`        |
 
         A wedge on a unit with no parity is never data: it drew a sign that is gone, or one the reader
@@ -6164,20 +6188,35 @@ cdef class MoleculeContainer:
         cdef list records = []
         cdef stereo_unit_t *units
         cdef stereo_unit_t *u
+        cdef stereo_unit_t *now
         cdef atom_t *atoms
         cdef uint32_t *ptr
+        cdef uint32_t *component
         cdef halfedge_t *edges
         cdef halfedge_t *e
         cdef uint32_t count, i, partner
         cdef uint32_t order[4]
-        cdef uint8_t p0, p1, code
+        cdef uint8_t p0, p1, code, carried
         cdef int decided
         cdef cip_ctx_t ctx
         cdef bint ranked = False
-        # BEFORE ANY POINTER INTO EITHER ARENA: this may append SEG_STEREO_UNIT to `stored`
+        cdef bint labelled = False
+        cdef set affected = set()
+        # Both tables can move the stored arena.
         ensure_stereo_units(stored)
+        ensure_component_labels(stored)
+        component = structure_component_labels(stored)
+        atoms = stored.atoms()
         units = structure_stereo_units(stored)
         count = structure_stereo_unit_count(stored)
+        for i in range(count):
+            u = &units[i]
+            if structure_parity_at(stored, u.anchor) != structure_parity_at(view, u.anchor):
+                affected.add(component[u.anchor])
+            if u.kind == SU_TETRA and at_cip(&atoms[u.anchor]):
+                labelled = True
+        if labelled and affected:
+            ensure_stereo_units(view)   # may move its arena
         atoms = view.atoms()
         ptr = csr_ptr(view)
         edges = csr_edges(view)
@@ -6186,6 +6225,33 @@ cdef class MoleculeContainer:
                 u = &units[i]
                 p0 = structure_parity_at(stored, u.anchor)
                 p1 = structure_parity_at(view, u.anchor)
+                code = at_cip(&atoms[u.anchor])
+                if code and p0 and (p0 != p1 or (u.kind == SU_TETRA and component[u.anchor] in affected)):
+                    carried = 0
+                    if p1 and u.kind == SU_TETRA and code <= CIP_CODE_PSEUDO_S:
+                        if not ranked:
+                            cip_ctx_init(&ctx, stored)
+                            ranked = True
+                            cip_ctx_mancude(&ctx, arom_kekule_partners(self))
+                        try:
+                            decided = cip_rank_directions(&ctx, u, order)
+                            if not decided:
+                                if p0 == p1:
+                                    carried = code
+                                elif code == CIP_CODE_R or code == CIP_CODE_S:
+                                    carried = 3 - code
+                            elif decided == CIP_TIE:
+                                now = stereo_unit_of(view, u.anchor)
+                                if now is not NULL and now.spare & SU_STEREOGENIC:
+                                    carried = _cip_auxiliary(&ctx, view, u.anchor)
+                        except OverflowError:
+                            carried = 0
+                    elif p0 == p1:
+                        carried = code
+                    if carried != code:
+                        at_set_cip(&atoms[u.anchor], carried)
+                        if not carried:
+                            records.append(self._cip_dropped(u.anchor, ATOM_CIP_CODES[code]))
                 if not p1:
                     if _mc_unit_wedges(atoms, ptr, edges, u, True):
                         records.append(_MC_RECORD(
@@ -6196,24 +6262,6 @@ cdef class MoleculeContainer:
                 if not p0 or p0 == p1:
                     continue
                 _mc_unit_wedges(atoms, ptr, edges, u, False)
-                code = at_cip(&atoms[u.anchor])
-                if code:
-                    decided = 1
-                    if u.kind == SU_TETRA and (code == CIP_CODE_R or code == CIP_CODE_S):
-                        if not ranked:
-                            cip_ctx_init(&ctx, stored)
-                            ranked = True
-                            # reads `stored` and writes neither arena, so `units` and `atoms` stay valid
-                            cip_ctx_mancude(&ctx, arom_kekule_partners(self))
-                        try:
-                            decided = cip_rank_directions(&ctx, u, order)
-                        except OverflowError:
-                            decided = 1
-                    if decided:
-                        at_set_cip(&atoms[u.anchor], 0)
-                        records.append(self._cip_dropped(u.anchor, ATOM_CIP_CODES[code]))
-                    else:
-                        at_set_cip(&atoms[u.anchor], 3 - code)
                 partner = stereo_unit_partner(view, u)
                 if partner != SU_NO_REF:
                     e = csr_find_at(ptr, edges, u.anchor, partner)
@@ -6229,8 +6277,8 @@ cdef class MoleculeContainer:
     cdef object _cip_dropped(self, uint32_t slot, str descriptor):
         cdef object number = self._numbers[slot]
         return _MC_RECORD('stereo-groups:cip-dropped', (number,),
-                          'atom %s: the stated %s is of the other phase and is dropped; assign_cip() '
-                          'recomputes it' % (number, descriptor), _MC_INFO, 'stereo-groups', '')
+                          'atom %s: the new phase no longer supports %s' % (number, descriptor),
+                          _MC_INFO, 'stereo-groups', '')
 
     def enrich_from(self, *others, str stereo='keep', str layout='keep'):
         """Take from `others` what they state about this compound and this record does not.  Took anything?
@@ -8569,11 +8617,10 @@ cdef class MoleculeContainer:
     def identity_approximate(self):
         """Can one enhanced-stereo meaning of this molecule have two identities?
 
-        True when a block of components joined by AND or OR groups holds more than five units, or more
-        candidate labellings than the search weighs, or sits in a molecule of more than 1000 atoms: its
-        labels are then relabelled rather than searched, and `canonicalize_stereo_groups()` can leave two
-        spellings of one meaning as two labellings; it logs one `stereo:identity-approximate` record then.
-        Nonane-2,3,4,5,6,7,8-heptol with its seven centres in groups is one such block.
+        True if a block exceeds the work available to build its pure isomers or compare their
+        labellings, a required symmetry search stops early, or the molecule exceeds the 1000-atom
+        search limit. The rewrite logs `stereo:identity-approximate` and uses a local relabelling
+        on those blocks. The separate `stereo_truncated` flag concerns perception of stereo units.
         """
         cdef list approximate = []
         self._require_clean()

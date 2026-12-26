@@ -44,8 +44,8 @@ The integration pages list the dependencies for third-party tools.
   ``chython[ml]``
 - Template-based reaction application from SMIRKS, functional-group detection, and protecting-group
   detection and removal
-- Stereochemistry: tetrahedral, cis/trans, allene, atropisomer, helical and planar units, with
-  tetrahedral CIP assignment and enhanced stereo groups
+- Stereochemistry includes tetrahedral, cis/trans, allene, atropisomer, helical and planar units,
+  tetrahedral CIP assignment (``R/S`` and ``r/s``) and enhanced stereo groups
 - 2D layout and depiction, with Jupyter support
 - Interoperability with RDKit, CDK, Indigo, OpenBabel and CDPKit
 
@@ -61,7 +61,7 @@ molecule-to-molecule mapping       ``molecule.as_query().get_mapping(other)``; `
                                    ``get_mapping`` of its own
 condensed graph of reaction        ``rxn.modeling_view()`` (:doc:`reactions`); there is no ``CGRContainer``
 random access into an SDF          ``SDFRead`` reads in sequence; ``tell()`` and no ``seek()`` or index
-CIP beyond rules 1a, 1b and 2      the centre stays ``None``; see :doc:`stereo`, Limits
+Bond and axial CIP assignment      Chython stores descriptors supplied by the input. See :doc:`stereo`.
 =================================  =========================================================================
 
 Input is treated as unreliable by default: a reader stores and logs what a file says, and repair is a

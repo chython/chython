@@ -16,7 +16,7 @@
 #  You should have received a copy of the GNU Lesser General Public License
 #  along with this program; if not, see <https://www.gnu.org/licenses/>.
 #
-"""CIP descriptor STORAGE.  Nothing here assigns one -- the arena records what an input stated.
+"""Storage of CIP descriptors supplied by the caller.
 
 Three properties are worth more than the rest of this file put together, and each has its own section:
 
@@ -26,8 +26,8 @@ Three properties are worth more than the rest of this file put together, and eac
 * a descriptor is part of the BYTES and not part of the CANONICAL FORM, so it round-trips through
   `to_bytes` while two molecules that differ only in a descriptor stay equal and stay one hash.
 
-There is no assignment algorithm, so no test here asserts that a descriptor is CORRECT.  A wrong 'R'
-goes in and comes back out; that is the arena's posture everywhere and it is deliberate.
+The arena accepts an annotation even when the letter is wrong. Assignment tests check
+the chemical ranking separately.
 """
 
 import struct

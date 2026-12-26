@@ -186,9 +186,8 @@ cdef class Atom:
     def cip(self):
         """The CIP descriptor -- 'R' 'S' 'r' 's' 'M' 'P' 'm' 'p' -- or None.
 
-        What the input stated, until `assign_cip()` runs and overwrites the sites it decides.  It decides
-        tetrahedral centres, so 'R' and 'S' are computed and the other six are still whatever was
-        stated."""
+        `assign_cip()` computes R/S and r/s at tetrahedral centres. Axial descriptors
+        retain the values stated in the input."""
         return ATOM_CIP_CODES[at_cip(self._ptr())]
 
     @property
@@ -408,8 +407,9 @@ cdef class Bond:
 
     @property
     def cip(self):
-        """The CIP descriptor of this bond -- 'E' 'Z' 'M' 'P' -- or None.  What the input stated; the
-        bond kinds are `assign_cip()`'s later phase, so nothing in the core computes one yet."""
+        """The supplied bond descriptor ('E', 'Z', 'M' or 'P'), or None.
+
+        `assign_cip()` leaves bond annotations unchanged."""
         return BOND_CIP_CODES[he_cip(self._ptr())]
 
     def __int__(self):

@@ -1019,6 +1019,18 @@ def test_both_phases_of_butanol_store_one_drawing():
     assert one.wedges() == other.wedges() and one.parity_of(2) == other.parity_of(2)
 
 
+def test_a_neighbour_changing_phase_can_remove_a_pseudoasymmetric_descriptor():
+    m = _drawn('C[C@@H](O)[C@H](O)[C@@H](O)C |&1:1|')
+    m.assign_cip()
+    assert m.atom_cips() == {2: 'R', 4: 'r', 6: 'S'}
+    middle = m.parity_of(4)
+    assert m.canonicalize_stereo_groups()
+    assert middle and m.parity_of(4) == middle
+    assert m.atom_cips() == {2: 'S', 6: 'S'}
+    assert [r.atoms for r in m.log.by_stage('stereo-groups') if r.rule == 'stereo-groups:cip-dropped'] == [(4,)]
+    _drawing_agrees(m)
+
+
 def test_a_descriptor_no_rule_ranks_is_dropped_on_inversion():
     for text in ('C[C@H](O)CC |&1:1|', 'C[C@@H](O)CC |&1:1|'):
         m = _drawn(text)

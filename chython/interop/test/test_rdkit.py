@@ -598,12 +598,14 @@ def test_a_conditional_sign_survives_an_rdkit_object(text):
     ('C[C%sH](O)[C%sH](O)[C%sH](O)C', '1,3,5'),
     ('C[C%sH](O)[C%sH](O)[C%sH](O)[C%sH](O)C', '1,3,5,7'),
     ('O[C%sH]1CCCC[C%sH]1O', '1,6'),
+    ('O[C%sH]1C[C%sH](O)C1', '1,3'),
+    ('C[C%sH]1CC[C%sH](C)CC1', '1,4'),
     ('O[C%sH]1[C%sH](O)[C%sH]1O', '1,2,4'),
     ('C/C=C/C[C%sH](O)CC', '1,4'),
     (r'C/C=C\C[C%sH](O)CC', '1,4'),
 ])
 def test_cip_and_canonical_signs_under_rdkit_reordering(template, members):
-    """Check R/S against RDKit's CIP labeller, then change both traversal and atom numbering.
+    """Check R/S and r/s against RDKit's CIP labeller, then change traversal and atom numbering.
 
     The string check uses plain SMILES. The enhanced check renumbers the object so the groups
     stay intact and Chython can compare both the stored phase and the canonicalized meaning.
@@ -616,7 +618,7 @@ def test_cip_and_canonical_signs_under_rdkit_reordering(template, members):
         mol.assign_cip()
         Chem.AssignCIPLabels(rd)
         labels = {a.GetIdx() + 1: a.GetProp('_CIPCode') for a in rd.GetAtoms() if a.HasProp('_CIPCode')}
-        assert mol.atom_cips() == {n: c for n, c in labels.items() if c in ('R', 'S')}, text
+        assert mol.atom_cips() == {n: c for n, c in labels.items() if c in ('R', 'S', 'r', 's')}, text
         mol.canonicalize_stereo_groups()
         for walk in Chem.MolToRandomSmilesVect(rd, 10, randomSeed=9309):
             again = read_smiles(walk)
@@ -634,6 +636,39 @@ def test_cip_and_canonical_signs_under_rdkit_reordering(template, members):
                 assert back == source, (text, kind, order)
                 back.canonicalize_stereo_groups()
                 assert back == expected and str(back) == str(expected), (text, kind, order)
+
+
+@mark.parametrize('size', range(3, 9))
+@mark.parametrize('ring', [False, True])
+def test_polyol_descriptors_agree_with_every_completion(size, ring):
+    """Use RDKit's fully configured isomers as the reference for every partial drawing.
+
+    An atom can have a descriptor only if it carries a sign and every completion gives
+    it the same letter and case. Preserve the input signs when sanitizing a symmetric ring.
+    """
+    Chem = chem()
+    slots = [2, *range(3, 2 * size, 2)] if ring else list(range(2, 2 * size + 1, 2))
+
+    def drawing(signs):
+        groups = [f'[C{s}H]' if s else 'C' for s in signs]
+        if ring:
+            return f'O{groups[0]}1' + ''.join(c + '(O)' for c in groups[1:-1]) + f'{groups[-1]}1O'
+        return 'C' + ''.join(c + '(O)' for c in groups) + 'C'
+
+    reference = {}
+    for signs in product(('@', '@@'), repeat=size):
+        rd = Chem.MolFromSmiles(drawing(signs), sanitize=False)
+        Chem.SanitizeMol(rd)
+        Chem.AssignCIPLabels(rd)
+        reference[signs] = {(a.GetIdx() + 1, a.GetProp('_CIPCode')) for a in rd.GetAtoms() if a.HasProp('_CIPCode')}
+    for signs in product(('@', '@@', ''), repeat=size):
+        choices = product(*[(s,) if s else ('@', '@@') for s in signs])
+        common = set.intersection(*(reference[row] for row in choices))
+        signed = {n for n, s in zip(slots, signs) if s}
+        text = drawing(signs)
+        mol = read_smiles(text)
+        mol.assign_cip()
+        assert mol.atom_cips() == {n: code for n, code in common if n in signed}, text
 
 
 @mark.parametrize('text', ['CC(O)CC |&1:1|', 'CC=[C@]=CC |o63:2|'])

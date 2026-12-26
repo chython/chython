@@ -5260,14 +5260,18 @@ cdef int _clear_jointly(Structure view, Structure base, uint8_t *keep, list clea
     `base` is `_joint_base` of the structure the view was taken from.  A parity refused by chemistry
     is no candidate and clears as it stands. AND and OR members need the same check as fixed signs
     because two separate refusals can still pin a trans pair in the drawn phase. A lone first candidate
-    clears unchecked, since its refusal is the witness.  A budget exceeded keeps the parity.
+    on a component clears unchecked, since its refusal is the witness. In a fixed phase the identity
+    is a multiset of component identities. A clear on another component cannot change that witness
+    or use up this component's budget, even when the two signs belong to one group.
     """
     cdef uint32_t n = view.header.atom_count, i, mask, flags = 0
     cdef uint32_t *pos = NULL
+    cdef uint32_t *comp
     cdef uint8_t *par = structure_parities(view)
     cdef uint8_t *vpar
     cdef list todo = []
-    cdef list trial
+    cdef list trial, prior
+    cdef dict counts = {}, by_component = {}
     cdef bytes ref
     cdef Structure v
     cdef bint same
@@ -5282,6 +5286,21 @@ cdef int _clear_jointly(Structure view, Structure base, uint8_t *keep, list clea
     if not todo or not cleared and len(todo) == 1:
         cleared.extend(todo)
         return 0
+    ensure_component_labels(view)
+    comp = structure_component_labels(view)
+    for i in cleared:
+        by_component.setdefault(comp[i], []).append(i)
+    for i in todo:
+        counts[comp[i]] = counts.get(comp[i], 0) + 1
+    trial = []
+    for i in todo:
+        if counts[comp[i]] == 1 and comp[i] not in by_component:
+            cleared.append(i)
+        else:
+            trial.append(i)
+    if not trial:
+        return 0
+    todo = trial
     pos = <uint32_t *> PyMem_Malloc(<size_t> n * sizeof(uint32_t))
     if pos is NULL:
         raise MemoryError()
@@ -5301,14 +5320,15 @@ cdef int _clear_jointly(Structure view, Structure base, uint8_t *keep, list clea
         for x in trial:
             todo.append(x[1])
         for i in todo:
-            same = len(cleared) < JOINT_CLEAR_LIMIT
-            trial = cleared + [i]
+            prior = by_component.setdefault(comp[i], [])
+            same = len(prior) < JOINT_CLEAR_LIMIT
+            trial = prior + [i]
             mask = 0
-            while same and mask < 1u << len(cleared):
+            while same and mask < 1u << len(prior):
                 v = structure_clone(base)
                 vpar = structure_parities(v)
                 for j, x in enumerate(trial):
-                    if j == len(cleared) or (mask >> j) & 1:
+                    if j == len(prior) or (mask >> j) & 1:
                         vpar[<uint32_t> x] = 3 - vpar[<uint32_t> x]
                 structure_invalidate_stereo_units(v)
                 refresh_parity_features(v)
@@ -5318,6 +5338,7 @@ cdef int _clear_jointly(Structure view, Structure base, uint8_t *keep, list clea
                     same = False
                 mask += 1
             if same:
+                prior.append(i)
                 cleared.append(i)
             else:
                 keep[i] = 1
@@ -5665,9 +5686,11 @@ cdef bytes _combination_identity(Structure v, bytes state, dict cache):
     return identity
 
 
-cdef tuple _phase_meaning(Structure base, uint8_t *sg, phase_context_t *ctx, uint32_t flip, dict cache):
+cdef tuple _phase_meaning(Structure base, uint8_t *sg, phase_context_t *ctx, uint32_t flip, dict cache,
+                          uint32_t fixed=0):
     """`(drawn worlds, all worlds)`: what a drawing states, with the parity at slot `flip` inverted
-    first; `flip` past the last atom inverts nothing.
+    first. `flip` past the last atom inverts nothing. The group bits in `fixed` represent
+    unlabelled signs held in their drawn phase for the ABS reading.
 
     A world is one choice of every OR group and unknown unit, as the frozenset of identities over
     the AND phases; the drawn worlds are those with every OR group at its drawn phase, since an OR
@@ -5689,6 +5712,8 @@ cdef tuple _phase_meaning(Structure base, uint8_t *sg, phase_context_t *ctx, uin
     cdef uint8_t *par
     cdef bytes state, identity
     for mask in range(1u << (ctx.n_groups + ctx.n_unknown)):
+        if mask & fixed:
+            continue
         v = structure_clone(base)
         if flip < v.header.atom_count:
             par = structure_parities(v)
@@ -5732,9 +5757,10 @@ cdef int _groups_stating_nothing(Structure view, uint8_t *mute, dict cache) exce
     AND phase rule out of the comparison.  `C[C@H](O)C[C@H](O)C |&1:1,4|` is meso whichever kind the
     pair is in; `|&1:1,&2:4|` is two groups, and inverting either alone is the dl diastereomer.
 
-    The comparison runs in every combination of the rest of the context -- the OTHER AND and OR
-    groups and every unknown unit (`phase_context`) -- and the group states nothing only when it
-    restates the molecule in all of them.  A drawn phase is not identity: in
+    The comparison runs over the other groups, open units and one independent inversion of
+    the unlabelled signs per component. Two identical components can exchange in the drawn
+    phase and become distinct when the unlabelled signs of just one component invert.
+    The group must restate the molecule in every combination. For example, in
     `C[C@@H](O)[C@H](O)[C@@H](O)C |&1:1,&2:5,o1:3|` the OR member at C3 restates the molecule when
     C2 and C4 are like and not when they are unlike.  Over PHASE_GROUP_LIMIT choices, or on a
     truncated search, the group is live.  `cache` is `_phase_meaning`'s.
@@ -5754,7 +5780,7 @@ cdef int _groups_stating_nothing(Structure view, uint8_t *mute, dict cache) exce
     cdef uint32_t i, b, bit, mask
     cdef stereo_unit_t *u
     cdef phase_context_t ctx
-    cdef Structure base, v
+    cdef Structure base, v, probe
     cdef bytes before, state, after
     cdef bint any_candidate = False, same
     memset(mute, 0, 256)
@@ -5770,15 +5796,16 @@ cdef int _groups_stating_nothing(Structure view, uint8_t *mute, dict cache) exce
             u = stereo_unit_of(view, i)
             lone[vsg[i]] = u is not NULL and (u.spare & SU_STEREOGENIC) != 0
     for b in range(1, 256):
-        if count[b] > 1 or (count[b] == 1 and not lone[b]):
+        if sg_kind(<uint8_t> b) != SG_KIND_ABS and (count[b] > 1 or (count[b] == 1 and not lone[b])):
             any_candidate = True
             break
     if not any_candidate:
         return 0
-    if phase_context(view, &ctx, NULL, NULL, cache):
+    probe = _unlabelled_as_groups(view, True)
+    if probe is None or phase_context(probe, &ctx, NULL, NULL, cache):
         return 0
     base = _abs_read_clone(view)
-    vsg = structure_stereo_groups(view)
+    vsg = structure_stereo_groups(probe)
     for b in range(1, 256):
         if not count[b] or (count[b] == 1 and lone[b]) or sg_kind(<uint8_t> b) == SG_KIND_ABS:
             continue
@@ -5812,14 +5839,42 @@ cdef int _groups_stating_nothing(Structure view, uint8_t *mute, dict cache) exce
 
 
 cdef tuple _labelling_key(Structure s, dict cache):
-    """`_phase_meaning` of `s` as drawn: what its labels state.  None over PHASE_GROUP_LIMIT."""
+    """Check each ABS, AND and OR reading of a local relabelling.
+
+    A move leaves the unlabelled sites in place, so the readings correspond component
+    by component. The same small context suffices for all of them. Its extra group bits
+    are fixed for ABS, mixture phases for AND and world choices for OR.
+    """
     cdef phase_context_t ctx
-    cdef uint8_t *sg = NULL
-    if phase_context(s, &ctx, NULL, NULL, cache):
+    cdef list groups = [], readings = []
+    cdef Structure probe = _unlabelled_as_groups(s, True, groups)
+    cdef Structure base
+    cdef uint8_t *sg
+    cdef uint32_t orig, fixed, choice, pick, bit, b, total = 1
+    if probe is None or phase_context(probe, &ctx, NULL, NULL, cache):
         return None
-    if structure_has(s, SEG_STEREO_GROUPS):
-        sg = structure_stereo_groups(s)
-    return _phase_meaning(_abs_read_clone(s), sg, &ctx, s.header.atom_count, cache)
+    if ctx.n_groups + ctx.n_unknown > RELABEL_CHOICE_LIMIT:
+        return None
+    base = _abs_read_clone(s)
+    sg = structure_stereo_groups(probe)
+    if not groups:
+        return _phase_meaning(base, sg, &ctx, s.header.atom_count, cache)
+    orig = ctx.world_bits
+    for b in groups:
+        total *= 3
+    for choice in range(total):
+        ctx.world_bits = orig
+        fixed = 0
+        pick = choice
+        for b in groups:
+            bit = 1u << ctx.index[b]
+            if pick % 3 == 0:
+                fixed |= bit
+            elif pick % 3 == 2:
+                ctx.world_bits |= bit
+            pick //= 3
+        readings.append(_phase_meaning(base, sg, &ctx, s.header.atom_count, cache, fixed))
+    return tuple(readings)
 
 
 cdef bint _open_besides(Structure view, tuple members) except -1:
@@ -5999,7 +6054,7 @@ cdef Structure _relabelled(Structure view, dict cache, bint phases):
     """`view` rewritten to the least labelling stating the same thing -- `view` itself when none.
 
     The fallback for what `_meaning_canonical` does not search: without `phases`, and for a component
-    over its unit limit.  Its moves read an unlabelled sign as ABS.
+    over its work budget. Its moves must preserve each reading of the unlabelled signs.
 
     Two moves, each accepted only when `_labelling_key` is unchanged, the first before the second:
 
@@ -6270,17 +6325,26 @@ cdef set _unrealisable_members(Structure structure, dict cache, dict relabel=Non
     return out
 
 
-cdef Structure _unlabelled_choices(Structure structure, bint together):
-    """Read unlabelled signs as AND choices on a clone. For a component's meaning they invert
-    together. The stored record conservatively tests each sign independently. Reuse gaps in the
-    namespace so a lone &63 leaves as many choices as a lone &1.
+cdef Structure _unlabelled_as_groups(Structure structure, bint together, list groups=None):
+    """Give unlabelled signs temporary AND choices, returning the input when there are none.
+
+    For a component's meaning the signs invert together. The stored record conservatively
+    tests each sign independently. Reuse gaps in the namespace so a lone &63 leaves as
+    many choices as a lone &1. Return None if a whole component cannot be represented.
     """
-    cdef Structure probe = structure_clone(structure)
-    cdef list free = _free_group_ids(probe)[SG_KIND_AND]
+    cdef Structure probe
+    cdef list free
     cdef dict choices = {}
     cdef uint32_t i, key
     cdef uint32_t *comp = NULL
-    cdef uint8_t *sg
+    cdef uint8_t *sg = structure_stereo_groups(structure)
+    for i in range(structure.header.atom_count):
+        if not sg[i] and structure_parity_at(structure, i):
+            break
+    else:
+        return structure
+    probe = structure_clone(structure)
+    free = _free_group_ids(probe)[SG_KIND_AND]
     if together:
         ensure_component_labels(probe)
         comp = structure_component_labels(probe)
@@ -6291,12 +6355,24 @@ cdef Structure _unlabelled_choices(Structure structure, bint together):
         key = comp[i] if together else i
         if key not in choices:
             if not free:
+                if together:
+                    return None
                 continue
             choices[key] = sg_pack(SG_KIND_AND, <uint8_t> free.pop())
         sg[i] = choices[key]
     if not choices:
-        return None
+        return structure
+    if groups is not None:
+        groups.extend(choices.values())
     structure_invalidate_stereo_units(probe)
+    return probe
+
+
+cdef Structure _unlabelled_choices(Structure structure, bint together):
+    """Which members survive another reading of the unlabelled signs?"""
+    cdef Structure probe = _unlabelled_as_groups(structure, together)
+    if probe is None or probe is structure:
+        return None
     if together:
         # Apply the group checks too. An OR member between two independent AND groups
         # can state nothing even when one phase makes the unit stereogenic.

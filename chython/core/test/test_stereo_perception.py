@@ -692,6 +692,21 @@ def test_a_connected_record_can_still_exhaust_the_budget():
     m.automorphism_orbits()                        # succeeds on the very record the stereo search cut
 
 
+def test_truncated_perception_matters_to_identity_when_there_are_signs_to_canonicalize():
+    m = _methylated_macrocycle_explicit_h(6)
+    assert m.stereo_truncated and not m.identity_approximate
+    members = sorted(m.chiral_atoms())
+    with m.edit() as edit:
+        for i, n in enumerate(members):
+            edit.set_parity(n, 1 + i % 2)
+            edit.set_stereo_group(n, 1, 0)
+    assert m.stereo_truncated and m.identity_approximate
+    assert not m.canonicalize_stereo_groups()
+    assert m.stereo_groups() == {(1, 0): members}
+    assert [m.parity_of(n) for n in members] == [1, 2, 1, 2, 1, 2]
+    assert [r.rule for r in m.log.by_stage('stereo')] == ['stereo:identity-approximate']
+
+
 SU_TETRA, SU_CIS_TRANS = 0, 1        # `stereo_unit_t.kind`, as `stereo_units()` reports it
 
 # Public compounds `_disjoint` assembles into multi-component records, with the answer each one gives

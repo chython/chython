@@ -46,9 +46,9 @@ def test_assign_overrides_a_stated_descriptor_and_logs_the_disagreement():
 
 
 def test_assign_refuses_a_tied_centre_and_says_so():
-    """An unresolved rule-1/2 tie is a refusal with a log line, never a guess."""
-    mol = read_smiles('C[C@H]1CC[C@@H](C)CC1')
-    mol.assign_cip()
+    """The opposite end has no configuration to distinguish the two ring paths."""
+    mol = read_smiles('C[C@H]1CCC(C)CC1')
+    assert not mol.assign_cip()
     assert mol.atom_cips() == {}
     assert any(r.rule == 'cip:undecided' for r in mol.log.by_stage('cip'))
 
@@ -61,12 +61,15 @@ def test_assign_ranks_through_an_aromatic_ligand():
 
 
 def test_assign_takes_the_mancude_mean_not_one_kekule_structure():
-    """Pyridin-2-yl against C(CH3)=NH.  Each Kekule form of the pyridine gives C2 a different duplicate and
-    so a different letter; the aromatic form duplicates the mean of N1 and C3, 6.5, which the imine's
-    duplicate N outranks: F, imidoyl, pyridyl, H, and `@` with that odd permutation is R."""
-    assert {s: _labels(s) for s in ('F[C@H](C1=NC=CC=C1)C(C)=N', 'F[C@H](C1=CC=CC=N1)C(C)=N')} == \
-        {'F[C@H](C1=NC=CC=C1)C(C)=N': {2: 'S'}, 'F[C@H](C1=CC=CC=N1)C(C)=N': {2: 'R'}}
-    assert _labels('F[C@H](c1ccccn1)C(C)=N') == {2: 'R'}
+    """Pyridin-2-yl against C(CH3)=NH. In either Kekulé form the mean of N1 and C3
+    is 6.5 (P-92.1.4.4). The imine's duplicate N outranks it, giving F, imidoyl, pyridyl, H."""
+    for ring in ('C1=NC=CC=C1', 'C1=CC=CC=N1', 'c1ccccn1'):
+        assert _labels(f'F[C@H]({ring})C(C)=N') == {2: 'R'}
+
+
+def test_trigonal_pyramidal_sulfinate_has_a_phantom_ligand():
+    """IUPAC P-93.3.4.1, ethyl (R)-4-nitrobenzene-1-sulfinate."""
+    assert _labels('CCO[S@@](=O)c1ccc([N+](=O)[O-])cc1') == {4: 'R'}
 
 
 def test_assign_reads_an_acyclic_aromatic_bond_as_single():

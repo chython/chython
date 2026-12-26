@@ -23,8 +23,8 @@
 # a stored descriptor is never read as an input, the aromatic form is ranked as it stands rather than
 # kekulised, and a site this fragment cannot decide is refused rather than guessed.
 #
-# Rules 1a, 1b and 2 are decided on SU_TETRA, through aromatic bonds by the mancude duplicate below.  A site
-# those three tie is `cip:undecided`.
+# Rules 1a, 1b and 2 use the shared digraph below. For a constitutional tie, _cip_auxiliary.pxi
+# distinguishes occurrences of the same node on different paths.
 
 # A ring system is the connected component of the ring-bond subgraph.  It bounds the visited-mask half
 # of a digraph node's key: outside a ring system a branch cannot depend on the path that reached it, so
@@ -175,6 +175,27 @@ cdef struct cip_node_t:
     uint8_t ordered          # bit r: ctx.corder[r][first_child ...] holds the priority order through rule r
 
 
+# Real occurrences in a single rooted digraph, in preorder. The subtree of i occupies [i, end).
+# The order of equivalent siblings depends on the reference used for pairing.
+DEF CIP_AUX_ORDERS = 6       # ordinary, 4b with R/S, 5 with R/S, 6 with a marked atom
+
+
+cdef struct cip_occ_t:
+    uint32_t atom
+    uint32_t parent
+    uint32_t end
+    uint32_t down            # interned constitutional node in the outward direction
+    uint32_t up              # the same digraph viewed back towards the root
+    uint32_t children[CIP_AUX_ORDERS][CIP_KIDS_MAX]
+    uint32_t n_children
+    uint32_t a               # paired breadth-first queue, reused at each comparison
+    uint32_t b
+    uint32_t ref_depth       # first chiral sphere, or CIP_NO_ID
+    int32_t balance          # R count minus S count in the leading equivalence class there
+    uint8_t code             # auxiliary descriptor in this digraph
+    uint8_t geometry         # Rule 3 at a proximal terminal, 2 for Z and 1 for E
+
+
 # The context is C pointers only, never the `Structure` object: a struct holding an extension type would
 # need refcounting this fragment has no way to do, and `pinned_search_t` next door is the precedent.  One
 # context per molecule, shared by every unit in it -- that sharing is the whole point.
@@ -203,9 +224,15 @@ cdef struct cip_ctx_t:
     uint32_t n_memo
     uint64_t *mancude        # per atom, NULL until `cip_ctx_mancude`: see CIP_MANCUDE_NONE below
     uint32_t *mancude_sole   # per atom: the one partner every Kekule structure gives it, or CIP_NO_ID
+    cip_occ_t *occ           # scratch for one tied site, reused across sites
+    uint32_t n_occ           # CIP_NO_ID disables occurrence recording
+    uint32_t cap_occ
+    uint32_t parent_occ
+    uint32_t reference_atom   # Rule 6, local to a comparison
+    bint has_axes             # Rule 3 needs a configured double bond in this digraph
 
 
-cdef void cip_ctx_free(cip_ctx_t *ctx) noexcept nogil:
+cdef void cip_ctx_free(cip_ctx_t *ctx) noexcept:
     """Safe on a partly built context, so `cip_ctx_init` has one failure path rather than six."""
     cdef uint32_t r
     free(ctx.ring_system)
@@ -222,6 +249,8 @@ cdef void cip_ctx_free(cip_ctx_t *ctx) noexcept nogil:
     free(ctx.memo_val)
     free(ctx.mancude)
     free(ctx.mancude_sole)
+    PyMem_Free(ctx.occ)
+    ctx.occ = NULL
     ctx.memo_key = NULL
     ctx.memo_val = NULL
     ctx.mancude = NULL
@@ -244,6 +273,10 @@ cdef int cip_ctx_init(cip_ctx_t *ctx, Structure structure) except -1:
     cdef uint32_t n_half = csr_ptr(structure)[n]
     ctx.n = n
     ctx.work = 0
+    ctx.occ = NULL
+    ctx.n_occ = CIP_NO_ID
+    ctx.cap_occ = 0
+    ctx.parent_occ = CIP_NO_ID
     ctx.mancude = NULL
     ctx.mancude_sole = NULL
     ctx.ptr = csr_ptr(structure)
@@ -473,7 +506,7 @@ cdef uint32_t cip_across(cip_ctx_t *ctx, uint32_t atom, uint32_t k, uint32_t dep
     branch is the same node whichever path asks; inside a ring system it is path-dependent and rebuilt.
     """
     cdef uint32_t kid
-    if ctx.edges[k].flags & HE_IN_RING:
+    if ctx.n_occ != CIP_NO_ID or ctx.edges[k].flags & HE_IN_RING:
         return cip_subtree(ctx, ctx.edges[k].to, atom, ctx.edges[k].order, depth)
     kid = ctx.bridge[k]
     if kid == CIP_NO_ID:
@@ -503,10 +536,8 @@ cdef inline void _cip_sort_ids_desc(cip_ctx_t *ctx, uint32_t *ids, uint32_t n) n
 
 
 cdef inline bint _cip_hypervalent(cip_ctx_t *ctx, uint32_t atom) noexcept nogil:
-    """A four-coordinate P(V), As(V) or Sb(V), or an S(VI), Se(VI) or Te(VI): valence past 3, or past 4.
-
-    An S(IV) sulfoxide or sulfinate is not one: three ligands and a lone pair, and its S=O is duplicated.
-    """
+    """A hypervalent pnictogen or chalcogen. A trigonal pyramidal sulfinate has a
+    fourth phantom ligand (P-93.3.4.1), so -OR outranks =O as in the sulfate."""
     cdef uint32_t k, total = 0
     cdef uint8_t z = ctx.atoms[atom].element
     if z != 15 and z != 33 and z != 51 and z != 16 and z != 34 and z != 52:
@@ -521,7 +552,7 @@ cdef inline bint _cip_hypervalent(cip_ctx_t *ctx, uint32_t atom) noexcept nogil:
         total += 1
     if not at_implicit_h_unknown(&ctx.atoms[atom]):
         total += at_implicit_h(&ctx.atoms[atom])
-    return total > (3 if z == 15 or z == 33 or z == 51 else 4)
+    return total > 3
 
 
 cdef inline uint32_t _cip_order(cip_ctx_t *ctx, uint32_t atom, uint32_t target, uint32_t order) noexcept nogil:
@@ -531,8 +562,11 @@ cdef inline uint32_t _cip_order(cip_ctx_t *ctx, uint32_t atom, uint32_t target, 
     already four atoms or groups in the tetrahedral configuration".  The same reason holds for P=S, P=N and an
     S(VI) S=O or S=N, so neither end gains a duplicate: a phosphonate's =O ranks below its -OR.
     """
-    if order == 2 and (_cip_hypervalent(ctx, atom) or _cip_hypervalent(ctx, target)):
-        return 1
+    if order == 2:
+        if ctx.mancude is not NULL and ctx.mancude[atom] and ctx.mancude[target]:
+            return 1                     # clause 6 supplies the single averaged duplicate
+        if _cip_hypervalent(ctx, atom) or _cip_hypervalent(ctx, target):
+            return 1
     return order
 
 
@@ -576,7 +610,9 @@ cdef uint32_t cip_subtree(cip_ctx_t *ctx, uint32_t atom, uint32_t parent, uint32
     # the duplicate and hydrogen counts below are counted DOWN in a `while` rather than walked by a
     # `for ... in range`, because a range variable a loop body never reads is an unused entry, and this
     # tree treats a Cython warning as a build failure
-    cdef uint32_t k, target, order, kid, back, reps
+    cdef uint32_t k, target, order, kid, back, reps, node
+    cdef uint32_t occurrence = CIP_NO_ID
+    cdef cip_occ_t *record
     cdef uint32_t kids[CIP_KIDS_MAX]
     cdef uint32_t n_kids = 0
     cdef uint8_t flags = 0
@@ -594,6 +630,8 @@ cdef uint32_t cip_subtree(cip_ctx_t *ctx, uint32_t atom, uint32_t parent, uint32
     if flags & CIP_NODE_UNDECIDABLE:
         return cip_intern(ctx, cip_rank_word(a, False, 0), flags, kids, 0)
     _cip_spend(ctx)
+    if ctx.n_occ != CIP_NO_ID:
+        occurrence = _cip_occ_enter(ctx, atom)
     ctx.on_path[atom] = 1
     ctx.path_depth[atom] = depth
     try:
@@ -651,7 +689,14 @@ cdef uint32_t cip_subtree(cip_ctx_t *ctx, uint32_t atom, uint32_t parent, uint32
                 n_kids += 1
                 reps -= 1
         _cip_sort_ids_desc(ctx, kids, n_kids)
-        return cip_intern(ctx, cip_rank_word(a, False, 0), flags, kids, n_kids)
+        node = cip_intern(ctx, cip_rank_word(a, False, 0), flags, kids, n_kids)
+        if occurrence != CIP_NO_ID:
+            # The child walks may have grown the pool.
+            record = &ctx.occ[occurrence]
+            record.down = node
+            record.end = ctx.n_occ
+            ctx.parent_occ = record.parent
+        return node
     finally:
         ctx.on_path[atom] = 0
 
@@ -983,13 +1028,16 @@ cdef inline int _cip_cmp_direction(cip_ctx_t *ctx, uint32_t x, uint32_t y) excep
     return cip_compare_nodes(ctx, x, y)
 
 
+DEF CIP_TIE = 1
+DEF CIP_UNKNOWN = 2
+
+
 cdef int cip_rank_directions(cip_ctx_t *ctx, stereo_unit_t *u, uint32_t *order_out) except -1:
     """`order_out[0:4]`: the unit's refs POSITIONS in descending CIP priority.
 
-    Returns 0 on a full ranking and 1 when rules 1a/1b/2 do not settle the unit -- a tie between two
-    directions, or a ligand carrying CIP_NODE_UNDECIDABLE.  The caller refuses on 1; it never breaks a
-    tie itself.  OverflowError past any cap, CIP_WORK_MAX included, is a refusal too; the work count is
-    this site's, zeroed here.
+    Returns 0 on a full ranking, CIP_TIE for a constitutional tie and CIP_UNKNOWN for an
+    undecidable ligand. Only the tie admits an auxiliary comparison. The work limit applies
+    to both stages together.
     """
     cdef uint32_t ids[4]
     cdef uint32_t i, j, v
@@ -1006,7 +1054,7 @@ cdef int cip_rank_directions(cip_ctx_t *ctx, stereo_unit_t *u, uint32_t *order_o
                 raise KeyError('a stereo unit names a direction that is not a bond')
             ids[i] = cip_branch(ctx, u.anchor, e)
             if ctx.node[ids[i]].flags & CIP_NODE_UNDECIDABLE:
-                return 1
+                return CIP_UNKNOWN
     for i in range(1, 4):
         v = order_out[i]
         j = i
@@ -1019,7 +1067,7 @@ cdef int cip_rank_directions(cip_ctx_t *ctx, stereo_unit_t *u, uint32_t *order_o
         order_out[j] = v
     for i in range(3):
         if _cip_cmp_direction(ctx, ids[order_out[i]], ids[order_out[i + 1]]) == 0:
-            return 1
+            return CIP_TIE
     return 0
 
 
@@ -1029,6 +1077,8 @@ cdef int cip_rank_directions(cip_ctx_t *ctx, stereo_unit_t *u, uint32_t *order_o
 # call site, because the pair that matters is (code, parity) and the derivation below ties them.
 DEF CIP_CODE_R = 1
 DEF CIP_CODE_S = 2
+DEF CIP_CODE_PSEUDO_R = 3
+DEF CIP_CODE_PSEUDO_S = 4
 
 # WHICH LETTER AN EVEN PARITY MEANS, in `translate_parity`'s three-state encoding (1 even, 2 odd) and in
 # DESCENDING PRIORITY order.  Derived, not chosen, and derived twice:

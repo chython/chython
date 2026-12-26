@@ -27,8 +27,7 @@
 """
 The core: one extension module, one translation unit.
 
-Cython compiles one module per .pyx, so the twenty-six fragments below are .pxi files that this
-file textually includes rather than twenty-six modules that cimport each other. The fragments are
+Cython compiles one module per .pyx, so this file textually includes the .pxi fragments below. They are
 still ordered -- the include order is the dependency order, and nothing in an earlier
 fragment may reach into a later one except by forward reference -- but the C compiler sees
 a single unit. That is the whole point: a cross-module `cdef` call goes through the
@@ -60,6 +59,7 @@ Fragments, in include order:
   _cip                CIP descriptor assignment: the shared hash-consed digraph, the rule 1a/1b/2
                       ranking of a stereo unit's directions, and the letter that ranking implies.
                       AFTER _stereo, whose unit table it reads and whose translate_parity it calls
+  _cip_auxiliary      stereo-dependent tetrahedral rankings on the rooted digraph from _cip
   _inchi              the libinchi bridge: the vendored structs, the loader, and the two directions
                       (molecule to InChI and InChIKey, InChI back to a molecule)
   _query_arena        the query arena: enums, structs, Query class, query_alloc, segment accessors
@@ -143,6 +143,7 @@ include "_canonical.pxi"
 include "_stereo.pxi"
 include "_stereo_meaning.pxi"
 include "_cip.pxi"
+include "_cip_auxiliary.pxi"
 include "_inchi.pxi"
 include "_query_arena.pxi"
 include "_query_boxes.pxi"

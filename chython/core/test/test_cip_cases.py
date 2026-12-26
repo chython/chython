@@ -63,6 +63,11 @@ duplicate (P-92.1.4.4): phenyl over methyl at sphere 2, (C, C, C-mancude) agains
 piperidine CH2, against (C,H,H); 2-furyl (O, C, C-mancude) over methyl; COOH over the benzylic CH2 at sphere 2,
 (O, O, O-duplicate) against (C,H,H), with the arene expanded rather than refused; CH2-N over CH2-C2 at sphere 2,
 (N,H,H) against (C,H,H).
+
+In the triols, C3 sees (C2, H, OH, C4). OH > C4(R) > C2(S) > H is an even permutation.
+Rule 5 gives `s` for `@` and `r` for `@@`. Cyclobutane-1,3-diol is IUPAC P-92.6 example 2.
+Each traversal reaches the opposite carbon with the inward ring bond ahead of the path
+back to a duplicate of the root. The two traversals give opposite auxiliary descriptors.
 """
 from pathlib import Path
 
@@ -94,8 +99,7 @@ def test_the_derived_descriptor_is_the_computed_one(row):
 
 
 @pytest.mark.parametrize('row', ROWS, ids=lambda r: r['compound'])
-def test_reflecting_every_parity_flips_every_letter_within_its_case(row):
-    """The mirror property, and it needs no oracle: R <-> S at every site the case labels."""
+def test_reflection_inverts_chiral_and_preserves_pseudoasymmetric_descriptors(row):
     mol = read_smiles(row['smiles'])
     mol.assign_cip()
     before = mol.atom_cips()
@@ -110,7 +114,7 @@ def test_reflecting_every_parity_flips_every_letter_within_its_case(row):
     mirror.assign_cip()
     after = mirror.atom_cips()
     assert set(before) == set(after)
-    flip = {'R': 'S', 'S': 'R'}
+    flip = {'R': 'S', 'S': 'R', 'r': 'r', 's': 's'}
     for n, code in before.items():
         assert after[n] == flip[code]
 

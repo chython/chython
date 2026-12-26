@@ -1023,36 +1023,78 @@ One per-atom question, three whole-molecule ones, and the CIP descriptors:
     chiral.canonical_bond_stereo_group_ambiguities()  # tuple of (kind, id) keys that may permute
     chiral.stereo_group_anchor_of((2, 3))    # anchor atom id -- what an atom-only format names
 
-    chiral.assign_cip()         # compute R/S and store it; True when a descriptor was written
-    chiral.atom_cips()          # {id: descriptor} -- computed, overriding whatever the input stated
-    chiral.bond_cips()          # STATED only: the bond descriptors are a later phase
+    chiral.assign_cip()         # True if at least one tetrahedral R, S, r or s was computed
+    chiral.atom_cips()          # {id: descriptor} including any stored input annotations
+    chiral.bond_cips()          # bond descriptors supplied by the input
     chiral.cip_log              # what an edit dropped, and why
 
     # the sites still needing a sign
     [n for n in chiral.chiral_atoms() if chiral.parity_of(n) == 0]
 
-``assign_cip()`` decides what CIP rules 1a, 1b and 2 decide -- atomic number, a duplicate's distance from
-the root, and mass. An aromatic ring is ranked as stored: each atom a Kekule structure double-bonds gets
-one duplicate carrying the mean atomic number of the partners its Kekule structures give it (IUPAC 2013
-P-92.1.4.4), so pyridin-2-yl's C2 duplicates (N + C) / 2 whichever Kekule form was read. A tetrahedral
-site those three rules tie gets **no** descriptor and one ``cip:undecided`` line in ``log.by_stage('cip')``:
-the rules that settle it are rule 3 and up. So does a site that ranks through an aromatic system with no
-Kekule structure to average -- an open ring-nitrogen hydrogen count, an atom ``kekule()`` reads as
-saturated, or more than 4096 structures. So ``atom_cips()`` returning ``{}`` for a configured centre is
-an answer, and the log says which one. Three rules reach ``log.by_stage('cip')``:
+``assign_cip()`` computes tetrahedral descriptors for the **drawn configuration**. A single
+letter at an AND member describes the stored phase. The group still includes the opposite
+phase. Run ``canonicalize_stereo_groups()`` first to label the canonical drawing.
+
+.. testcode::
+
+    ribo = smiles('C[C@H](O)[C@H](O)[C@H](O)C')
+    xylo = smiles('C[C@H](O)[C@@H](O)[C@H](O)C')
+    for triol in (ribo, xylo):
+        triol.assign_cip()
+        print(triol.atom_cips())
+
+.. testoutput::
+
+    {2: 'S', 4: 's', 6: 'R'}
+    {2: 'S', 4: 'r', 6: 'R'}
+
+The ranking uses atomic number, the distance of a duplicated atom from the root and isotope
+mass (CIP rules 1a, 1b and 2). Each rule runs over the whole ligand digraph before the next
+can decide a tie. For a mancude ring the duplicate carries the mean atomic number of the
+possible double-bond partners (IUPAC 2013 P-92.1.4.4). At C2 of pyridin-2-yl that mean is
+``(7 + 6) / 2`` in the aromatic form and either Kekulé form. The calculation leaves the bonds
+unchanged.
+
+For constitutionally tied ligands Chython takes account of double-bond geometry and computes
+auxiliary descriptors along each path through the digraph. The same atom reached in opposite
+directions around a ring can have different auxiliary descriptors. Rules 4 and 5 compare
+stereogenic units, like and unlike descriptor pairs, and opposite configurations. Rule 6
+can resolve remaining ties by choosing a reference atom. The choice must give the same
+answer for every eligible reference. Only the final tetrahedral descriptors are written.
+See :doc:`stereo` for the effect of reflection on ``R/S`` and ``r/s``.
+
+An open site can make a neighbour's descriptor ambiguous. In the example below, the two
+configurations of atom 8 would give atom 6 different descriptors. Its own sign stays in the
+molecule.
+
+.. testcode::
+
+    partial = smiles('C[C@H](O)[C@H](O)[C@H](O)C(O)[C@H](O)C')
+    partial.assign_cip()
+    assert partial.parity_of(6) and not partial.parity_of(8)
+    print(partial.atom_cips(), [r.rule for r in partial.log.by_stage('cip')])
+
+.. testoutput::
+
+    {2: 'S', 4: 'S', 10: 'R'} ['cip:undecided', 'cip:assigned']
+
+Unresolved ties, unknown hydrogen counts and unsupported bonds can prevent assignment.
+Ranking a site has a budget of 100,000 steps, including digraph expansion, comparisons and
+checks of possible configurations. A ring system with no usable Kekulé form or more than
+4,096 forms can also prevent ranking. Inspect ``log.by_stage('cip')`` for the outcome.
 
 =============================================  ==========================================================
 Rule                                           When
 =============================================  ==========================================================
-``cip:assigned`` (``INFO``)                    every run, naming how many descriptors were written
-``cip:undecided`` (``REFUSED``)                per site rules 1a/1b/2 tie, or ranked through an aromatic
-                                               system with no Kekule structure; no descriptor
-``cip:disagreed`` (``REPAIRED``)               per site whose stated descriptor differs from the
-                                               computed one, which overwrites it
+``cip:assigned`` (``INFO``)                    Number of descriptors computed in this run
+``cip:undecided`` (``REFUSED``)                A configured site could not be ranked
+``cip:disagreed`` (``REPAIRED``)               The computed descriptor replaced a different one
+``cip:dropped`` (``LOST``)                     A tetrahedral descriptor lost its configuration or
+                                               the new ranking could not support it
 =============================================  ==========================================================
 
-A stated descriptor is never read as a hint or a tie-break, so a disagreement is a record and not a
-refusal:
+Reassignment always starts from the molecule's constitution and parities. A descriptor supplied
+by the input does not influence ranking.
 
 .. testcode::
 
@@ -1065,6 +1107,26 @@ refusal:
 
     True {1: 'S'}
     [('cip:disagreed', 'repaired'), ('cip:assigned', 'info')]
+
+Run ``assign_cip()`` again after editing a parity or an isotope. If a signed tetrahedral site
+loses its stereogenicity, reassignment removes its letter, including one read from a file.
+For example, the middle carbon below keeps its sign but the two arms become identical.
+
+.. testcode::
+
+    ribo.set_parity(6, 3 - ribo.parity_of(6))
+    ribo.assign_cip()
+    assert ribo.parity_of(4)
+    print(ribo.atom_cips())
+
+.. testoutput::
+
+    {2: 'S', 6: 'S'}
+
+If a sign is cleared altogether, reassignment removes the previously computed letter on the
+same molecule or a ``copy()``. A file stores only the descriptors. Reading a file or calling
+``set_atom_cip()`` makes the letter an input annotation. Annotations on unsigned sites and
+bond or axial descriptors survive reassignment.
 
 ``set_bond_stereo_group(n, m, kind, group)`` is the edit-session setter — ``kind`` is 1 ABS, 2 OR,
 3 AND; ``group`` is 1..63 for OR and AND, 0 for ABS.  ``kind`` 0 clears a bond's group and ignores

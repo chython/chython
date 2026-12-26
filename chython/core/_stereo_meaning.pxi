@@ -45,11 +45,12 @@
 # not state a configuration.  The racemate of Fecht acid is its spiro sign alone in an AND group, the
 # terminals open.
 
-DEF LABELLING_UNIT_LIMIT = 5            # units searched per block; above it `_relabelled` answers
-DEF LABELLING_CANDIDATE_LIMIT = 65536   # labellings weighed per block; above it the same
+# Each pure row needs a whole-molecule identity. Each growth step at least doubles the table,
+# so all smaller tables together cost less than the final one. Subsequent choices use the table
+# and are much cheaper. Exhaustion discards the partial result.
+DEF LABELLING_ATOM_VISITS = 262144
+DEF LABELLING_WORK = 2097152
 DEF READING_GROUP = 100                 # group index of a component's unlabelled signs read as a group
-
-cdef dict _LABEL_SHAPES = {}            # unit count -> every labelling up to group ids, as code tuples
 
 
 cdef bytes _unit_codes(Structure view, dict cache):
@@ -167,14 +168,27 @@ cdef tuple _inert_cleared(list T, uint32_t ps, tuple labels, uint32_t k, list or
             return cur
 
 
-cdef frozenset _readings(list T, uint32_t ps, tuple labels, uint32_t k, list comp):
+cdef frozenset _readings(list T, uint32_t ps, tuple labels, uint32_t k, list comp, uint64_t *work):
     """The meaning of an inert-free `labels`: its reading with each component's unlabelled signs as
     ABS, as one OR group and as one AND group."""
     cdef list comps = sorted({comp[i] for i in range(k) if labels[i] == 1}), now
     cdef set out = set()
     cdef uint32_t i, j, choice, pick, total = 1
+    # Each group and open unit doubles the combinations. Per component the three ways to
+    # read unlabelled signs add one, two and two combinations respectively.
+    cdef set groups = set()
+    cdef uint64_t cost
+    cdef object label
+    for label in labels:
+        if label >= 3:
+            groups.add(label)
+    cost = 1u << (labels.count(0) + len(groups))
     for j in range(len(comps)):
         total *= 3
+        cost *= 5
+    work[0] += cost
+    if work[0] > LABELLING_WORK:
+        return None
     for choice in range(total):
         now = list(labels)
         pick = choice
@@ -211,27 +225,71 @@ cdef frozenset _stated_clusters(list T, uint32_t ps, tuple labels, uint32_t k, l
     return frozenset(out)
 
 
-cdef list _label_shapes(uint32_t k):
-    """Every labelling of `k` units, groups numbered in first-use order, each group of either kind."""
-    cdef list out = _LABEL_SHAPES.get(k)
-    cdef list stack, shapes = []
-    cdef tuple cur
-    cdef uint32_t groups, o, kinds
-    if out is not None:
+cdef inline uint32_t _choices_for(uint32_t count) noexcept nogil:
+    """Fewest independent binary choices that can state `count` distinct outcomes."""
+    return <uint32_t> (_hi_bit64(count - 1) + 1) if count > 1 else 0
+
+
+cdef list _phase_spans(dict allowed, frozenset goal, uint32_t slots, uint32_t need,
+                        uint32_t reserve, bint singles, uint64_t *work):
+    """Disjoint group masks whose combinations cover exactly `goal`.
+
+    `allowed` maps each permitted flip mask to its outcomes. A new group doubles the
+    combinations already reached. As soon as one combination is forbidden, every extension
+    is impossible. Choosing masks in increasing order visits each partition just once.
+    An open site is an independent one-bit flip. `reserve` leaves room for later choices.
+    """
+    cdef list out = [], masks, stack, span, more
+    cdef uint32_t i, start, m, x, used, left, width
+    cdef tuple groups
+    cdef set found, covered
+    if 0 not in allowed or need + reserve > _popcount64(slots) or 1u << need > len(allowed):
         return out
-    stack = [((), 0)]
+    width = _popcount64(slots) - reserve - (need - 1 if need else 0)
+    masks = []
+    for m in allowed:
+        if m and _popcount64(m) <= (1 if singles else width):
+            masks.append(m)
+    masks.sort()
+    stack = [(0, 0, (), [0], set(allowed[0]))]
     while stack:
-        cur, groups = stack.pop()
-        if len(cur) == k:
-            shapes.append((cur, groups))
+        start, used, groups, span, covered = stack.pop()
+        if len(groups) >= need and covered == goal:
+            out.append((used, groups, span))
+        if len(span) * 2 > len(allowed):
             continue
-        for o in range(3 + groups + 1):
-            stack.append((cur + (o,), groups + (o == 3 + groups)))
-    out = []
-    for cur, groups in shapes:
-        for kinds in range(1u << groups):
-            out.append(tuple([o if o < 3 else 3 + 2 * (o - 3) + ((kinds >> (o - 3)) & 1) for o in cur]))
-    _LABEL_SHAPES[k] = out
+        left = _popcount64(slots ^ used)
+        if left <= reserve or len(masks) - start + len(groups) < need:
+            continue
+        width = left - reserve
+        if len(groups) + 1 < need:
+            width -= need - len(groups) - 1
+        work[0] += len(masks) - start
+        if work[0] > LABELLING_WORK:
+            return None
+        for i in range(start, len(masks)):
+            m = masks[i]
+            # Larger disjoint masks each need a different bit above the high bit of m.
+            # This rules out whole families of incomplete partitions when many independent
+            # groups are needed to cover the stated mixture.
+            if (len(groups) + 1 < need and
+                    _popcount64((slots ^ used) >> (_hi_bit64(m) + 1)) < need - len(groups) - 1):
+                break
+            if m & used or _popcount64(m) > width:
+                continue
+            work[0] += len(span)
+            if work[0] > LABELLING_WORK:
+                return None
+            more = []
+            for x in span:
+                if (x | m) not in allowed:
+                    break
+                more.append(x | m)
+            else:
+                found = covered.copy()
+                for x in more:
+                    found.update(allowed[x])
+                stack.append((i + 1, used | m, groups + (m,), span + more, found))
     return out
 
 
@@ -290,13 +348,13 @@ cdef list _clusters(list T, uint32_t k):
     return out
 
 
-cdef list _central_units(list T, uint32_t k, list dist):
+cdef list _central_units(list clusters, list dist):
     """Per unit: is it central in its cluster (`_clusters`)?"""
-    cdef list central = [False] * k
+    cdef list central = [False] * len(clusters)
     cdef dict ecc
     cdef object members
     cdef uint32_t m
-    for members in set(_clusters(T, k)):
+    for members in set(clusters):
         ecc = {x: max([dist[x][y] for y in members]) for x in members}
         m = min(ecc.values())
         for x in members:
@@ -489,6 +547,218 @@ cdef list _coupled_blocks(set scope, uint8_t *sg, uint8_t *par, list cof, uint32
     return out
 
 
+cdef list _block_patterns(list T, uint32_t k, frozenset target, bint plain, list free_ids, uint64_t *work):
+    """All ways of placing the open sites and the groups of a reading.
+
+    Every spelling has a reading with its unlabelled signs held fixed. In that reading
+    pick one drawn mixture and one pure isomer in it. By choosing values for the open
+    sites and the AND phases we can start the spelling at that isomer. Thus only its
+    preimages in T need to be tried, even when it takes many signs to draw the group.
+
+    Recover the nested sets from inside out. AND flips must give the selected mixture.
+    Filling the open sites must give the drawn mixtures. OR flips must then recover every
+    mixture. The remaining signs can be ABS or unlabelled, which the caller checks against
+    all the readings and the explicit labels on each cluster.
+    """
+    cdef list rows = [], mixes, openings, alternatives, phases, fills, variants, labels
+    cdef dict preimage = {}, allowed, worlds, fixed
+    cdef tuple reading, ands, opens, ors
+    cdef frozenset drawn, every, mixture, w
+    cdef object species, pick, v
+    cdef uint32_t full = (1u << k) - 1, q, x, y, i, a, u, o, j, m, base, rest
+    cdef uint32_t min_and, min_open, min_free, min_or
+    cdef set reached
+    for i in range(len(T)):
+        preimage.setdefault(T[i], []).append(i)
+    for reading in target:
+        drawn, every = reading
+        # A rare isomer gives the fewest starting points. Its containing world is fixed.
+        pick = None
+        for w in drawn:
+            for species in w:
+                if pick is None or len(preimage[species]) < pick[0]:
+                    pick = (len(preimage[species]), species, w)
+        mixture = pick[2]
+        min_and = 0
+        for w in every:
+            min_and = max(min_and, _choices_for(len(w)))
+        min_open = _choices_for(len(drawn))
+        min_free = max(_choices_for(len(every)), min_open + (every != drawn))
+        if min_and + min_free > k or (plain and (min_and or every != drawn)):
+            continue
+        for q in preimage[pick[1]]:
+            if plain:
+                mixes = [(0, (), [0])]
+            else:
+                allowed = {}
+                for species in mixture:
+                    for x in preimage[species]:
+                        allowed[q ^ x] = (species,)
+                mixes = _phase_spans(allowed, mixture, full, min_and, min_free, False, work)
+                if mixes is None:
+                    return None
+            for a, ands, phases in mixes:
+                if len(ands) > len(free_ids[SG_KIND_AND]):
+                    continue
+                rest = full ^ a
+                # Each combination on the remaining sites names one mixture.
+                work[0] += (<uint64_t> len(phases)) << _popcount64(rest)
+                if work[0] > LABELLING_WORK:
+                    return None
+                worlds = {}
+                fixed = {}
+                x = rest
+                while True:
+                    reached = set()
+                    for y in phases:
+                        reached.add(T[q ^ x ^ y])
+                    w = frozenset(reached)
+                    if w in every:
+                        worlds[x] = w
+                        if w in drawn:
+                            fixed[x] = (w,)
+                    if not x:
+                        break
+                    x = (x - 1) & rest
+                openings = _phase_spans(fixed, drawn, rest, min_open, every != drawn, True, work)
+                if openings is None:
+                    return None
+                for u, opens, fills in openings:
+                    if plain:
+                        alternatives = [(0, (), [0])]
+                    else:
+                        allowed = {}
+                        work[0] += len(worlds)
+                        if work[0] > LABELLING_WORK:
+                            return None
+                        for x in worlds:
+                            if x & u:
+                                continue
+                            reached = set()
+                            for y in fills:
+                                v = worlds.get(x | y)
+                                if v is None:
+                                    break
+                                reached.add(v)
+                            else:
+                                allowed[x] = reached
+                        min_or = min_free - len(opens) if min_free > len(opens) else 0
+                        alternatives = _phase_spans(allowed, every, rest ^ u, min_or, 0, False, work)
+                        if alternatives is None:
+                            return None
+                    for o, ors, variants in alternatives:
+                        if len(ors) > len(free_ids[SG_KIND_ABS + 1]):
+                            continue
+                        # One representative per AND phase, with its first member at parity 1.
+                        base = q & ~u
+                        labels = [1] * k
+                        for i in range(k):
+                            if (u >> i) & 1:
+                                labels[i] = 0
+                        for j, m in enumerate(ands + ors):
+                            if j < len(ands) and base & (m & (~m + 1u)):
+                                base ^= m
+                            for i in range(k):
+                                if (m >> i) & 1:
+                                    labels[i] = 3 + 2 * j + (j >= len(ands))
+                        work[0] += len(variants) * len(fills) * len(phases)
+                        if work[0] > LABELLING_WORK:
+                            return None
+                        rows.append((base, tuple(labels), rest ^ (u | o), reading))
+    return rows
+
+
+cdef tuple _placement_key(tuple labels, uint32_t q, bint plain):
+    """Break an identity tie between symmetry-equivalent placements on the input atom ids.
+
+    For a labelled drawing favour an early group, numbering groups in first-use order.
+    For a plain drawing keep the least mask of configured sites. In each case prefer the
+    lower parity mask last. This affects the stored slots, never the canonical key.
+    """
+    cdef dict groups = {}
+    cdef list shape = []
+    cdef uint32_t i, code, g, kinds = 0, signed = 0
+    for i, code in enumerate(labels):
+        if plain:
+            signed |= code << i
+        elif code < 3:
+            shape.append(code)
+        else:
+            g = groups.setdefault(code, len(groups))
+            shape.append(3 + g)
+            if not code & 1:
+                kinds |= 1u << g
+    return shape, -<int> signed, -<int> kinds, -<int> q
+
+
+cdef object _least_pattern(Structure view, Structure base, list anchor, list free_ids,
+                           list T, uint32_t ps, tuple original, list unit_comp):
+    """Minimize the labelling measure, breaking ties by the canonical compound identity."""
+    cdef uint32_t k = len(anchor), q, i, undecorated, explicit, best_q = 0
+    cdef uint64_t work = 0
+    cdef bint plain = max(original) < 2, redundant
+    cdef frozenset target = _readings(T, ps, original, k, unit_comp, &work)
+    cdef frozenset stated, meaning
+    cdef list rows, central, clusters, now
+    cdef tuple lab, partial, measure, bound, ref, best_lab = None
+    cdef Structure v, best = None
+    cdef bytes identity, best_id = None
+    cdef set seen = set()
+    if target is None:
+        return False
+    rows = _block_patterns(T, k, target, plain, free_ids, &work)
+    if rows is None:
+        return False
+    clusters = _clusters(T, k)
+    stated = _stated_clusters(T, ps, original, k, clusters)
+    central = _central_units(clusters, _unit_distances(view, anchor))
+    bound = _labelling_measure_codes(original, central)
+    for q, partial, undecorated, ref in rows:
+        if (q, partial) in seen or _labelling_measure_codes(partial, central) > bound:
+            continue
+        seen.add((q, partial))
+        # The fixed-sign reading is independent of which of those signs are explicit.
+        redundant = False
+        for i in range(k):
+            if (undecorated >> i) & 1 and _reading(T, q ^ (1u << i), partial, k) == ref:
+                redundant = True
+                break
+        if redundant:
+            continue
+        explicit = 0 if plain else undecorated
+        while True:
+            work += 1
+            if work > LABELLING_WORK:
+                return False
+            now = list(partial)
+            for i in range(k):
+                if (explicit >> i) & 1:
+                    now[i] = 2
+            lab = tuple(now)
+            measure = _labelling_measure_codes(lab, central)
+            if measure <= bound:
+                meaning = _readings(T, q, lab, k, unit_comp, &work)
+                if meaning is None:
+                    return False
+                if meaning == target and _stated_clusters(T, q, lab, k, clusters) == stated:
+                    v = _labelled_clone(base, anchor, q, lab, [None, None, list(free_ids[2]), list(free_ids[3])])
+                    identity = mol_identity_bytes(v)
+                    if (best is None or measure < bound or identity < best_id or
+                            (identity == best_id and
+                             _placement_key(lab, q, plain) > _placement_key(best_lab, best_q, plain))):
+                        best = v
+                        best_id = identity
+                        best_q = q
+                        best_lab = lab
+                        bound = measure
+            if not explicit:
+                break
+            explicit = (explicit - 1) & undecorated
+    if best is None:
+        return False
+    return anchor, best_q, best_lab, best, best_id
+
+
 cdef object _block_least(Structure structure, Structure view, Structure base, set cl, list anchor,
                            list cof, list free_ids, dict pcache):
     """The least labelling of one block as `(anchors, parity mask, labels, clone, identity)`, the
@@ -500,17 +770,13 @@ cdef object _block_least(Structure structure, Structure view, Structure base, se
     cdef uint8_t *sg = NULL
     cdef uint8_t *bpar
     cdef stereo_unit_t *units
-    cdef Structure v, best = None
-    cdef bytes identity, best_id = None
-    cdef dict classes = {}, groups = {}, levels = {}
-    cdef set grow, seen
-    cdef list T = None, target_labels = [], unit_comp, central, fixed_free, clusters, omitted = [], kept = []
-    cdef list shapes, shape
-    cdef frozenset stated
-    cdef tuple lab, ref, measure, best_lab = None
-    cdef frozenset target
+    cdef Structure v
+    cdef bytes identity
+    cdef dict classes = {}, groups = {}
+    cdef set grow
+    cdef list T = None, target_labels = [], unit_comp, omitted = [], kept = []
+    cdef tuple lab
     cdef object label
-    cdef uint32_t q, bits, tried = 0, fixed, best_q = 0
     if structure_has(structure, SEG_STEREO_GROUPS):
         sg = structure_stereo_groups(structure)
 
@@ -519,7 +785,8 @@ cdef object _block_least(Structure structure, Structure view, Structure base, se
     # the pure table, the units grown by each one some combination makes stereogenic
     while True:
         k = len(anchor)
-        if k > LABELLING_UNIT_LIMIT:
+        # Check the shift before forming a mask. The atom budget is tighter even at n == k.
+        if k >= 31 or (<uint64_t> n << k) > LABELLING_ATOM_VISITS:
             return False
         T = []
         classes = {}
@@ -532,6 +799,8 @@ cdef object _block_least(Structure structure, Structure view, Structure base, se
             structure_invalidate_stereo_units(v)
             refresh_parity_features(v)
             ensure_stereo_units(v)
+            if structure_stereo_truncated(v):
+                return False
             count = structure_stereo_unit_count(v)
             units = structure_stereo_units(v)
             for j in range(count):
@@ -567,66 +836,10 @@ cdef object _block_least(Structure structure, Structure view, Structure base, se
             ps |= 1u << j
     unit_comp = [cof[<uint32_t> i] for i in anchor]
     lab = _inert_cleared(T, ps, tuple(target_labels), k, omitted + kept)
-    if max(lab) < 2:
-        if 0 not in lab:
-            v = _labelled_clone(base, anchor, ps, lab, [None, None, [], []])
-            return anchor, ps, lab, v, mol_identity_bytes(v)
-        # Two drawings can admit the same completions without a symmetry relating the partial
-        # drawings, as on cyclobutanetetrol with an adjacent trans pair and the other two OH open.
-        # An unlabelled record needs only the open/configured choices, at most 3**k with signs.
-        shapes = []
-        for mask in range(1u << k):
-            shape = []
-            for j in range(k):
-                shape.append((mask >> j) & 1)
-            shapes.append(tuple(shape))
-    else:
-        shapes = _label_shapes(k)
-    target = _readings(T, ps, lab, k, unit_comp)
-    clusters = _clusters(T, k)
-    stated = _stated_clusters(T, ps, lab, k, clusters)
-    central = _central_units(T, k, _unit_distances(view, anchor))
-    for lab in shapes:
-        levels.setdefault(_labelling_measure_codes(lab, central), []).append(lab)
-
-    for measure in sorted(levels):
-        for lab in levels[measure]:
-            # an AND group's two phases state one thing: its first member is held at parity 1
-            fixed = 0
-            seen = set()
-            for j in range(k):
-                if lab[j] >= 3 and lab[j] & 1 and lab[j] not in seen:
-                    seen.add(lab[j])
-                    fixed |= 1u << j
-            fixed_free = [j for j in range(k) if lab[j] and not (fixed >> j) & 1]
-            for bits in range(1u << len(fixed_free)):
-                tried += 1
-                if tried > LABELLING_CANDIDATE_LIMIT:
-                    return False
-                q = 0
-                for j in range(len(fixed_free)):
-                    if (bits >> j) & 1:
-                        q |= 1u << <uint32_t> fixed_free[j]
-                ref = _reading(T, q, lab, k)
-                if ref not in target:
-                    continue
-                if any([(lab[j] == 1 or lab[j] == 2) and _reading(T, q ^ (1u << j), lab, k) == ref
-                        for j in range(k)]):
-                    continue
-                if _readings(T, q, lab, k, unit_comp) != target:
-                    continue
-                if _stated_clusters(T, q, lab, k, clusters) != stated:
-                    continue
-                v = _labelled_clone(base, anchor, q, lab, [None, None, list(free_ids[2]), list(free_ids[3])])
-                identity = mol_identity_bytes(v)
-                if best is None or identity < best_id:
-                    best = v
-                    best_id = identity
-                    best_q = q
-                    best_lab = lab
-        if best is not None:
-            return anchor, best_q, best_lab, best, best_id
-    return False
+    if max(lab) < 2 and 0 not in lab:
+        v = _labelled_clone(base, anchor, ps, lab, [None, None, [], []])
+        return anchor, ps, lab, v, mol_identity_bytes(v)
+    return _least_pattern(view, base, anchor, free_ids, T, ps, lab, unit_comp)
 
 
 cdef list _free_group_ids(Structure s):
@@ -666,6 +879,17 @@ cdef int _take_components(Structure out, Structure src, set comps, list cof) exc
     return 0
 
 
+cdef bint _incomplete_labelling(Structure structure, list approximate) except -1:
+    """The symmetry search stopped outside any one block. Report the configured anchors."""
+    cdef uint32_t i
+    if approximate is not None:
+        approximate.clear()
+        for i in range(structure.header.atom_count):
+            if structure_parity_at(structure, i):
+                approximate.append(i)
+    return False
+
+
 cdef object _meaning_canonical(Structure structure, Structure view, dict cache, list approximate=None,
                                list inert=None):
     """The least labelling stating what `structure` states: a Structure, `structure` itself when it is
@@ -690,8 +914,8 @@ cdef object _meaning_canonical(Structure structure, Structure view, dict cache, 
     The limits apply per block.  One over a limit takes `_relabelled`'s labels, which can spell one
     meaning two ways, and its anchors are appended to `approximate`.
 
-    Cost per block: one identity per pure combination of its units, then the candidates of each
-    measure in ascending order until one states the meaning, an identity per candidate that does.
+    Each block costs one identity per pure combination. The inverse search then checks only
+    patterns compatible with a drawn mixture, using identity to break ties in the measure.
     """
     cdef uint32_t n = view.header.atom_count, i, flags = 0
     cdef bytes codes, out_id
@@ -714,7 +938,7 @@ cdef object _meaning_canonical(Structure structure, Structure view, dict cache, 
         return None
     codes = _unit_codes(view, cache)
     if codes is None:
-        return None
+        return _incomplete_labelling(structure, approximate)
     ensure_stereo_units(view)
     ensure_component_labels(view)
     partners = _open_ring_partners(structure)
@@ -751,7 +975,7 @@ cdef object _meaning_canonical(Structure structure, Structure view, dict cache, 
         try:
             mol_automorphisms(v, NULL, orbits, &flags)
             if flags & CANON_BUDGET_EXCEEDED:
-                return None
+                return _incomplete_labelling(structure, approximate)
             for c in rest:
                 seen = set()
                 for i in anchors[c]:
@@ -761,7 +985,7 @@ cdef object _meaning_canonical(Structure structure, Structure view, dict cache, 
                     seen.add(orbits[i])
             rest = [c for c in rest if c not in scope]
             if rest and _anchored_swap(v, view, orbits, anchors, rest, scope):
-                return None
+                return _incomplete_labelling(structure, approximate)
         finally:
             PyMem_Free(orbits)
     if not scope:
@@ -794,19 +1018,19 @@ cdef object _meaning_canonical(Structure structure, Structure view, dict cache, 
     # group ids free per kind: those the searched components held, and every unused one
     free_ids = _free_group_ids(base)
 
-    try:
-        for cl, anchor in zip(blocks, block_anchors):
+    for cl, anchor in zip(blocks, block_anchors):
+        try:
             r = _block_least(structure, view, base, cl, anchor, cof, free_ids, pcache)
-            results.append(r)
-            if r is None:
-                kept |= cl
-            elif r is False:
-                over |= cl
-                if approximate is not None:
-                    approximate.extend(anchor)
-    except AutomorphismBudgetExceeded:
-        return None
-    if not [r for r in results if r]:
+        except AutomorphismBudgetExceeded:
+            r = False
+        results.append(r)
+        if r is None:
+            kept |= cl
+        elif r is False:
+            over |= cl
+            if approximate is not None:
+                approximate.extend(anchor)
+    if not any(results):
         return False if over else None
     if len(blocks) == 1:
         out = results[0][3]
@@ -829,7 +1053,7 @@ cdef object _meaning_canonical(Structure structure, Structure view, dict cache, 
         try:
             out_id = mol_identity_bytes(out)
         except AutomorphismBudgetExceeded:
-            return None
+            return _incomplete_labelling(structure, approximate)
     # a symmetric molecule states one labelling in several atom placements: the stored one is kept when
     # it is one of them, so a string read back is already least in its written order
     try:

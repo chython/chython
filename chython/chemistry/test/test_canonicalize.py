@@ -292,6 +292,25 @@ def test_an_amide_repair_restores_meso_symmetry_only_for_opposite_configurations
     assert (one == other) is (kind == STEREO_AND)
 
 
+@mark.parametrize('middle, end, expected', [
+    ('@', '@', {4: 'R', 6: 'r', 8: 'S'}),
+    ('@@', '@', {4: 'R', 6: 's', 8: 'S'}),
+    ('@', '@@', {4: 'R', 8: 'R'}),
+    ('@@', '@@', {4: 'R', 8: 'R'}),
+])
+def test_amide_resonance_repair_reveals_a_pseudoasymmetric_or_identical_pair_of_arms(middle, end, expected):
+    """Equivalent amide drawings must give the same sign, ABS membership and descriptor at the middle."""
+    body = f'[C@H](C)[C{middle}H](O)[C{end}H](C)NC=O |a:3,5,7|'
+    a, b = (smiles(prefix + body) for prefix in ('O=CN', '[O-]C=[NH+]'))
+    for m in (a, b):
+        m.canonicalize()
+        assert bool(m.parity_of(6)) == (6 in expected)
+        assert m.stereo_groups() == {(STEREO_ABS, 0): sorted(expected)}
+        assert m.assign_cip() and m.atom_cips() == expected
+        assert not m.canonicalize() and not m.log.lost()
+    assert a == b and a.canonical_bytes == b.canonical_bytes and str(a) == str(b)
+
+
 @mark.parametrize('sign', ['@', '@@'])
 def test_explicit_resonance_repair_of_a_tertiary_amide_keeps_the_or_group(sign):
     """This nitrogen has no proton to move. Only the explicit resonance pass changes the drawing."""

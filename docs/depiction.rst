@@ -496,10 +496,10 @@ not:
   ``&N`` (AND -- racemic here), ``orN`` (OR -- one of these) or ``abs`` (ABS), the drawn spelling of
   ChemDraw and Marvin rather than CXSMILES' ``oN`` and ``a``.  Hiding it would draw a single enantiomer
   where the file said otherwise.  A plain ``[C@H]`` is in no collection and gets no mark.
-* ``atom.stereo_labels`` is ``False``.  When set, the **stored** CIP descriptor is drawn as ``(R)`` or
-  ``(S)`` beside the centre, before its group mark, a quarter-em apart.  Depiction never computes one -- run
-  ``assign_cip()`` first; a molecule that has not been assigned draws no descriptor.  Both marks are set at
-  ``label.stereo_scale``, three quarters of ``label.size``.
+* ``atom.stereo_labels`` is ``False`` by default. Enabling it draws the **stored** CIP descriptor,
+  for example ``(R)`` or ``(s)``, beside the centre a quarter-em before its group mark. Call
+  ``assign_cip()`` first to compute tetrahedral descriptors. Both marks use ``label.stereo_scale``,
+  three quarters of ``label.size``.
 
 .. testcode::
 

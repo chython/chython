@@ -249,9 +249,8 @@ DEF H_UNKNOWN      = 15      # ... 15 is not a count there, it is "nobody knows"
 # implicit hydrogens -- so the state costs no space and cannot be lost by a writer that forgets it.
 
 
-# CIP DESCRIPTOR STORAGE.  Storage and nothing else: no descriptor is computed here, or anywhere in
-# this release.  A stored descriptor got here because an input STATED it, and that is the whole reason
-# the arena holds one.
+# CIP DESCRIPTOR STORAGE. The same fields hold input annotations and the tetrahedral
+# descriptors computed by `assign_cip()`.
 #
 # THE VALUES ARE DEFINED BY POSITION IN `ATOM_CIP_CODES` / `BOND_CIP_CODES` (`_molecule_container.pxi`),
 # not by a constant per descriptor, and that is deliberate.  Two of the eight atom spellings and two of

@@ -376,15 +376,126 @@ def test_blocks_joined_by_no_group_are_searched_apart_and_exactly():
     assert not [s for s, v in by_string.items() if len(v) > 1]
 
 
-def test_a_block_over_the_unit_limit_is_flagged():
-    # nonane-2,3,4,5,6,7,8-heptol: one component, seven units joined by groups
-    m = read_smiles('O[C@H](C)[C@H]([C@H]([C@H](O)[C@@H](O)[C@H]([C@H](C)O)O)O)O |&1:5,&2:3,&3:9,&4:1,&5:10,&6:4,7|')
+@mark.parametrize('tag, kind', [('o', 2), ('&', 3)])
+def test_a_group_exchanging_identical_fragments_in_the_drawn_phase_can_still_matter(tag, kind):
+    """The unlabelled signs of the two triols can invert independently."""
+    r = Reading('CC(O)C(O)C(O)C.CC(O)C(O)C(O)C', [2, 4, 6, 10, 12, 14])
+    g = (tag, 0)
+    p = [2, 1, 1, 1, 1, 1]
+    pair = [g, 'u', 'u', g, 'u', 'u']
+    absolute = ['a', 'u', 'u', 'a', 'u', 'u']
+    assert r.as_abs(p, pair) == r.as_abs(p, absolute)
+    meaning = r.meaning(p, pair)
+    assert meaning != r.meaning(p, absolute)
+    expected = r.build(p, pair)
+    assert expected.live_stereo_groups() == {(kind, 1): [2, 10]}
+    assert not expected.canonicalize_stereo_groups()
+    for signs, labels in [(p, pair), ([1, 1, 1, 2, 2, 1], [g, g, 'u', 'u', 'u', g])]:
+        for order in ([0, 1, 2, 3, 4, 5], [3, 4, 5, 0, 1, 2]):
+            drawing = [signs[i] for i in order], [labels[i] for i in order]
+            assert r.meaning(*drawing) == meaning
+            m = r.build(*drawing)
+            assert not m.identity_approximate and not m.stereo_truncated
+            for other in (m, read_smiles(str(m))):
+                other.canonicalize_stereo_groups()
+                assert other == expected and str(other) == str(expected)
+                assert not other.canonicalize_stereo_groups()
+
+
+@mark.parametrize('tag, kind', [('o', 2), ('&', 3)])
+def test_a_conditional_middle_sign_survives_an_inert_site_on_another_component(tag, kind):
+    """Both middle units are nonstereogenic as drawn. Only the chlorinated fragment has
+    an unlabelled end that can turn its middle unit into a pseudoasymmetric centre.
+    """
+    r = Reading('CC(O)C(O)C(O)C.CC(Cl)C(Cl)C(Cl)C', [2, 4, 6, 10, 12, 14])
+    group = (tag, 1)
+    results = []
+    for middle in (1, 2):
+        p = [1, 1, 2, 1, middle, 2]
+        clean = ['a', 'x', 'a', 'u', group, 'a']
+        meaning = r.meaning(p, clean)
+        assert meaning != r.meaning(p, ['a', 'x', 'a', 'u', 'x', 'a'])
+        expected = r.build(p, clean)
+        expected.canonicalize_stereo_groups()
+        for first in (group, (tag, 0), 'a', 'u'):
+            labels = ['a', first, 'a', 'u', group, 'a']
+            assert r.meaning(p, labels) == meaning
+            m = r.build(p, labels)
+            assert m.live_stereo_groups() == {(1, 0): [2, 6, 14], (kind, 1): [12]}
+            assert not m.identity_approximate and not m.stereo_truncated
+            back = read_smiles(str(m))
+            for other in (m, back):
+                other.canonicalize_stereo_groups()
+                assert other == expected and str(other) == str(expected)
+                assert not other.canonicalize_stereo_groups()
+            assert m.parity_of(12) and not m.parity_of(4)
+            assert m.stereo_groups()[(kind, 1)] == [12]
+        results.append(expected)
+    assert (results[0] == results[1]) is (tag == '&')
+
+
+def test_seven_coupled_sites_can_move_a_label_and_clear_an_inert_sign():
+    """The two drawings of nonane-2,3,4,5,6,7,8-heptol have the same set of pure isomers."""
+    first = read_smiles('O[C@H](C)[C@H]([C@H]([C@H](O)[C@@H](O)[C@H]([C@H](C)O)O)O)O '
+                        '|&1:5,&2:3,&3:9,&4:1,&5:10,&6:4,7|')
+    other = read_smiles('C[C@H](O)[C@H]([C@H]([C@H]([C@H]([C@H](O)[C@H](C)O)O)O)O)O '
+                        '|a:4,6,&1:7,&2:1,&3:5,&4:9,&5:3|')
+    assert first != other
+    for m in (first, other):
+        assert not m.identity_approximate and not m.stereo_truncated
+        assert m.canonicalize_stereo_groups()
+        assert not m.identity_approximate and not m.canonicalize_stereo_groups()
+        assert read_smiles(str(m)) == m and not read_smiles(str(m)).canonicalize_stereo_groups()
+        assert not [r for r in m.log if r.rule == 'stereo:identity-approximate']
+    assert first == other and str(first) == str(other) and first.canonical_bytes == other.canonical_bytes
+    assert len(first.stereo_groups()) == 5
+    assert sum(bool(u['parity']) for u in first.stereo_units()) == 6
+
+
+@mark.parametrize('size', [6, 7, 8, 9, 10, 13])
+def test_independent_phases_of_symmetric_chain_polyols(size):
+    """Each AND/OR group is independent. Exchanging every AND sign leaves the same mixture.
+    An OR alternative and a single correlated AND group each denote a different record.
+    """
+    body = 'C' + '[C@H](O)' * size + 'C'
+    slots = [2 * i + 1 for i in range(size)]
+    groups = ','.join(f'&{i + 1}:{slot}' for i, slot in enumerate(slots))
+    others = ','.join(f'&{63 - i}:{slot}' for i, slot in enumerate(slots))
+    records = [f'{body} |{groups}|', f'{body.replace("@", "@@")} |{others}|',
+               f'{body} |{groups.replace("&", "o")}|', f'{body} |&1:{",".join(map(str, slots))}|']
+    a, b, c, d = molecules = [read_smiles(text) for text in records]
+    for m in molecules:
+        assert not m.identity_approximate and not m.stereo_truncated
+        m.canonicalize_stereo_groups()
+        assert not m.identity_approximate and not m.canonicalize_stereo_groups()
+        assert read_smiles(str(m)) == m
+    assert a == b and str(a) == str(b)
+    assert len({a.canonical_bytes, c.canonical_bytes, d.canonical_bytes}) == 3
+
+
+def test_an_exhausted_pure_table_budget_is_reported_separately_from_perception():
+    m = read_smiles('C' + '[C@H](O)' * 16 + 'C |&63:1,3|')
     assert m.identity_approximate
+    assert not m.stereo_truncated
     hash(m)
     assert not [r for r in m.log if r.rule == 'stereo:identity-approximate'], 'identity reads the stored labels'
     m.canonicalize_stereo_groups()
     assert [r.stage for r in m.log if r.rule == 'stereo:identity-approximate'] == ['stereo']
     assert not read_smiles('CC(O)C(O)C(O)C |&1:1,3,5|').identity_approximate
+
+
+def test_the_labelling_budget_depends_on_the_groups_even_when_the_pure_table_fits():
+    """Both cyclononane nonols need 512 pure rows. Only the independent phases exhaust the search."""
+    body = 'O[C@@H]1' + '[C@H](O)' * 7 + '[C@@H]1O'
+    members = (1, *range(2, 18, 2))
+    one = read_smiles(f"{body} |&1:{','.join(map(str, members))}|")
+    each = read_smiles(f"{body} |{','.join(f'&{i}:{n}' for i, n in enumerate(members, 1))}|")
+    for m, approximate in ((one, False), (each, True)):
+        assert m.identity_approximate is approximate and not m.stereo_truncated
+        m.canonicalize_stereo_groups()
+        assert any(r.rule == 'stereo:identity-approximate' for r in m.log) is approximate
+        assert read_smiles(str(m)) == m and not m.canonicalize_stereo_groups()
+    assert one != each and len(each.stereo_groups()) == 9
 
 
 @mark.skipif(not inchi_library_loaded(), reason='libinchi not loaded')

@@ -44,18 +44,30 @@ def test_chain_letters_are_the_unshared_walk_letters():
     mol.assign_cip()
     assert mol.atom_cips() == {2: 'S', 10: 'S', 18: 'R', 26: 'S', 34: 'R', 42: 'S', 58: 'R', 66: 'S', 74: 'R',
                                82: 'S', 90: 'R', 98: 'S'}
+    refused = [r.message for r in mol.log.by_stage('cip') if r.rule == 'cip:undecided']
+    assert refused == ['atom 50: CIP site has too many unspecified configurations']
+
+
+def test_the_middle_linker_depends_on_the_relative_configuration_of_the_rings():
+    """Two completions of the same chain give opposite priorities at the middle linker."""
+    for size in (4, 12):
+        base = _chain(size).replace('C1CCC(CC1)', '[C@H]1CC[C@H](CC1)').replace('C2CCC(CC2)', '[C@H]2CC[C@H](CC2)')
+        for text, expected in [(base, 'R'), (base.replace('[C@H]1', '[C@@H]1', 1), 'S'), (_chain(size), None)]:
+            mol = read_smiles(text)
+            mol.assign_cip()
+            assert mol.atom_cip_of(2 + 4 * size) == expected
 
 
 def test_a_long_chain_of_rings_decides_every_linker_quickly():
     """40 rings in series: 2^40 laps without the bridge memo and the frontier dedup.  The chain is
-    constitutionally symmetric, so its middle linker is a true rule-1/2 tie and the only refusal."""
+    constitutionally symmetric. Only its middle linker needs the bounded auxiliary walk."""
     mol = read_smiles(_chain(40))
     start = perf_counter()
     mol.assign_cip()
     assert perf_counter() - start < 5
     assert len(mol.atom_cips()) == 40
     refused = [r for r in mol.log.by_stage('cip') if r.rule == 'cip:undecided']
-    assert [r.message for r in refused] == ['atom 162: rules 1a/1b/2 do not settle the site']
+    assert [r.message for r in refused] == ['atom 162: CIP site spent more than 100000 steps']
 
 
 def test_a_fused_system_past_the_budget_refuses_every_site_and_names_the_budget():

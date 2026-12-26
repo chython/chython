@@ -18,6 +18,7 @@
 #
 """Ring polyols from cyclopropanetriol to inositol, classified by their OH faces."""
 from itertools import product
+from random import Random
 
 import pytest
 
@@ -127,3 +128,24 @@ def test_one_group_on_every_drawn_face_with_the_remaining_sites_open(size, count
     for text in by_string:
         back = read_smiles(text)
         assert not back.canonicalize_stereo_groups() and str(back) == text, text
+
+
+def test_enhanced_inositols_by_their_possible_isomers():
+    """Every fully signed inositol and a reproducible sample with some OH faces unspecified."""
+    full = list(product((0, 1), repeat=6))
+    partial = [x for x in product((None, 0, 1), repeat=6) if None in x]
+    slots = (1, 2, 4, 6, 8, 10)
+    by_bytes, by_meaning = {}, {}
+    for faces in full + Random(23).sample(partial, 50):
+        body = _ring_smiles(faces)
+        members = ','.join(str(i) for i, face in zip(slots, faces) if face is not None)
+        for group in ('a', '&63', 'o63'):
+            meaning = _group_meaning(faces, group)
+            text = f'{body} |{group}:{members}|' if members else body
+            m = read_smiles(text)
+            assert not m.identity_approximate and not m.stereo_truncated, text
+            m.canonicalize_stereo_groups()
+            assert by_meaning.setdefault(meaning, str(m)) == str(m), text
+            assert by_bytes.setdefault(m.canonical_bytes, meaning) == meaning, text
+            assert read_smiles(str(m)) == m and not m.canonicalize_stereo_groups(), text
+    assert len(by_bytes) == len(by_meaning) == 79
