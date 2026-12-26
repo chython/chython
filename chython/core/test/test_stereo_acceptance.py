@@ -39,7 +39,7 @@ Every molecule here is a published, commonplace compound.  Nothing proprietary, 
 """
 import pytest
 
-from chython.core import (read_smiles, molecule_to_inchi, inchi_library_loaded,
+from chython.core import (read_smiles, molecule_to_inchi, inchi_library_loaded, LOST, REPAIRED,
                           SU_TETRA, SU_CIS_TRANS, SU_ALLENE, SU_ATROPISOMER)
 
 
@@ -448,12 +448,7 @@ def test_a_cumulene_terminal_needs_a_substituent_to_be_arranged():
 
 
 def test_an_axial_configuration_distinguishes_its_two_enantiomers():
-    """The weakest thing that must be true of allene support, and the thing the round-trip defect
-    below does NOT break: the two tags produce two different molecules.
-
-    Stated through InChI as well as through the arena, because InChI is an outside witness and
-    the arena's parity numbering is our own.
-    """
+    """Both stored parity and the independent InChI stereolayer distinguish the two signs."""
     at = [u['parity'] for u in _units('CC=[C@]=CC', SU_ALLENE)]
     atat = [u['parity'] for u in _units('CC=[C@@]=CC', SU_ALLENE)]
     assert at[0] and atat[0] and at[0] != atat[0]
@@ -488,25 +483,96 @@ def test_an_axial_configuration_survives_a_smiles_round_trip(smi):
     assert first == second
 
 
-# ---- the remaining axial defect, recorded as a failing acceptance criterion ------------------
-#
-# `strict=True` on purpose: when this is fixed it must start failing as xpass, so that nobody has
-# to remember to come back and delete a marker.
-#
-# The tag sits on a chain atom that is not the chain's CENTRE -- atom 3 of a five-atom chain, whose
-# unit the arena anchors on atom 4 -- so the reader finds no unit under it and reports
-# `smiles:stereo-no-unit`.  The implicit hydrogen is not the discriminator:
-# `CC(F)=[C@]=C=C=C(F)C` drops it too, and `CC=C=[C@]=C=CC` stores it.
+@pytest.mark.parametrize('length', [3, 5, 7, 9])
+@pytest.mark.parametrize('sign, explicit, opposite', [('@', '@AL1', '@@'), ('@@', '@AL2', '@')])
+def test_a_stated_axial_configuration_on_a_long_chain_is_stored(length, sign, explicit, opposite):
+    """Every interior position orders the same two terminal pairs, even when both ends have an H."""
+    def drawing(i, mark):
+        return 'C' + '='.join(f'[C{mark}]' if j == i else 'C' for j in range(length)) + 'C'
 
-@pytest.mark.xfail(strict=True, reason='V3 defect: an axial configuration stated on a chain atom '
-                                       'other than the centre of an odd cumulene is discarded at '
-                                       'read -- the unit is perceived on the centre and reported '
-                                       'stereogenic, but its parity stays 0.  Input fidelity says '
-                                       'a stated descriptor is stored.')
-def test_a_stated_axial_configuration_on_a_long_chain_is_stored():
-    unit = _units('CC=[C@]=C=C=CC', SU_ALLENE)[0]
-    assert unit['stereogenic'], 'precondition: the unit is stereogenic'
-    assert unit['parity'] != 0, 'the stated configuration was dropped'
+    mid = length // 2
+    expected = read_smiles(drawing(mid, sign))
+    assert expected != read_smiles(drawing(mid, opposite))
+    for i in range(1, length - 1):
+        for token in (sign, explicit):
+            text = drawing(i, token)
+            mol = read_smiles(text)
+            unit, = [u for u in mol.stereo_units() if u['kind'] == SU_ALLENE]
+            assert unit['anchor'] == mid + 2 and unit['stereogenic'] and unit['parity'], text
+            assert mol == expected == read_smiles(str(mol)), text
+            assert str(mol) == str(expected)
+            repairs = [('smiles:stereo-allene-recentred', REPAIRED)] if i != mid else []
+            assert [(r.rule, r.severity) for r in mol.log] == repairs, text
+
+
+def test_reversing_an_axis_is_even_and_exchanging_one_terminal_pair_is_odd():
+    drawn = read_smiles('CC(F)=[C@]=C=C=C(Cl)Br')
+    assert drawn == read_smiles('BrC(Cl)=[C@]=C=C=C(F)C')
+    assert drawn == read_smiles('FC(C)=C=C=[C@@]=C(Cl)Br')
+    assert drawn != read_smiles('FC(C)=C=C=[C@]=C(Cl)Br')
+
+
+@pytest.mark.parametrize('group', ['a', 'o63', '&63'])
+def test_an_axial_sign_and_its_group_follow_the_same_axis(group):
+    mol = read_smiles(f'CC=[C@AL2]=C=C=CC.C[C@@H](F)CC |{group}:2,8|')
+    mid = read_smiles(f'CC=C=[C@@]=C=CC.C[C@@H](F)CC |{group}:3,8|')
+    assert list(mol.stereo_groups().values()) == [[(2, 6), 9]]
+    assert mol == mid == read_smiles(str(mol))
+    mol.canonicalize()
+    mid.canonicalize_stereo_groups()
+    assert mol == mid and not mol.canonicalize()
+
+
+@pytest.mark.parametrize('smi, rule', [
+    ('CC=[C@]=[C@@]=C=CC', 'smiles:stereo-allene-conflict'),
+    ('CC=[C@]=C=[C@@]=CC', 'smiles:stereo-allene-conflict'),
+    ('CC=[C@?]=C=C=CC', 'smiles:stereo-unknown'),
+    ('CC=[C@]=C=C=CC |w:2.1|', 'smiles:cx-wavy-bond'),
+    ('CC=[C@]=C=C=CC |w:3.2|', 'smiles:cx-wavy-bond'),
+    ('CC=[C@]=C=C=CC |w:4.3|', 'smiles:cx-wavy-bond'),
+    ('CC=C=[C@@]=C=CC |w:5.5|', 'smiles:cx-wavy-bond'),
+    ('CC=[C@]=CC |w:1.0|', 'smiles:cx-wavy-bond'),
+    ('C[C@H]=C=C=C=CC', 'smiles:stereo-no-unit'),        # terminal
+    ('CC=[C@]=C=CC', 'smiles:stereo-no-unit'),           # planar
+    ('C1=[C@]=C=C=C=C=1', 'smiles:stereo-no-unit'),      # no terminals
+])
+def test_an_axial_mark_must_single_out_one_configuration(smi, rule):
+    mol = read_smiles(smi)
+    assert not any(mol.parity_of(n) for n in mol.atom_numbers)
+    assert [r.rule for r in mol.log if r.severity == LOST] == [rule]
+
+
+def test_agreeing_internal_marks_state_the_axis_once():
+    assert read_smiles('CC=[C@]=C=[C@AL1]=CC') == read_smiles('CC=C=[C@]=C=CC')
+    assert read_smiles('CC=[C@]=CC |w:0.0|') == read_smiles('CC=[C@]=CC')
+
+
+def test_conflicting_collections_on_one_axis_report_the_dropped_label():
+    m = read_smiles('CC=[C@AL1]=C=C=CC |o63:2,a:3|')
+    assert m == read_smiles('CC=C=[C@]=C=CC |a:3|')
+    assert [r.rule for r in m.log.lost()] == ['smiles:stereo-group-refused']
+
+
+@pytest.mark.parametrize('smi', ['CC=[C@TH2]=[C@]=C=CC', 'CC=[C@]=[C@TH2]=C=CC'])
+def test_a_tetrahedral_mark_cannot_override_an_axial_one(smi):
+    m = read_smiles(smi)
+    assert m == read_smiles('CC=C=[C@]=C=CC')
+    assert [r.rule for r in m.log.lost()] == ['smiles:chiral-class-unsupported']
+
+
+@pytest.mark.parametrize('smi', ['C[C@TH0H](O)CC', 'C[C@TH3H](O)CC', 'C[C@AL1H](O)CC',
+                                 'CC=[C@TH1]=CC', 'CC=[C@AL3]=CC', 'CC=[C@TH2]=C=C=CC',
+                                 'C[C@TH01H](O)CC', 'C[C@@TH1H](O)CC', 'C[C@THH](O)CC',
+                                 'CC=[C@AL02]=CC', 'CC=[C@AL]=CC'])
+def test_an_invalid_explicit_class_cannot_assign_a_configuration(smi):
+    mol = read_smiles(smi)
+    assert not any(mol.parity_of(n) for n in mol.atom_numbers)
+    assert [(r.rule, r.severity) for r in mol.log] == [('smiles:chiral-class-unsupported', LOST)]
+
+
+@pytest.mark.parametrize('token, sign', [('@TH1', '@'), ('@TH2', '@@')])
+def test_valid_tetrahedral_classes(token, sign):
+    assert read_smiles(f'C[C{token}H](O)CC') == read_smiles(f'C[C{sign}H](O)CC')
 
 
 # ============================================================================================

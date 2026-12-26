@@ -181,6 +181,10 @@ cdef enum:
     SMI_CHIRAL_ATAT = 2
     SMI_CHIRAL_UNKNOWN = 3
 
+cdef enum:
+    SMI_CLASS_TH = 84      # first letter of TH
+    SMI_CLASS_AL = 65      # first letter of AL
+
 # what a `/` or `\` said about the bond, oriented from the atom written FIRST: UP means the second
 # atom is up-right of the first, which is the `F/C` reading.
 cdef enum:
@@ -201,6 +205,7 @@ cdef struct smi_atom_t:
     uint8_t element
     int8_t charge
     uint8_t chiral         # SMI_CHIRAL_*
+    uint8_t chiral_class   # explicit SMI_CLASS_*, zero for a bare sign
     bint lower             # written lowercase: the atom-case aromatic statement
     bint radical           # from the CXSMILES tail's `^N:` field
     uint8_t sg_kind        # from the tail's `a:` / `o<n>:` / `&<n>:` fields; 0 is "not named"
@@ -462,7 +467,7 @@ cdef int smi_bracket(smi_parse_t *p, const char *s, uint32_t n, uint32_t *ip,
     """
     cdef uint32_t start = ip[0]
     cdef uint32_t i = start + 1
-    cdef uint32_t sym_at
+    cdef uint32_t sym_at, mark_at, class_at
     cdef uint32_t value, z
     cdef int sign
     cdef char c, cls0, cls1
@@ -597,6 +602,7 @@ cdef int smi_bracket(smi_parse_t *p, const char *s, uint32_t n, uint32_t *ip,
             if have_chiral:
                 raise IncorrectSmiles('configuration given twice at position %d' % i)
             have_chiral = True
+            mark_at = i
             i += 1
             if i < n and s[i] == 64:
                 a.chiral = SMI_CHIRAL_ATAT
@@ -611,15 +617,19 @@ cdef int smi_bracket(smi_parse_t *p, const char *s, uint32_t n, uint32_t *ip,
             if i + 1 < n and smi_isupper(s[i]) and smi_isupper(s[i + 1]):
                 cls0 = s[i]
                 cls1 = s[i + 1]
-                cname = s[i:i + 2].decode('ascii')
+                class_at = i
                 i += 2
-                value = smi_digits(s, n, &i, 2)
-                if (cls0 == 84 and cls1 == 72) or (cls0 == 65 and cls1 == 76):   # TH, AL
-                    a.chiral = SMI_CHIRAL_AT if value <= 1 else SMI_CHIRAL_ATAT
+                while i < n and smi_isdigit(s[i]):
+                    i += 1
+                if (a.chiral == SMI_CHIRAL_AT and i - class_at == 3 and 49 <= s[class_at + 2] <= 50 and
+                        ((cls0 == SMI_CLASS_TH and cls1 == 72) or (cls0 == SMI_CLASS_AL and cls1 == 76))):
+                    a.chiral_class = cls0
+                    a.chiral = SMI_CHIRAL_AT if s[class_at + 2] == 49 else SMI_CHIRAL_ATAT
                 else:
+                    cname = s[mark_at:i].decode('ascii')
                     log.append(mc_record('smiles:chiral-class-unsupported', (),
-                                        'atom at position %d: chirality class %s%d is not supported and '
-                                        'the configuration is dropped' % (start, cname, value),
+                                        'atom at position %d: chirality class %s is not supported and '
+                                        'the configuration is dropped' % (start, cname),
                                         mc_lost()))
                     a.chiral = SMI_CHIRAL_NONE
             if a.chiral != SMI_CHIRAL_NONE:
@@ -1345,7 +1355,8 @@ cdef int smi_cx_wavy(smi_parse_t *ps, uint32_t count, const char *s, uint32_t k,
                      bytes block, uint32_t i, object log) except -1:
     """The `w:` field, `<atom>.<bond>` pairs: the configuration at each named atom is unknown.
 
-    Applied in `smi_stereo`, which skips a `@` at a wavy atom and a double bond with a wavy terminal.
+    A wavy atom leaves its configuration unknown. This includes a double bond at either terminal
+    and an axial cumulene at either terminal or an interior atom.
     """
     cdef uint32_t idx = 0, bond_idx = 0, owner, local = 0
     while k < j:
@@ -2431,6 +2442,82 @@ cdef int smi_written_pair(smi_parse_t *p, dict index_of, uint32_t t, uint32_t to
     return n
 
 
+cdef inline bint smi_class_matches(uint8_t cls, stereo_unit_t *u, uint32_t i, object log) except -1:
+    if ((cls == SMI_CLASS_TH and (u is NULL or u.kind != SU_TETRA)) or
+            (cls == SMI_CLASS_AL and (u is NULL or u.kind != SU_ALLENE))):
+        log.append(mc_record('smiles:chiral-class-unsupported', (),
+                             'the stated chirality class does not match the frame at atom %d' % (i + 1), mc_lost()))
+        return False
+    return True
+
+
+cdef int smi_axial_marks(smi_parse_t *p, Structure structure, object log) except -1:
+    """Collect internal cumulene signs on the perceived axial midpoint before applying CX groups.
+
+    The fresh build has one slot per parse atom in parse order. Only walk chains already verified
+    by perception. The two terminal pairs are the same at any interior atom and exchanging whole
+    pairs is even, so the sign carries unchanged. Leave terminal marks to the normal reader.
+    """
+    cdef uint32_t *ptr
+    cdef halfedge_t *edges
+    cdef atom_t *atoms
+    cdef stereo_unit_t *units
+    cdef stereo_unit_t *u
+    cdef smi_atom_t *a
+    cdef smi_atom_t *mid
+    cdef uint32_t k, i, prev = 0, end = 0, nxt
+    cdef bint conflict
+    ensure_stereo_units_unmarked(structure)
+    ptr = csr_ptr(structure)
+    edges = csr_edges(structure)
+    atoms = structure.atoms()
+    units = structure_stereo_units(structure)
+    for k in range(structure_stereo_unit_count(structure)):
+        u = &units[k]
+        if u.kind != SU_ALLENE or stereo_unit_owners(atoms, ptr, edges, u, &prev, &end) != 2:
+            continue
+        mid = p.atoms + u.anchor
+        mid.wavy |= p.atoms[prev].wavy | p.atoms[end].wavy
+        i = _chain_next(ptr, edges, prev, SU_NO_REF)
+        if i == u.anchor:              # ordinary three-atom allene
+            continue
+        # A tetrahedral mark at the midpoint cannot contradict a valid axial mark elsewhere.
+        if not smi_class_matches(mid.chiral_class, u, u.anchor, log):
+            mid.chiral_class = 0
+            mid.chiral = SMI_CHIRAL_NONE
+        conflict = False
+        while i != end:
+            a = p.atoms + i
+            mid.wavy |= a.wavy
+            if i != u.anchor and a.chiral and a.chiral_class != SMI_CLASS_TH:
+                if mid.chiral and mid.chiral != a.chiral:
+                    conflict = True
+                else:
+                    mid.chiral = a.chiral
+                    log.append(mc_record('smiles:stereo-allene-recentred', (),
+                                         'axial sign at atom %d read at the cumulene midpoint %d'
+                                         % (i + 1, u.anchor + 1), mc_repaired()))
+                a.chiral = SMI_CHIRAL_NONE
+                if a.sg_kind:
+                    if mid.sg_kind and (a.sg_kind != mid.sg_kind or a.sg_group != mid.sg_group):
+                        log.append(mc_record('smiles:stereo-group-refused', (),
+                                             'atom %d names a different group from the cumulene midpoint %d'
+                                             % (i + 1, u.anchor + 1), mc_lost()))
+                    else:
+                        mid.sg_kind = a.sg_kind
+                        mid.sg_group = a.sg_group
+                    a.sg_kind = 0
+            nxt = _chain_next(ptr, edges, i, prev)
+            prev = i
+            i = nxt
+        if conflict:
+            mid.chiral = SMI_CHIRAL_NONE
+            log.append(mc_record('smiles:stereo-allene-conflict', (),
+                                 'conflicting signs on the cumulene centred at atom %d leave the axis unknown'
+                                 % (u.anchor + 1), mc_lost()))
+    return 0
+
+
 cdef int smi_allene_want(smi_parse_t *p, dict index_of, uint32_t centre, uint32_t *want,
                          object log) except -1:
     """The four directions of an allene configuration in the order the string wrote them.
@@ -2584,12 +2671,13 @@ cdef int smi_stereo(smi_parse_t *p, MoleculeContainer mol, object log, list brac
             continue
         if a.wavy:
             log.append(mc_record('smiles:cx-wavy-bond', (),
-                                'atom %d states a configuration and the CXSMILES `w:` field draws a wavy '
-                                'bond from it; the configuration is unknown and none is stored' % (i + 1),
+                                'a CXSMILES `w:` bond leaves the configuration at atom %d unknown' % (i + 1),
                                 mc_lost()))
             continue
         slot = <uint32_t> index_of[a.sid]
         u = stereo_unit_of(structure, slot)
+        if not smi_class_matches(a.chiral_class, u, i, log):
+            continue
         if u is NULL:
             log.append(mc_record('smiles:stereo-no-unit', (),
                                 'atom %d states a configuration but nothing here can hold one: it anchors no '
@@ -3093,6 +3181,8 @@ cdef MoleculeContainer smi_parse_build(smi_parse_t *p, bytes src, bytes tail, ob
                                '%d dative bond(s) were written as an arrow; order 8 is stored but which '
                                'atom donates is not' % p.dative_arrows, mc_lost()))
     if restored is None:
+        if p.chiral_count:
+            smi_axial_marks(p, mol._structure, mylog)
         if p.sg_marks or p.cip_marks or smi_brace_has(brace, 'B'):
             smi_marks(p, mol, mylog, brace)
         if p.chiral_count or p.dir_count or p.wedge_marks or p.brace_axes:

@@ -4617,7 +4617,7 @@ cdef Structure structure_stereogenic_view(Structure structure, dict cache=None):
 
     A clear loosens `_stereo_consistent`'s pins and can in principle unmark another unit, so the
     clear repeats on a fresh table until nothing is left to clear; each round clears at least one
-    parity, which bounds the loop.  An ABS or unlabelled parity clears only jointly with the ones
+    parity, which bounds the loop.  A parity clears only jointly with the ones
     cleared before it, by `_clear_jointly`.  Last, a ring system's signed set that states nothing beside
     an open unit clears whole (`_ring_sets_stating_nothing`).  The clear goes into a CLONE (ruling F65)
     and the input arena is not written.  `cache` is `_phase_meaning`'s, shared among structures of one
@@ -5250,7 +5250,7 @@ cdef Structure _joint_base(Structure structure):
 
 
 cdef int _clear_jointly(Structure view, Structure base, uint8_t *keep, list cleared) except -1:
-    """Set `keep` back at each refused ABS or unlabelled parity of `view` whose clear, with the ones
+    """Set `keep` back at each refused parity of `view` whose clear, with the ones
     in `cleared`, would state another compound; append the others to `cleared`.
 
     Refusal is per unit, and two refused units need not clear together: in pentamethylcyclopentane
@@ -5258,13 +5258,13 @@ cdef int _clear_jointly(Structure view, Structure base, uint8_t *keep, list clea
     isomer.  The candidates are taken in canonical order, and one clears when every sign of it and of
     `cleared` gives `base`'s identity; a symmetry tying two candidates maps one choice onto the other.
     `base` is `_joint_base` of the structure the view was taken from.  A parity refused by chemistry
-    is no candidate and clears as it stands.  A lone first candidate
+    is no candidate and clears as it stands. AND and OR members need the same check as fixed signs
+    because two separate refusals can still pin a trans pair in the drawn phase. A lone first candidate
     clears unchecked, since its refusal is the witness.  A budget exceeded keeps the parity.
     """
     cdef uint32_t n = view.header.atom_count, i, mask, flags = 0
     cdef uint32_t *pos = NULL
     cdef uint8_t *par = structure_parities(view)
-    cdef uint8_t *sg = structure_stereo_groups(view) if structure_has(view, SEG_STEREO_GROUPS) else NULL
     cdef uint8_t *vpar
     cdef list todo = []
     cdef list trial
@@ -5277,8 +5277,7 @@ cdef int _clear_jointly(Structure view, Structure base, uint8_t *keep, list clea
     cdef atom_t *atoms = view.atoms()
     for i in range(n):
         u = stereo_unit_of(view, i)
-        if (par[i] and not keep[i] and u is not NULL and not _refused_by_chemistry(view, atoms, u) and
-                (sg is NULL or not sg[i] or sg_kind(sg[i]) == SG_KIND_ABS)):
+        if par[i] and not keep[i] and u is not NULL and not _refused_by_chemistry(view, atoms, u):
             todo.append(i)
     if not todo or not cleared and len(todo) == 1:
         cleared.extend(todo)
@@ -5404,6 +5403,60 @@ cdef bint _stereogenic_unsigned(Structure s, const uint8_t *slots, dict cache=No
     return True
 
 
+cdef set _open_ring_partners(Structure s):
+    """Unsigned ring centres that can depend on one another for a group to have meaning.
+
+    On 1,3,5-trimethylcyclohexane with one centre in AND, neither of the other two is
+    stereogenic until its partner is signed. If the pair is cis, the AND phase gives both
+    isomers. If trans, both phases give the same one. Seed both choices in the perception
+    and labelling searches so a rewrite to this single AND member survives a second read.
+    """
+    cdef set grouped = set(), out = set()
+    cdef dict opened = {}
+    cdef list partners
+    cdef uint32_t *system = NULL
+    cdef uint32_t i, k, count
+    cdef uint8_t *sg
+    cdef uint8_t *par
+    cdef stereo_unit_t *units
+    cdef stereo_unit_t *u
+    cdef atom_t *atoms
+    if not structure_has(s, SEG_STEREO_GROUPS):
+        return out
+    ensure_stereo_units(s)
+    sg = structure_stereo_groups(s)
+    par = structure_parities(s)
+    units = structure_stereo_units(s)
+    count = structure_stereo_unit_count(s)
+    atoms = s.atoms()
+    try:
+        for k in range(count):
+            u = &units[k]
+            i = u.anchor
+            if u.kind != SU_TETRA or u.spare & SU_STEREOGENIC or _refused_by_chemistry(s, atoms, u):
+                continue
+            if par[i] and (not sg[i] or sg_kind(sg[i]) == SG_KIND_ABS):
+                continue
+            if _ring_degree(csr_ptr(s), csr_edges(s), i) != 2:
+                continue
+            if system is NULL:
+                system = <uint32_t *> PyMem_Malloc(<size_t> s.header.atom_count * sizeof(uint32_t))
+                if system is NULL:
+                    raise MemoryError()
+                cip_ring_systems(s, system)
+            if par[i]:
+                grouped.add(system[i])
+            else:
+                opened.setdefault(system[i], []).append(i)
+        for i in grouped:
+            partners = opened.get(i)
+            if partners and len(partners) > 1:
+                out.update(partners)
+        return out
+    finally:
+        PyMem_Free(system)
+
+
 cdef bint phase_context(Structure s, phase_context_t *ctx, uint8_t *keep, uint8_t *refused,
                         dict cache=None) except -1:
     """Fill `ctx` with the unknown choices a drawing of `s` leaves; True when they exceed
@@ -5443,7 +5496,7 @@ cdef bint phase_context(Structure s, phase_context_t *ctx, uint8_t *keep, uint8_
     cdef const unsigned char *mark
     cdef unsigned char *fill = NULL
     cdef list inert = []
-    cdef set no_choice
+    cdef set no_choice, partners
     memset(ctx.index, 0xFF, 256)
     ctx.n_groups = ctx.n_unknown = ctx.world_bits = 0
     if keep is not NULL:
@@ -5457,6 +5510,7 @@ cdef bint phase_context(Structure s, phase_context_t *ctx, uint8_t *keep, uint8_
     _bridgeheads_filled(s, cache, inert)
     no_choice = set(inert)
     ensure_stereo_units(s)          # fills the component labels too; moves the buffer, so first
+    partners = _open_ring_partners(s)
     want = <uint8_t *> PyMem_Malloc(<size_t> n)
     fill = <unsigned char *> PyMem_Malloc(<size_t> n)
     if want is NULL or fill is NULL:
@@ -5489,7 +5543,8 @@ cdef bint phase_context(Structure s, phase_context_t *ctx, uint8_t *keep, uint8_
         units = structure_stereo_units(s)
         for k in range(count):
             i = units[k].anchor
-            if units[k].spare & SU_STEREOGENIC and not par[i] and want[comp[i]] and i not in no_choice:
+            if (not par[i] and want[comp[i]] and i not in no_choice
+                    and (units[k].spare & SU_STEREOGENIC or i in partners)):
                 if ctx.n_groups + ctx.n_unknown == PHASE_GROUP_LIMIT:
                     return True
                 ctx.world_bits |= 1u << (ctx.n_groups + ctx.n_unknown)
@@ -6122,23 +6177,17 @@ cdef Structure structure_live_groups_view(Structure structure, list dead=None, b
     """`structure_stereogenic_view(structure)` with every dead group byte cleared and the labels
     rewritten to the least labelling stating the same thing (`_relabelled`).
 
-    A member is dead off a configured unit (`sg_member_live`), and every member of a group is dead
-    when inverting the group restates the molecule (`_groups_stating_nothing`): a meso pair's label.
-    What identity reads and every text writer emits collections from, so a dead label writes what no
-    label writes: `CC(O)CC |o1:1|` writes `C(C)C(O)C`.  `dead`, when given, receives each cleared
-    slot.  The clear goes into a clone and the input arena is not written; pach and `copy()` keep the
-    stored byte.
+    The explicit rewrite uses `phases=True`. The search reads unlabelled signs as ABS, OR or
+    AND and may move signs. For example a single group over a meso pair becomes ABS. The live
+    collection accessors pass False to keep labels paired with the drawn signs. Record identity
+    and CXSMILES use `structure_stored_groups_view` instead.
 
-    With `phases` a component where two labellings may state one thing is answered by
-    `_meaning_canonical`, reading an unlabelled sign as ABS, OR or AND, and signs may move; the rest
-    by `_relabelled`.  Identity, `str()` and the canonical order take `phases`; a caller pairing the
-    labels with the STORED parities -- the CTfile and MRV writers, through `live_stereo_groups()` --
-    passes False.  `approximate`, when given, receives the anchors of each block `_meaning_canonical`
-    left to `_relabelled` over a limit.
+    `dead` collects cleared slots and `approximate` collects the anchors of blocks beyond the
+    search budget. All changes go into a clone.
     """
     cdef dict cache = {}            # every structure below has `structure`'s constitution
     cdef Structure drawn = structure
-    cdef Structure view, relabelled
+    cdef Structure view, relabelled, respelled
     cdef list inert = []            # coupled sets whose inversion restates the molecule: no choice
     cdef object found
     cdef list more
@@ -6221,6 +6270,68 @@ cdef set _unrealisable_members(Structure structure, dict cache, dict relabel=Non
     return out
 
 
+cdef Structure _unlabelled_choices(Structure structure, bint together):
+    """Read unlabelled signs as AND choices on a clone. For a component's meaning they invert
+    together. The stored record conservatively tests each sign independently. Reuse gaps in the
+    namespace so a lone &63 leaves as many choices as a lone &1.
+    """
+    cdef Structure probe = structure_clone(structure)
+    cdef list free = _free_group_ids(probe)[SG_KIND_AND]
+    cdef dict choices = {}
+    cdef uint32_t i, key
+    cdef uint32_t *comp = NULL
+    cdef uint8_t *sg
+    if together:
+        ensure_component_labels(probe)
+        comp = structure_component_labels(probe)
+    sg = structure_stereo_groups(probe)
+    for i in range(probe.header.atom_count):
+        if sg[i] or not structure_parity_at(probe, i):
+            continue
+        key = comp[i] if together else i
+        if key not in choices:
+            if not free:
+                continue
+            choices[key] = sg_pack(SG_KIND_AND, <uint8_t> free.pop())
+        sg[i] = choices[key]
+    if not choices:
+        return None
+    structure_invalidate_stereo_units(probe)
+    if together:
+        # Apply the group checks too. An OR member between two independent AND groups
+        # can state nothing even when one phase makes the unit stereogenic.
+        return structure_live_groups_view(probe, None, False)
+    return structure_stereogenic_view(probe, None)
+
+
+cdef Structure _conditional_members(Structure stored, Structure view, list dead):
+    """Restore members refused in the drawn phase but live in another reading of the unlabelled
+    signs. Only the diagnostic view pairs labels with the original signs. The explicit rewrite
+    already tests the readings in `_block_least` and can move a label to another centre.
+    """
+    cdef Structure other = None, out = view
+    cdef uint32_t i
+    cdef list absent = []
+    for i in dead:
+        if structure_parity_at(stored, i) and not structure_parity_at(view, i):
+            if other is None:
+                other = _unlabelled_choices(stored, True)
+                if other is None:
+                    return view
+            if structure_parity_at(other, i) and structure_stereo_groups(other)[i]:
+                if out is view:
+                    out = structure_clone(view)
+                structure_parities(out)[i] = structure_parity_at(stored, i)
+                structure_stereo_groups(out)[i] = structure_stereo_groups(stored)[i]
+                continue
+        absent.append(i)
+    if out is not view:
+        dead[:] = absent
+        structure_invalidate_stereo_units(out)
+        refresh_parity_features(out)
+    return out
+
+
 cdef Structure structure_stored_groups_view(Structure structure, dict cache=None):
     """`structure` without the parities no reading makes stereogenic, its group bytes verbatim.
 
@@ -6230,16 +6341,15 @@ cdef Structure structure_stored_groups_view(Structure structure, dict cache=None
     reads an unlabelled sign as drawn; beside a collection it may be any kind, so there each unlabelled sign
     is read once more as an AND choice of its own, and a parity either reading keeps is kept: C3 of
     pentane-2,3,4-triol drawn `|a:5,o1:3|` with C2 unlabelled.  `canonicalize_stereo_groups()` and
-    `validate_stereo()` are the explicit rewrites: `C[C@H](O)CC |&1:1|` and `C[C@@H](O)CC |&1:1|` are two
-    records until both run it.  The input arena is not written.
+    `validate_stereo()` both consult stereo perception. Only the first chooses a common AND phase
+    for `C[C@H](O)CC |&1:1|` and `C[C@@H](O)CC |&1:1|`. The input arena is not written.
     """
     cdef Structure view = structure_stereogenic_view(structure, cache)
-    cdef Structure probe, other
+    cdef Structure other
     cdef uint8_t *sg0
     cdef uint8_t *sg1
     cdef uint8_t *par
     cdef uint32_t i, n = structure.header.atom_count
-    cdef uint32_t next_id = 1
     cdef bint grouped = False, unlabelled = False, dropped = False, differs = False
     cdef set gone
     cdef dict relabel = {}
@@ -6254,22 +6364,13 @@ cdef Structure structure_stored_groups_view(Structure structure, dict cache=None
     for i in range(n):
         if sg0[i] and sg_kind(sg0[i]) > SG_KIND_ABS:
             grouped = True
-            if sg_kind(sg0[i]) == SG_KIND_AND and sg_group(sg0[i]) >= next_id:
-                next_id = sg_group(sg0[i]) + 1
         elif not sg0[i] and structure_parity_at(structure, i):
             unlabelled = True
         if structure_parity_at(structure, i) and not structure_parity_at(view, i):
             dropped = True
     other = None
     if grouped and unlabelled and dropped:
-        probe = structure_clone(structure)
-        sg1 = structure_stereo_groups(probe)
-        for i in range(n):
-            if not sg1[i] and structure_parity_at(probe, i) and next_id <= STEREO_GROUP_MAX:
-                sg1[i] = sg_pack(SG_KIND_AND, next_id)
-                next_id += 1
-        structure_invalidate_stereo_units(probe)
-        other = structure_stereogenic_view(probe, None)
+        other = _unlabelled_choices(structure, False)
     for i in range(n):
         if (structure_parity_at(view, i) == 0 and other is not None and structure_parity_at(other, i)
                 and structure_parity_at(structure, i)):

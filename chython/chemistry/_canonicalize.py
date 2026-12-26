@@ -23,9 +23,8 @@ is a correctness constraint, not taste: `kekule()`, `validate_stereo()`, `standa
 `kekule()` again only under `keep_kekule=True`, and `canonicalize_stereo_groups()`.  Each ordering pair
 is justified at its numbered step below.
 
-The order alone is not enough, because the last stage can unblock the third one: a `tautomer` row
-wanting a free ring nitrogen cannot fire while the mobile hydrogen sits on it, and the placement is
-what moves that hydrogen off.  So steps 3 to 8 run to a fixed point rather than once -- step 9.
+Both neutralization and mobile-hydrogen placement can unblock a tautomer repair. Steps 3 to 8
+therefore run to a fixed point in step 9.
 """
 from ._hydrogens import implicify_hydrogens
 from ._isomers import standardize_isomers
@@ -168,7 +167,8 @@ def canonicalize(molecule: MoleculeContainer, *, fix_tautomers: bool = True,
     #    give, so the pass finds no donor and declines.  A repair or a pairing moves bonds and hydrogens
     #    step 2 judged, so it is asked again: a parity a moved hydrogen leaves on an alternating cycle
     #    would be dropped by the next canonicalisation, and the first answer would not be a fixed point.
-    if neutralize(molecule) | repaired:
+    neutralized = neutralize(molecule)
+    if neutralized or repaired:
         molecule.validate_stereo(recover_racemate=recover_racemate)
 
     # 6. Which Kekule form, decided before step 7 reads one.  `thiele()` refuses a candidate ring whose
@@ -195,8 +195,8 @@ def canonicalize(molecule: MoleculeContainer, *, fix_tautomers: bool = True,
     #    the shape: its mobile hydrogen sits on the one ring nitrogen the hydroxy-azine rows need free,
     #    so step 4 declines, and by the time step 8 has moved it the repair is behind us -- the drawing
     #    kept its hydroxy form and the same compound drawn the other way got the oxo form and a
-    #    different key.  Only the placement is re-entered from, since it is the one stage that can put
-    #    the molecule back into a shape an earlier stage would have acted on.
+    #    different key. Neutralization can also expose a site to step 4. For example, the dipolar
+    #    amide [O-]C=[NH+]C gives OC=NC, which the next repair converts to O=CNC.
     #
     #    `kekule()` leads, and not for the reason step 1 does: the `tautomer` rows are written against
     #    definite bond orders, so on the aromatic form step 7 left behind they match nothing at all and
@@ -215,18 +215,18 @@ def canonicalize(molecule: MoleculeContainer, *, fix_tautomers: bool = True,
     #    atom order.  `_pin_lactim` pins that C=N and kekulises around it, so 3-hydroxyisoquinoline
     #    reaches isoquinolin-3(2H)-one from every order.
     for _ in range(_ROUNDS_MAX):
-        if moved:
+        if moved or neutralized:
             molecule.kekule(canonical=True)
         elif not (fix_tautomers and _pin_lactim(molecule)):
             break
         changed = standardize(molecule, fix_tautomers=fix_tautomers)
         if changed:
             implicify_hydrogens(molecule)
-        changed |= neutralize(molecule)
+        neutralized = neutralize(molecule)
         molecule.validate_stereo(recover_racemate=recover_racemate)     # the placement moved a hydrogen
         standardize_kekule(molecule)
         molecule.thiele()               # unconditional: step 6's form is what a caller compares, and
-        moved = changed and standardize_isomers(molecule)   # the kekulisation has to be undone either way
+        moved = (changed or neutralized) and standardize_isomers(molecule)
     else:
         with recording(molecule, stage='canonicalize') as log:
             log.append(LogRecord(_RULE_ROUNDS, (), f'repair and placement were still changing the '

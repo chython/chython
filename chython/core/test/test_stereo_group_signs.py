@@ -21,14 +21,13 @@
 =====  ====================================================================================
 Kind   Inverting every member's sign
 =====  ====================================================================================
-AND    the same racemate: one canonical phase, one string
-OR     the other isolated isomer: signs kept as drawn
-ABS    the enantiomer: signs kept as drawn, and an explicit label is not the same as none
+AND    the same set of isomers, with a canonical choice of phase
+OR     the other isolated isomer if distinct, with the drawn phase retained
+ABS    the drawn configuration inverted, with explicit absolute assignment retained
 =====  ====================================================================================
 
-Only a mirror symmetry makes the inverted signs the same compound: a meso form under any kind, where the
-label states nothing and the molecule is the unlabelled one. Two labellings stating one mixture are one
-compound and write one string after `canonicalize_stereo_groups()`; read, each is its stored labelling.
+For a meso pair, a single label covering both centres reads as explicit ABS. An unlabelled drawing is a
+separate record. Equivalent mixtures write one string after `canonicalize_stereo_groups()`.
 """
 import re
 from itertools import product
@@ -168,14 +167,66 @@ def test_an_or_pair_is_not_two_or_centres():
     assert pair[0] != apart[0] and str(pair[0]) != str(apart[0])
 
 
+@mark.parametrize('tag', ['', 'a', 'o63', '&63'])
+def test_only_a_true_symmetry_makes_a_meso_pair(tag):
+    """An isotope at one end of butane-2,3-diol removes the end exchange without changing either frame."""
+    tail = f' |{tag}:1,3|' if tag else ''
+    text = 'C[C@H](O)[C@H](O)C'
+    marked = '[13CH3]' + text[1:]
+    assert smiles(text + tail) == smiles(inverted(text) + tail)
+    one, other = smiles(marked + tail), smiles(inverted(marked) + tail)
+    assert (one == other) is (tag == '&63')
+    assert (str(one) == str(other)) is (tag == '&63')
+    assert one != smiles(text + tail)
+
+
+@mark.parametrize('kind', ['a', '&63', 'o63'])
+def test_a_mixed_face_triol_keeps_a_trans_pair(kind):
+    """Two equal faces and one opposite face exclude all-cis even if either repeated sign can go."""
+    mixed = 'O[C@H]1[C@H](O)[C@H]1O'
+    cis = 'O[C@H]1[C@@H](O)[C@H]1O'
+    tail = f' |{kind}:1,2,4|'
+    m = smiles(mixed + tail)
+    assert m == smiles(inverted(mixed) + tail) == smiles('OC1[C@H](O)[C@H]1O |a:2,4|')
+    assert m != smiles(cis + tail) and m != smiles('OC1C(O)C1O')
+    assert len(m.stereo_groups()[(1, 0)]) == 2
+    assert sum(bool(m.parity_of(n)) for n in m.atom_numbers) == 2
+    plain = smiles(mixed)
+    assert plain == smiles('OC1[C@H](O)[C@H]1O') == smiles('OC1[C@@H](O)[C@@H]1O')
+    assert plain != m
+
+
+def test_an_and_centre_with_two_open_ring_partners_has_a_distinct_meaning():
+    m = smiles('OC1C(O)[C@H]1O |&63:4|')
+    assert m == smiles('OC1[C@H](O)[C@H]1O |a:2,&1:4|') == smiles('OC1C(O)[C@@H]1O |&1:4|')
+    assert m != smiles('OC1C(O)C1O') == smiles('OC1C(O)[C@H]1O |o1:4|')
+    assert read_smiles(str(m)) == m and not m.canonicalize_stereo_groups()
+
+
 # --- exhaustive: every labelling of every stereoisomer ------------------------------------------------------
 
-#: name: (template with one %s per centre, the centres' slots, meanings allowed more than one string)
+def chain(signs):
+    """The only other walk of these symmetric chains reverses both end order and every local frame."""
+    return min(signs, tuple(FLIP[x] for x in reversed(signs)))
+
+
+def triangle(signs):
+    """At both ring digits the SMILES exchanges one neighbour compared with the middle CH.
+
+    In a common frame the three OH groups are either all on one face or split between the two.
+    """
+    first, middle, last = signs
+    return first == last == FLIP[middle]
+
+
+# Expected pure isomers follow from the graph symmetry, independently of Chython's parser, writer and
+# comparison. The two ends of ephedrine are distinct, so its local signs already identify the isomer.
 EXHAUSTIVE = {
-    'pentane-2,4-diol': ('C[C%sH](O)C[C%sH](O)C', (1, 4), 0),
-    'ephedrine and pseudoephedrine': ('C[C%sH](NC)[C%sH](O)c1ccccc1', (1, 4), 0),
-    'pentane-2,3,4-triol': ('C[C%sH](O)[C%sH](O)[C%sH](O)C', (1, 3, 5), 6),
-    'hexane-2,3,4,5-tetrol': ('C[C%sH](O)[C%sH](O)[C%sH](O)[C%sH](O)C', (1, 3, 5, 7), 63),
+    'pentane-2,4-diol': ('C[C%sH](O)C[C%sH](O)C', (1, 4), chain, 18),
+    'ephedrine and pseudoephedrine': ('C[C%sH](NC)[C%sH](O)c1ccccc1', (1, 4), tuple, 31),
+    'pentane-2,3,4-triol': ('C[C%sH](O)[C%sH](O)[C%sH](O)C', (1, 3, 5), chain, 68),
+    'hexane-2,3,4,5-tetrol': ('C[C%sH](O)[C%sH](O)[C%sH](O)[C%sH](O)C', (1, 3, 5, 7), chain, 880),
+    'cyclopropane-1,2,3-triol': ('O[C%sH]1[C%sH](O)[C%sH]1O', (1, 2, 4), triangle, 7),
 }
 
 
@@ -211,30 +262,26 @@ def meaning(species, signs, lab):
 
 @mark.parametrize('name', list(EXHAUSTIVE))
 def test_no_string_states_two_meanings(name):
-    """One string never names two mixtures and reads back to itself; at most `split` mixtures keep more than
-    one string, the labellings no relabelling move reaches."""
-    template, slots, split = EXHAUSTIVE[name]
-    cache = {}
-
-    def species(signs):
-        if signs not in cache:
-            cache[signs] = str(smiles(template % signs))
-        return cache[signs]
-
-    drawings = {}
-    for signs in product(['@', '@@'], repeat=len(slots)):
-        drawings.setdefault(species(signs), signs)
-    by_string, by_meaning = {}, {}
-    for signs in drawings.values():
-        for lab in labellings(len(slots)):
+    """Check every sign assignment, including the two ways to draw a meso pair."""
+    template, slots, species, expected = EXHAUSTIVE[name]
+    by_string, by_meaning, by_bytes = {}, {}, {}
+    labels = labellings(len(slots))
+    for signs in product(FLIP, repeat=len(slots)):
+        for lab in labels:
             groups = {}
             for slot, g in zip(slots, lab):
                 groups.setdefault(g, []).append(str(slot))
             text = f"{template % signs} |{','.join(f'{g}:' + ','.join(v) for g, v in groups.items())}|"
-            written = str(smiles(text))
-            assert str(read_smiles(written)) == written, text
+            mol = smiles(text)
+            written = str(mol)
             key = meaning(species, signs, lab)
-            by_string.setdefault(written, set()).add(key)
-            by_meaning.setdefault(key, set()).add(written)
-    assert [w for w, v in by_string.items() if len(v) > 1] == []
-    assert sum(1 for v in by_meaning.values() if len(v) > 1) <= split
+            assert not mol.identity_approximate and not mol.stereo_truncated, text
+            assert by_string.setdefault(written, key) == key, (text, written)
+            assert by_bytes.setdefault(mol.canonical_bytes, key) == key, (text, written)
+            if key not in by_meaning:
+                back = read_smiles(written)
+                assert back == mol and str(back) == written and not back.canonicalize_stereo_groups(), text
+                by_meaning[key] = mol
+            other = by_meaning[key]
+            assert mol == other and hash(mol) == hash(other) and written == str(other), (text, written, str(other))
+    assert len(by_meaning) == len(by_string) == len(by_bytes) == expected

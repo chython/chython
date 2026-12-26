@@ -27,7 +27,7 @@ returned container's `.log`, an export's to the caller's optional `log` list -- 
 A reaction converts as a `rdChemReactions.ChemicalReaction`, the one RDKit object that holds three
 sides and their atom-atom mapping at once, so `map_number` survives a round trip through it.
 """
-from ..core import (H_IMPLICIT_MAX, LogRecord, MoleculeContainer as V3Molecule,
+from ..core import (H_IMPLICIT_MAX, INFO, LOST, LogRecord, MoleculeContainer as V3Molecule,
                     ReactionContainer as V3Reaction, STEREO_ABS, STEREO_AND, STEREO_OR,
                     SU_CIS_TRANS, SU_TETRA)
 from ..exceptions import ToolkitError, UnconvertibleType
@@ -64,10 +64,10 @@ def _order_tables():
     return _ORDERS
 
 
-def _note(log, line):
-    """Append one loss to a record list -- the caller's on export, the import's own on the way in."""
+def _note(log, line, severity=INFO):
+    """Append one record to the caller's list on export or the import's own list on the way in."""
     if log is not None:
-        log.append(LogRecord('rdkit:note', (), line))
+        log.append(LogRecord('rdkit:note', (), line, severity))
 
 
 def _bump(counts, name):
@@ -96,7 +96,7 @@ def to_rdkit(mol, /, *, log=None, keep_mapping=True, keep_numbers=False, keep_hy
         `SetNoImplicit`, so the stated count is final) rather than letting RDKit perceive one.
     :param keep_coordinates: export the 2D layout as a conformer.  `None` exports it only when a
         layout exists.
-    :param absolute: add an ABS stereo group for stereocentres not in an AND/OR group.
+    :param absolute: add an ABS stereo group for unlabelled tetrahedral centres.
     """
     if isinstance(mol, V3Reaction):
         return _reaction_to_rdkit(mol, log=log, keep_mapping=keep_mapping, keep_numbers=keep_numbers,
@@ -167,8 +167,8 @@ def to_rdkit(mol, /, *, log=None, keep_mapping=True, keep_numbers=False, keep_hy
             rw.GetBondWithIdx(rb - 1).SetIsAromatic(True)
 
     reverse = {v: k for k, v in index.items()}
-    _v3_export_stereo(mol, rw, index, reverse, log)
-    _export_stereo_groups(mol, rw, index, absolute, log)
+    atom_ids, bond_ids = _v3_export_stereo(mol, rw, index, reverse, log)
+    _export_stereo_groups(mol, rw, atom_ids, bond_ids, absolute, log)
 
     if keep_coordinates is None:
         keep_coordinates = any(xy and (xy[0] or xy[1]) for *_, xy in atoms)
@@ -225,6 +225,7 @@ def _v3_export_stereo(mol, rw, index, reverse, log):
     from rdkit.Chem import BondStereo, ChiralType
 
     dropped = {}
+    atom_ids, bond_ids = {}, {}         # owners -> RDKit index of each configuration actually exported
     wedged_unsigned = 0
     wedged = {n for n, m, _ in mol.wedges()}
     for u in mol.stereo_units():
@@ -247,6 +248,7 @@ def _v3_export_stereo(mol, rw, index, reverse, log):
                 continue
             ra.SetChiralTag(ChiralType.CHI_TETRAHEDRAL_CCW if parity == 2 else
                             ChiralType.CHI_TETRAHEDRAL_CW)
+            atom_ids[anchor] = ra.GetIdx()
         elif kind == SU_CIS_TRANS:
             frame = cis_trans_frame(mol, anchor, u['refs'])
             if frame is None:  # pragma: no cover -- perception refuses such a unit
@@ -266,60 +268,55 @@ def _v3_export_stereo(mol, rw, index, reverse, log):
             # parity 2 is "the two chosen directions are on the same side" = RDKit STEREOZ over the
             # same two stereo atoms.
             rb.SetStereo(BondStereo.STEREOZ if parity == 2 else BondStereo.STEREOE)
+            bond_ids[u['owners']] = rb.GetIdx()
         else:
             _bump(dropped, kind_name(kind))
 
     for name, count in dropped.items():
-        _note(log, f'{count} {name} configuration(s) dropped: RDKit has no form for them')
+        _note(log, f'{count} {name} configuration(s) dropped by the RDKit converter', LOST)
     if wedged_unsigned:
         _note(log, f'{wedged_unsigned} stereocentre(s) are drawn with a wedge but carry no derived '
-                   f'parity; RDKit takes configurations and not wedges, so those are not exported')
+                   f'parity; RDKit takes configurations and not wedges, so those are not exported', LOST)
+    return atom_ids, bond_ids
 
 
-def _export_stereo_groups(mol, rw, index, absolute, log):
-    """AND / OR / ABS stereo groups onto `Chem.StereoGroup`s.
+def _export_stereo_groups(mol, rw, atom_ids, bond_ids, absolute, log):
+    """Use one `Chem.StereoGroup` for a group spanning atoms and double bonds.
 
-    `absolute=True` additionally names the centres nothing else claims.
+    `absolute=True` additionally names tetrahedral centres nothing else claims.
     """
     from rdkit.Chem import CreateStereoGroup, StereoGroupType
 
-    signed = _configured_tetrahedral(mol)
-    rac, rel, ast = {}, {}, []
-    for (kind, gid), members in mol.stereo_groups().items():
-        members = [index[n] for n in members if n in signed]
-        if not members:
-            continue
-        if kind == STEREO_AND:
-            rac.setdefault(gid, []).extend(members)
-        elif kind == STEREO_OR:
-            rel.setdefault(gid, []).extend(members)
-        elif kind == STEREO_ABS:
-            ast.extend(members)
-    claimed = {n for ms in (*rac.values(), *rel.values()) for n in ms} | set(ast)
+    stored = mol.stereo_groups()
+    if not stored and not absolute:
+        return
     if absolute:
-        ast.extend(index[n] for n in signed if index[n] not in claimed)
-
+        claimed = {x for members in stored.values() for x in members}
+        stored.setdefault((STEREO_ABS, 0), []).extend(x for x in atom_ids if x not in claimed)
+    kinds = {STEREO_ABS: StereoGroupType.STEREO_ABSOLUTE, STEREO_AND: StereoGroupType.STEREO_AND,
+             STEREO_OR: StereoGroupType.STEREO_OR}
     groups = []
-    if ast:
-        groups.append((StereoGroupType.STEREO_ABSOLUTE, 0, sorted(set(ast))))
-    groups.extend((StereoGroupType.STEREO_AND, gid, rac[gid]) for gid in sorted(rac))
-    groups.extend((StereoGroupType.STEREO_OR, gid, rel[gid]) for gid in sorted(rel))
+    dropped = bonds = 0
+    ordered = sorted(stored.items())
+    for kind, gt in kinds.items():
+        for (k, gid), members in ordered:
+            if k != kind:
+                continue
+            atoms = sorted(atom_ids[x] for x in members if x in atom_ids)
+            axes = sorted(bond_ids[x] for x in members if x in bond_ids)
+            dropped += len(members) - len(atoms) - len(axes)
+            bonds += len(axes)
+            if atoms or axes:
+                sg = CreateStereoGroup(gt, rw, atoms, axes, gid)
+                sg.SetWriteId(gid)
+                groups.append(sg)
     if groups:
-        sgs = []
-        for gt, gid, members in groups:
-            sg = CreateStereoGroup(gt, rw, members, [], gid)
-            sg.SetWriteId(gid)  # otherwise RDKit renumbers the groups from one on write
-            sgs.append(sg)
-        rw.SetStereoGroups(sgs)
-
-
-def _configured_tetrahedral(mol):
-    """Atom numbers whose tetrahedral configuration was actually written to the RDKit molecule.
-
-    RDKit drops a stereo group over a centre with no chiral tag, so group membership is filtered by
-    what the export produced.
-    """
-    return {u['anchor'] for u in mol.stereo_units() if u['parity'] and u['kind'] == SU_TETRA}
+        rw.SetStereoGroups(groups)
+    if bonds:
+        _note(log, f'{bonds} double-bond stereo group member(s) kept in memory. RDKit CXSMILES and V3000 '
+                   f'writers may omit their group membership')
+    if dropped:
+        _note(log, f'{dropped} stereo group member(s) dropped because no configuration was exported', LOST)
 
 
 def _reaction_to_rdkit(rxn, /, *, log=None, **kwargs):
@@ -469,7 +466,7 @@ def _import_stereo(data, mol, number, log):
             tags[number[ra.GetIdx()]] = ([number[x.GetIdx()] for x in ra.GetNeighbors()],
                                          2 if tag == ChiralType.CHI_TETRAHEDRAL_CCW else 1)
         elif tag != ChiralType.CHI_UNSPECIFIED:
-            _note(log, f'atom {ra.GetIdx()} chiral tag {tag} is not tetrahedral and was dropped')
+            _note(log, f'atom {ra.GetIdx()} chiral tag {tag} is not tetrahedral and was dropped', LOST)
 
     cis = {BondStereo.STEREOZ, BondStereo.STEREOCIS}
     trans = {BondStereo.STEREOE, BondStereo.STEREOTRANS}
@@ -477,12 +474,18 @@ def _import_stereo(data, mol, number, log):
     for rb in data.GetBonds():
         s = rb.GetStereo()
         if s in cis or s in trans:
-            a, b = rb.GetStereoAtoms()
+            refs = rb.GetStereoAtoms()
+            if len(refs) != 2:
+                _note(log, f'bond {rb.GetIdx()} has no pair of stereo reference atoms, geometry dropped', LOST)
+                continue
+            a, b = refs
             signs.append((number[rb.GetBeginAtomIdx()], number[rb.GetEndAtomIdx()],
                           number[a], number[b], 2 if s in cis else 1))
         elif s == BondStereo.STEREOANY:
             _note(log, f'bond {rb.GetBeginAtomIdx()}-{rb.GetEndAtomIdx()} is marked as unknown '
-                       f'geometry; chython has no "either" double bond and it was dropped')
+                       f'geometry; chython has no "either" double bond and it was dropped', LOST)
+        elif s != BondStereo.STEREONONE:
+            _note(log, f'bond {rb.GetIdx()} stereo tag {s} is unsupported by the converter and was dropped', LOST)
 
     if not tags and not signs:
         return
@@ -509,7 +512,7 @@ def _import_stereo(data, mol, number, log):
             dropped += 1
     if dropped:
         _note(log, f'{dropped} configuration(s) from RDKit could not be placed on a chython stereo '
-                   f'unit and were dropped')
+                   f'unit and were dropped', LOST)
 
 
 def _bond_order_for(refs, near, far):
@@ -540,38 +543,51 @@ def _import_stereo_groups(data, mol, number, StereoGroupType, log):
         return
     kinds = {StereoGroupType.STEREO_AND: STEREO_AND, StereoGroupType.STEREO_OR: STEREO_OR,
              StereoGroupType.STEREO_ABSOLUTE: STEREO_ABS}
-    marked = set()
+    marked = {}                         # a group can name one unit through an atom or through a bond
     taken = {STEREO_AND: set(), STEREO_OR: set()}
-    renumbered = overflow = 0
-    with mol.edit():
-        for sg in groups:
-            kind = kinds.get(sg.GetGroupType())
-            if kind is None:  # pragma: no cover -- RDKit has exactly these three today
-                _note(log, f'stereo group of type {sg.GetGroupType()} dropped: chython stores '
-                           f'absolute, AND and OR only')
-                continue
-            if kind is STEREO_ABS:
-                gid = 0  # V3 spells the absolute kind with no id; there is only ever one of it
-            else:
-                used = taken[kind]
-                gid = sg.GetReadId()
-                if gid < 1 or gid > 63 or gid in used:
-                    gid = next((i for i in range(1, 64) if i not in used), 0)
-                    if not gid:
-                        overflow += 1
-                        continue
-                    renumbered += 1
-                used.add(gid)
-            for ra in sg.GetAtoms():
-                n = number[ra.GetIdx()]
-                if n in marked:  # RDKit allows an atom in two groups at once; the first one wins
+    reserved = {kind: {g.GetReadId() for g in groups if kinds.get(g.GetGroupType()) == kind} for kind in taken}
+    renumbered = overflow = duplicate = unresolved = 0
+    for sg in groups:
+        kind = kinds.get(sg.GetGroupType())
+        if kind is None:  # pragma: no cover -- RDKit has exactly these three today
+            _note(log, f'stereo group of type {sg.GetGroupType()} dropped: chython stores '
+                       f'absolute, AND and OR only', LOST)
+            continue
+        gid = 0
+        if kind != STEREO_ABS:
+            used = taken[kind]
+            gid = sg.GetReadId()
+            if not 1 <= gid <= 63 or gid in used:
+                gid = next((i for i in range(1, 64) if i not in used and i not in reserved[kind]), 0)
+                if not gid:
+                    overflow += 1
                     continue
-                marked.add(n)
-                mol.set_stereo_group(n, kind, gid)
+                renumbered += 1
+            used.add(gid)
+        members = [number[a.GetIdx()] for a in sg.GetAtoms()]
+        members.extend((number[b.GetBeginAtomIdx()], number[b.GetEndAtomIdx()]) for b in sg.GetBonds())
+        for member in members:
+            anchor = mol.stereo_group_anchor_of(member)
+            if anchor is None:
+                if isinstance(member, tuple):
+                    unresolved += 1
+                    continue
+                anchor = member
+            if anchor in marked:
+                duplicate += 1
+                continue
+            marked[anchor] = member, kind, gid
+    with mol.edit():
+        for member, kind, gid in marked.values():
+            mol.set_stereo_group(member, kind, gid)
     if renumbered:
         _note(log, f'{renumbered} stereo group id(s) renumbered: chython stores 1..63 per kind')
     if overflow:
-        _note(log, f'{overflow} stereo group(s) dropped: chython stores at most 63 per kind')
+        _note(log, f'{overflow} stereo group(s) dropped: chython stores at most 63 per kind', LOST)
+    if duplicate:
+        _note(log, f'{duplicate} duplicate stereo group membership(s) dropped, first membership kept', LOST)
+    if unresolved:
+        _note(log, f'{unresolved} bond stereo group member(s) dropped because the bond names no stereo unit', LOST)
 
 
 def _import_conformers(data, mol, number, log):

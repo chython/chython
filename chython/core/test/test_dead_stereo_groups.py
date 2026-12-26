@@ -29,7 +29,7 @@ import re
 
 from pytest import mark
 
-from chython.core import INFO, read_smiles, write_smiles
+from chython.core import INFO, STEREO_ABS, STEREO_AND, STEREO_OR, read_smiles, write_smiles
 
 
 # (with dead members, the same record with the dead members removed)
@@ -91,6 +91,32 @@ def both_orders(compound, signs, tail=''):
 
 
 ANY_TRIOL = [('@', '@', '@'), ('@', '@@', '@'), ('@', '@', '@@'), ('@@', '@', '@')]
+
+
+@mark.parametrize('tag, kind', [('&', STEREO_AND), ('o', STEREO_OR)])
+def test_a_middle_sign_made_live_by_an_unlabelled_end_survives_validation(tag, kind):
+    """One outer sign is ABS and the other can invert. The middle sign then distinguishes the meso forms."""
+    results = []
+    for middle in ('@', '@@'):
+        forms = []
+        for number in (1, 63):
+            for text in both_orders(TRIOL, ('@', middle, '@@'), f'|{tag}{number}:3,a:5|'):
+                m = read_smiles(text)
+                assert m.stereo_is_live(4) and not m.dead_stereo_groups(), text
+                assert m.live_stereo_groups()[(kind, 1)] == [4]
+                assert m.validate_stereo() == [] and m.parity_of(4)
+                expected = canon(text)
+                assert expected.parity_of(4) and expected.stereo_groups()[(kind, 1)] == [4]
+                assert (STEREO_ABS, 0) in expected.stereo_groups()
+                cls = type(m)
+                for other in (m.copy(), read_smiles(str(m)), cls.unpack(m.pack()), cls.from_bytes(m.to_bytes())):
+                    assert other == m
+                    other.canonicalize()
+                    assert other == expected and not other.canonicalize(), text
+                    forms.append(str(other))
+        assert len(set(forms)) == 1
+        results.append(forms[0])
+    assert (results[0] == results[1]) is (kind == STEREO_AND)
 
 
 @mark.parametrize('signs', ANY_TRIOL)
@@ -308,6 +334,16 @@ def test_validate_stereo_heals_an_unsigned_and_singleton(text):
     m.canonicalize_stereo_groups()
     assert m == canon('C[C@H](O)CC |&1:1|')
     assert [r.severity for r in m.log if r.rule == 'stereo:racemate-unsigned'] == ['repaired']
+
+
+def test_an_unsigned_double_bond_alone_in_and_specifies_an_e_z_mixture():
+    m = read_smiles('CC=CC |&63:1|')
+    assert not m.validate_stereo()
+    [record] = [r for r in m.log if r.rule == 'stereo:racemate-unsigned']
+    assert 'both configurations' in record.message and 'racemate' not in record.message
+    m.canonicalize_stereo_groups()
+    assert m == canon('C/C=C/C |&1:1|') == canon(r'C/C=C\C |&1:1|')
+    assert m != canon('CC=CC') and m != canon('C/C=C/C') and m != canon(r'C/C=C\C')
 
 
 @mark.parametrize('text', ['C[C@H](O)C(N)C |&1:1,3|', 'CC(O)CC |o1:1|'])

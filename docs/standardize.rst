@@ -26,15 +26,14 @@ pass                      writes                                           retur
 ``standardize_kekule()``  the Kekule form the small rings hold             ``bool``
 ``thiele()``              the aromatic form; **refuses**, never repairs    ``ThieleResult``
 ``standardize_isomers()`` canonical placement of a mobile hydrogen/charge  ``bool``
-``canonicalize()``        all eight, to a fixed point                      ``bool``
+``canonicalize()``        chemical passes and final stereo group rewrite   ``bool``
 ========================= ================================================ ==========================
 
-Every pass mutates in place and writes to ``mol.log``. No pass takes a ``log=`` argument and nothing is
-conditional: only readers, writers and ``depict`` have one. Each is also a plain function in
-``chython``, so ``mol.standardize()`` and ``standardize(mol)`` are the same pass.
-
-``canonicalize()`` really is its own stages, which is the point of running it rather than a hand-rolled
-sequence — get the order wrong and two drawings of one compound stop agreeing:
+The passes work in place and report through ``mol.log``. For example, ``mol.standardize()`` and
+``standardize(mol)`` run the same pass. On 2-hydroxypyridine a single pass through the chemical
+stages suffices. More generally, neutralization and mobile-hydrogen placement can expose another
+repair. ``canonicalize()`` repeats the affected stages and checks stereo after changes to bonds
+and hydrogens. The final ``canonicalize_stereo_groups()`` chooses the group labels and signs.
 
 .. testcode::
 
@@ -54,6 +53,7 @@ sequence — get the order wrong and two drawings of one compound stop agreeing:
     standardize_kekule(b)         # 6. which Kekule form step 7 gets to read
     b.thiele()                    # 7. back to the aromatic form
     standardize_isomers(b)        # 8. canonical mobile-hydrogen placement
+    b.canonicalize_stereo_groups()
 
     print(a == b, a)
 
@@ -117,7 +117,7 @@ already canonical is ``False`` even though the output SMILES walks the atoms in 
 
     False c1(ccccc1)C(=O)O
 
-Charges are **paired off, not preserved atom by atom**, because step 4 runs ``neutralize()``. Glycine's
+Step 5 runs ``neutralize()`` to pair off charges. Glycine's
 zwitterion and its neutral drawing therefore share a key, while ``neutralize()`` leaves the NET charge
 untouched — sodium acetate stays sodium acetate, having no proton in it to move:
 
@@ -163,18 +163,25 @@ call's records alone, and it has the three queries a pipeline is usually asked a
     ['groups:12']
     [] [] []
 
-Two options:
+The defaults apply local tautomer repairs and canonicalize enhanced stereo groups.
 
 .. testcode::
 
     mol.canonicalize(
-        fix_tautomers=True,    # forwarded to standardize(); False gives up part of the guarantee
-        keep_kekule=False,     # True costs a second kekulisation rather than a skipped thiele()
+        fix_tautomers=True,
+        keep_kekule=False,
+        stereo_groups=True,
+        recover_racemate=False,
     )
 
 ``fix_tautomers=False`` withholds the local repair rules — ``Oc1ccccn1`` and ``O=c1cccc[nH]1`` stop
 hashing equal — and deliberately does **not** reach ``standardize_isomers()``, which picks between two
 valid drawings rather than repairing a wrong one.
+
+``keep_kekule=True`` requests a final Kekulé form. ``stereo_groups=False`` keeps the stored
+group ids and phases while still validating stereo. ``recover_racemate=True`` lets
+``validate_stereo()`` recover an inconsistent pair of coupled bridgehead signs as a racemate
+where possible. See :doc:`stereo` for examples and limitations.
 
 
 Aromaticity
@@ -928,10 +935,13 @@ and ``fix_tautomers=False`` deliberately does not switch it off.
 Resonance
 ---------
 
-``fix_resonance()`` moves charges and radicals along an alternating path so that a dipolar or biradical
-drawing becomes the covalent one. It is not part of ``canonicalize()``: call it when a source is known
-to draw amides as zwitterions. ``mol.fix_resonance()`` is the same pass as a method, as for every pass
-on this page:
+**Resonance forms** (mesomers) differ in electron placement. A **meso compound** is achiral
+despite having stereogenic units. When checking for meso symmetry, first bring equivalent ligands
+to the same chemical representation. Different positions of charges or double bonds can obscure
+their equivalence.
+
+``fix_resonance()`` moves charges and radicals along an alternating path so that a dipolar or
+biradical drawing becomes the covalent one. This pass is separate from ``canonicalize()``.
 
 .. testcode::
 
@@ -954,6 +964,49 @@ on this page:
 
    N-methylformamide drawn as its zwitterion and left covalent. Two atoms lose a charge and the two
    bonds along the path swap orders — one path, written whole or not at all.
+
+Some dipolar drawings converge during ordinary canonicalization. In the following secondary
+amide, neutralization gives an imidic acid (``OC=N...``). A further repair pass restores the
+carbonyl. The neighbouring OR sign survives, and inverting that sign gives a distinct record.
+
+.. testcode::
+
+    def amide(text):
+        m = smiles(text + ' |o7:3|')
+        m.canonicalize()
+        assert not m.canonicalize()
+        return m
+
+
+    dipolar = amide('[O-]C=[NH+][C@H](C)CC')
+    carbonyl = amide('O=CN[C@H](C)CC')
+    inverted = amide('O=CN[C@@H](C)CC')
+    print(dipolar == carbonyl, dipolar == inverted, dipolar)
+
+.. testoutput::
+
+    True False C(N[C@@H](CC)C)=O |o1:2|
+
+In a tertiary amide the nitrogen has no proton to transfer. When a source uses this dipolar
+spelling, call ``fix_resonance()`` explicitly before canonicalizing. Check the resulting stereo
+after the repair. Two equivalent formamido groups on one carbon remove the basis for a sign there.
+
+.. testcode::
+
+    tertiary = smiles('[O-]C=[N+](C)[C@H](C)CC |o7:4|')
+    print(tertiary.fix_resonance(), tertiary == smiles('O=CN(C)[C@H](C)CC |o7:4|'))
+    tertiary.canonicalize()
+    print(tertiary == smiles(str(tertiary)), tertiary.stereo_groups())
+
+    equivalent_arms = smiles('C[C@H](NC=O)[NH+]=C[O-] |o1:1|')
+    equivalent_arms.canonicalize()
+    print(equivalent_arms == smiles('CC(NC=O)NC=O'), equivalent_arms.parity_of(2), equivalent_arms.stereo_groups())
+
+.. testoutput::
+
+    True True
+    True {(2, 1): [5]}
+    True 0 {}
 
 The walk is bounded by bond order alone: only orders 1 to 3 are crossed and only orders 1 to 3 are
 produced, so an aromatic bond (4) and a dative one (8) are impassable and a resonance path never runs

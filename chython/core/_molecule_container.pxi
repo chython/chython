@@ -5078,12 +5078,11 @@ cdef class MoleculeContainer:
         return None if anchor == SU_NO_REF else self._numbers[anchor]
 
     def stereo_is_live(self, element):
-        """Does `element` state a configuration: configured, and stereogenic in some AND phase combination?
+        """Does the stored record state a configuration at `element` in any reading?
 
         `element` resolves as `stereo_group_anchor_of` resolves it, and an atom that anchors and owns
-        nothing answers at its own slot.  The member half of what `live_stereo_groups()` filters on; the
-        group half, a group whose inversion restates the molecule, needs a group, so a writer dropping a
-        stored stereo label that is not a collection asks here.
+        nothing answers at its own slot. A wedge reader needs the same signs as identity and CXSMILES,
+        including those a different assignment of the unlabelled neighbours can make stereogenic.
         """
         cdef object anchor = self.stereo_group_anchor_of(element)
         cdef Structure view
@@ -5091,7 +5090,7 @@ cdef class MoleculeContainer:
             if isinstance(element, tuple):
                 return False
             anchor = element
-        view = structure_stereogenic_view(self._structure)
+        view = self._stored_view()
         return structure_parity_at(view, <uint32_t> self._index_of[anchor]) != 0
 
     def stereo_groups(self):
@@ -5194,17 +5193,11 @@ cdef class MoleculeContainer:
         return self._canonical_groups_in(self._structure)
 
     def live_stereo_groups(self):
-        """`canonical_stereo_groups()` over the LIVE members only: the collections a writer emits.
+        """Return the live collections paired with the drawn signs, with canonical group ids.
 
-        A member is dead on a unit that is unconfigured or not stereogenic in any combination of AND
-        phases, which is exactly what identity ignores; a group with no live member is absent.  The
-        ids are canonical over the live members, so two molecules equal only up to dead labels get
-        one dict: `CC(O)CC |o1:1|` gives `{}`.  A read: the stored bytes are kept.
-
-        The labels pair with the STORED signs, which is what a CTfile or MRV writer emits beside them.
-        `str()` may state fewer by holding an AND collection in its other phase: on
-        `C[C@H](O)[C@H](O)[C@@H](O)C |&1:3,5|` this gives `&1` over both centres and `str()` writes
-        C3 as ABS.  `canonicalize_stereo_groups()` stores `str()`'s signs, after which the two agree.
+        A member that never states a configuration drops out. For example, `CC(O)CC |o1:1|` gives
+        `{}`. The stored bytes and `str()` still include that label. The explicit rewrite
+        `canonicalize_stereo_groups()` can also move labels and choose another AND phase.
 
         A coupled bridgehead set is one element: a label on any member labels the set, and every member
         is listed -- camphor's `|&1:4|` gives `[2, 5]`.
@@ -5213,7 +5206,7 @@ cdef class MoleculeContainer:
         return self._canonical_groups_in(self._live_view(False))
 
     def dead_stereo_groups(self):
-        """`stereo_groups()` over the DEAD members only, under the stored ids: what a writer drops.
+        """`stereo_groups()` over the dead members only, under the stored ids.
 
         The complement of `live_stereo_groups()`, member for member; `{}` when every label states
         something.
@@ -5676,9 +5669,10 @@ cdef class MoleculeContainer:
     def validate_stereo(self, *, recover_racemate=False):
         """The stated parities this molecule cannot justify, ASCENDING BY STABLE ID -- and clear them.
 
-        AN UNSIGNED UNIT ALONE IN AN AND GROUP -- a wavy bond labelled `&1` -- is a racemate whatever its
-        sign: it takes sign 1 and keeps the group, logged REPAIRED `stereo:racemate-unsigned`, and stays out
-        of the report.  A member sharing its group is left: its relation to the others is unknown.
+        An unsigned stereogenic unit alone in an AND group specifies both configurations. Either
+        sign encodes that mixture, so the unit takes sign 1 and keeps its group. The repair logs
+        `stereo:racemate-unsigned` and stays out of the report. A member sharing its group stays
+        unsigned because its relation to the others is unknown.
 
         A COUPLED BRIDGEHEAD SET SIGNED AS NO BICYCLE CAN BE BUILT -- camphor drawn in,out -- is the
         third shape.  When its signed members are all in AND groups that hold nothing but the set, the
@@ -5699,12 +5693,10 @@ cdef class MoleculeContainer:
         unusable while it is being built.  A consumer that needs strictness calls this and acts on a
         non-empty result.
 
-        Two shapes reach the list: an atom that anchors no unit at all, and one that anchors a unit
-        `mark_stereogenic` did not mark whose parity identity's view also drops -- one stereogenic in no
-        phase of the drawing's groups and open units.  Both are readable -- the bits mean what they always meant --
-        which is why nothing before this point clears them (ruling F66).  The apply drops a sign
-        whose FRAME was destroyed, because that one is no longer readable at all; this one preserves a
-        sign whose frame has not yet existed, and only a caller asking gets it removed.
+        The report includes a sign with no unit and a sign on an unmarked unit that record identity
+        also ignores. A change of group phase or of an unlabelled neighbour can make a sign matter.
+        An edit drops a sign whose frame was destroyed and keeps one whose frame has yet to be
+        built. Validation removes the latter on request.
 
         A TRUNCATED SEARCH CANNOT MAKE THIS CLEAR REAL INPUT, and the instinct runs the other way.
         `mark_stereogenic` marks every undecided unit of a record whose search ran out of budget
@@ -5752,11 +5744,9 @@ cdef class MoleculeContainer:
         collect_stereo_rejections(self._structure, &slots, &count)
         try:
             if count:
-                # a unit perception does not mark can still state something in some phase -- C3 of
-                # 3-phenoxytropane in an AND group with its bridgeheads open is the exo and endo mixture --
-                # so a parity is cleared here only where identity's own view clears it, or where it
-                # anchors no unit at all
-                view = structure_stereogenic_view(self._structure)
+                # A sign can matter in another phase or reading of an unlabelled neighbour.
+                # Clear it only if it anchors no unit or identity and CXSMILES also drop it.
+                view = self._stored_view()
                 for k in range(count):
                     if stereo_unit_of(self._structure, slots[k]) is NULL or not structure_parity_at(view, slots[k]):
                         report.append(self._numbers[slots[k]])
@@ -5790,10 +5780,9 @@ cdef class MoleculeContainer:
         return report
 
     cdef int _heal_lone_racemates(self) except -1:
-        """`validate_stereo`'s unsigned AND singletons: a stereogenic unit with no sign alone in an AND group
-        -- drawn with a wavy bond, its parity unknown -- is a racemate whatever its sign, so it takes sign 1
-        and keeps the group, logged REPAIRED `stereo:racemate-unsigned`.  A unit sharing its group with
-        another member is not healed: its configuration relative to them is what is unknown.
+        """An unsigned stereogenic unit alone in an AND group takes sign 1 and keeps the group.
+        Both phases are present, including E and Z for a double bond. A unit sharing its group
+        stays unsigned because its configuration relative to the other members is unknown.
 
         A COUPLED BRIDGEHEAD SET IS ONE ELEMENT: its members' signs are not independent, so sign 1 at each
         would build the bicycle or not as the atom order falls.  A set whose members are all such singletons
@@ -5848,7 +5837,7 @@ cdef class MoleculeContainer:
                     self.set_stereo_group(self._numbers[<uint32_t> k], STEREO_AND, gid)
         for x, a in todo:
             self._log_event('stereo:racemate-unsigned', 'stereo',
-                            'unit %s is unsigned alone in an AND group: a racemate whatever its sign, given sign 1'
+                            'unsigned unit %s given sign 1 in its own AND group, which specifies both configurations'
                             % (x if isinstance(x, int) else '-'.join(map(str, x))), mc_repaired())
         for sset, names, gid in joint:
             self._log_event('stereo:racemate-unsigned', 'stereo',
@@ -6084,7 +6073,7 @@ cdef class MoleculeContainer:
         | --------------- | ------------------------------------------------------------------ | ------------------ |
         | dead labels     | a member on an unconfigured or non-stereogenic unit is dropped     | `:dead`            |
         | stereogenicity  | a parity that states nothing in any reading is dropped             | `:not-stereogenic` |
-        | relabelling     | the least labelling of the same meaning (`live_stereo_groups()`)   | `:relabelled`      |
+        | relabelling     | the least labelling of the same meaning                            | `:relabelled`      |
         | phase           | each AND collection inverted into its canonical phase              | `:phase`           |
         | ids             | OR and AND ids numbered canonically per kind                       | `:relabelled`      |
 
@@ -8477,8 +8466,7 @@ cdef class MoleculeContainer:
     cdef Structure _live_view(self, bint phases, list dead=None, list approximate=None):
         """`structure_live_groups_view` of the stored arena, CACHED per generation and `phases`.
 
-        What identity, `str()`, InChI and the collection accessors all read, and the costly part of
-        each of them: the meaning search over enhanced-stereo labels and coupled bridgeheads.  The
+        The meaning search used by the explicit rewrite and the live collection accessors. The
         same `_gen` that keys `_identity_cache` keys this, so an edit invalidates both.  `dead` and
         `approximate`, when given, receive the slots the computation reports.  The view is SHARED: a
         caller that writes into it -- the canonical writer relabelling collections -- clones first.
@@ -8498,6 +8486,8 @@ cdef class MoleculeContainer:
             d = []
             a = []
             view = structure_live_groups_view(self._structure, d, phases, a)
+            if not phases and d:
+                view = _conditional_members(self._stored_view(), view, d)
             entry = (view, tuple(d), tuple(a))
             entries[phases] = entry
         if dead is not None:
@@ -8551,8 +8541,7 @@ cdef class MoleculeContainer:
         self._require_clean()
         if self._identity_cache is not None and self._identity_gen == self._gen:
             return self._identity_cache
-        # `structure_stored_groups_view`: a parity on a unit `mark_stereogenic` refused is not identity; the
-        # stored collections are, verbatim -- the meaning is `canonicalize_stereo_groups()`'s to store
+        # Keep the stored labels and each sign that can matter in some reading.
         cdef bytes out = mol_identity_bytes(self._stored_view(), True)
         self._log_bridgehead_conflicts()
         self._identity_cache = out

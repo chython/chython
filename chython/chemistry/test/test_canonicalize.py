@@ -21,10 +21,11 @@
 `canonical_bytes` is computed from what a molecule stores, so two drawings of one compound do not hash
 equal until this pass has run.  Deduplication is therefore tested first, and the properties below it --
 idempotence, never raising, a legible log -- are what that purpose needs."""
-from pytest import raises
+from pytest import mark, raises
 
 from .. import canonicalize, explicify_hydrogens, implicify_hydrogens   # the import injects the method
-from ...core import LOST, MoleculeContainer, REFUSED, REPAIRED, Log, read_reaction_smiles, read_smiles as smiles
+from ...core import (LOST, MoleculeContainer, REFUSED, REPAIRED, STEREO_ABS, STEREO_AND, STEREO_OR, Log,
+                     read_reaction_smiles, read_smiles as smiles)
 
 
 #: Pairs measured to store different bytes and mean the same compound.  Each names the stage that
@@ -241,6 +242,74 @@ def test_a_placement_that_makes_a_zwitterion_is_neutralized():
         b.canonicalize()
         assert a == b, f'{oxide} and {hydroxy} keep two keys: {a} vs {b}'
         assert a.canonicalize() is False, f'{oxide} still moved on a second pass'
+
+
+@mark.parametrize('group', ['', 'a', 'o63', '&63'])
+@mark.parametrize('neutral, other, slot', [
+    ('O=CN[C%sH](C)CC', '[O-]C=[NH+][C%sH](C)CC', 3),
+    ('C[C%sH](F)[N+](=O)[O-]', 'C[C%sH](F)[N+]([O-])=O', 1),
+    ('C[C%sH](O)c1ccc(F)cc1', 'C[C%sH](O)C1C=CC(F)=CC=1', 1),
+])
+def test_resonance_forms_preserve_a_neighbouring_sign(neutral, other, slot, group):
+    """The amide needs repair after neutralization. The nitro and phenyl groups can be drawn either way."""
+    tail = f' |{group}:{slot}|' if group else ''
+    forms = []
+    for sign in ('@', '@@'):
+        a, b = (smiles(t % sign + tail) for t in (neutral, other))
+        for m in (a, b):
+            m.canonicalize()
+            assert m.parity_of(slot + 1) and not m.log.lost()
+            assert not m.canonicalize() and m == smiles(str(m))
+        assert a == b and a.canonical_bytes == b.canonical_bytes and str(a) == str(b)
+        forms.append(a)
+    assert (forms[0] == forms[1]) is (group == '&63')
+
+
+def test_a_neutralization_that_exposes_identical_ligands_removes_a_spurious_sign():
+    """Two formamido groups, one drawn dipolar. After the C=O is restored there is no stereocentre."""
+    plain = smiles('CC(NC=O)NC=O')
+    for sign in ('@', '@@'):
+        m = smiles(f'C[C{sign}H](NC=O)[NH+]=C[O-] |o1:1|')
+        assert m.canonicalize() and m == plain and not m.canonicalize()
+        assert not m.parity_of(2) and not m.stereo_groups()
+
+
+@mark.parametrize('group, kind', [('a', STEREO_ABS), ('&2', STEREO_AND), ('o7', STEREO_OR)])
+def test_an_amide_repair_restores_meso_symmetry_only_for_opposite_configurations(group, kind):
+    """Both ends of 2,3-bis(formamido)butane are alike once the resonance forms agree."""
+    forms = []
+    for signs in (('@', '@'), ('@@', '@@'), ('@', '@@'), ('@@', '@')):
+        body = '[C%sH](C)[C%sH](C)NC=O' % signs + f' |{group}:3,5|'
+        a, b = smiles('O=CN' + body), smiles('[O-]C=[NH+]' + body)
+        a.canonicalize()
+        b.canonicalize()
+        assert a == b and not b.canonicalize()
+        assert a.stereo_groups() == ({(STEREO_ABS, 0): [4, 6]} if signs[0] == signs[1] or kind == STEREO_ABS
+                                     else {(kind, 1): [4, 6]})
+        forms.append(a)
+    meso, mirror, one, other = forms
+    assert meso == mirror and meso != one and meso != other
+    assert (one == other) is (kind == STEREO_AND)
+
+
+@mark.parametrize('sign', ['@', '@@'])
+def test_explicit_resonance_repair_of_a_tertiary_amide_keeps_the_or_group(sign):
+    """This nitrogen has no proton to move. Only the explicit resonance pass changes the drawing."""
+    source = smiles(f'[O-]C=[N+](C)[C{sign}H](C)CC |o7:4|')
+    target = smiles(f'O=CN(C)[C{sign}H](C)CC |o7:4|')
+    assert source.fix_resonance() and not source.fix_resonance()
+    assert source == target and source.stereo_groups() == {(STEREO_OR, 7): [5]}
+    assert source.parity_of(5) == target.parity_of(5) != 0
+    source.canonicalize()
+    target.canonicalize()
+    assert source == target == smiles(str(source))
+
+
+def test_neutralization_respects_the_tautomer_switch():
+    m = smiles('[O-]C=[NH+][C@H](C)CC')
+    assert m.canonicalize(fix_tautomers=False)
+    assert m == smiles('OC=N[C@H](C)CC') and not m.canonicalize(fix_tautomers=False)
+    assert m.canonicalize() and m == smiles('O=CN[C@H](C)CC')
 
 
 def test_the_extra_round_costs_no_duplicate_repair_record():
@@ -696,6 +765,22 @@ def test_the_last_stage_stores_the_canonical_collections():
     assert one.to_bytes() == other.to_bytes()
     assert one.stereo_groups() == {(3, 1): [2]}
     assert other.log.by_stage('stereo-groups')
+
+
+@mark.parametrize('text', [
+    'C[C@H](O)[C@H](O)C |o1:1,3|', 'C[C@H](O)[C@@H](O)C |&1:1,3|',
+    'C[C@H](O)[C@H](O)[C@@H](O)C |o1:3,a:5|', 'O[C@H]1[C@H](O)[C@H]1O |a:1,2,4|',
+    '[13CH3][C@H](O)[C@H](O)C', 'C/C=C/C', r'C/C=C\C', 'CC=[C@]=CC', 'CC=C=[C@@]=C=CC',
+])
+def test_explicit_hydrogen_round_trip_keeps_the_stereo_meaning(text):
+    expected = smiles(text)
+    expanded = expected.copy()
+    count = explicify_hydrogens(expanded)
+    back = smiles(str(expanded))
+    assert count and implicify_hydrogens(expanded) == count
+    for m in (expected, expanded, back):
+        m.canonicalize()
+        assert m == expected and str(m) == str(expected) and not m.canonicalize(), text
 
 
 def test_stereo_groups_false_keeps_the_stored_labels():

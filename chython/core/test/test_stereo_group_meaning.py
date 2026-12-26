@@ -138,8 +138,14 @@ class Reading:
                      self.as_abs([3 - p if j == i else p for j, p in enumerate(parities)], labels) == ref]
             if not inert:
                 break
-            for i in inert:
-                labels[i] = 'x'
+            # Two signs may be redundant individually but keep a trans pair between them. Prefer
+            # removing one that also leaves the other phase of the unlabelled signs unchanged.
+            if len(inert) > 1 and 'u' in labels:
+                other = [3 - p if label == 'u' else p for p, label in zip(parities, labels)]
+                inverse = self.as_abs(other, labels)
+                inert = [i for i in inert if self.as_abs([3 - p if j == i else p for j, p in enumerate(other)],
+                                                        labels) == inverse] or inert
+            labels[inert[0]] = 'x'
         components = sorted({self.component[i] for i, label in enumerate(labels) if label == 'u'})
         out = set()
         for kinds in product('a&o', repeat=len(components)):
@@ -208,6 +214,43 @@ CASES = [
 ]
 
 INCHI_CASES = ('pseudoephedrine', 'pentane-2,3,4-triol', 'muconic acid')
+
+
+@mark.parametrize('text, centres', [('OC1C(O)C1O', [2, 3, 5]), ('CC1CC(C)CC(C)C1', [2, 4, 7])],
+                  ids=['cyclopropane-1,2,3-triol', '1,3,5-trimethylcyclohexane'])
+def test_symmetric_three_site_rings_with_open_and_unlabelled_centres(text, centres):
+    """All 961 drawings, including mixed ABS and unlabelled signs, and a lone group with two open partners."""
+    ring = Reading(text, centres)
+    # In these slot frames equal parities put all substituents on one face. Every other pattern
+    # can be rotated or turned over to give two up and one down.
+    assert ring.pure == [0, 1, 1, 1, 1, 1, 1, 0]
+    by_meaning, by_string = {}, {}
+    count = 0
+    for labels in labellings(3):
+        for p in product(*[(1,) if label == 'x' else (1, 2) for label in labels]):
+            m = ring.build(p, labels)
+            back = read_smiles(str(m))
+            assert back == m, (p, labels)
+            full = m.copy()
+            m.canonicalize_stereo_groups()
+            full.canonicalize()
+            back.canonicalize_stereo_groups()
+            assert full == m == back and not m.identity_approximate, (p, labels)
+            assert not m.canonicalize_stereo_groups(), (p, labels)
+            # With no labels, a cis pair and an open third site admit both isomers. A trans pair
+            # admits only the mixed-face isomer, whichever of the two trans drawings we started with.
+            if set(labels) <= {'u', 'x'} and ring.as_abs(p, labels) == ring.as_abs(p, 'xxx'):
+                key = ring.meaning(p, 'xxx')
+            else:
+                key = ring.meaning(p, labels)
+            written = str(m)
+            assert by_meaning.setdefault(key, written) == written, (p, labels, written)
+            assert by_string.setdefault(written, key) == key, (p, labels, written)
+            count += 1
+    assert count == 961 and len(by_meaning) == len(by_string) == 25
+    for written in by_string:
+        back = read_smiles(written)
+        assert str(back) == written and not back.canonicalize(), written
 
 
 @mark.parametrize('smiles,elements', [c[1:] for c in CASES], ids=[c[0] for c in CASES])

@@ -1033,6 +1033,7 @@ def test_a_descriptor_no_rule_ranks_is_dropped_on_inversion():
 
 
 @mark.parametrize('text', ['C[C@H](O)[C@H](O)[C@@H](O)C |&1:3,5|', 'C[C@H](O)[C@H](O)[C@@H](O)C |a:3,&1:5|',
+                           'C[C@H](O)[C@H](O)[C@@H](O)C |&63:3,a:5|', 'C[C@H](O)[C@@H](O)[C@@H](O)C |o63:3,a:5|',
                            'C[C@H](O)[C@@H](O)[C@@H](O)C |&1:3,5|', 'C[CH](O)[C@H](O)[C@H](O)C'])
 def test_a_wedge_on_a_centre_stereogenic_in_another_phase_is_read(text):
     # C3 of pentane-2,3,4-triol is pseudo-asymmetric in one phase of the drawing's choices and not
@@ -1045,6 +1046,18 @@ def test_a_wedge_on_a_centre_stereogenic_in_another_phase_is_read(text):
     _drawing_agrees(m)
     back = mol_io(mol_io(m))
     assert back == m and format(back, 'i') == format(m, 'i')
+
+
+@mark.parametrize('text', ['O[C@H]1[C@H](O)[C@H]1O |a:1,2,4|', 'O[C@H]1[C@H](O)[C@H]1O |&63:1,2,4|',
+                           'O[C@H]1[C@@H](O)[C@H]1O |o3:1,2,4|', 'CC=[C@]=C=C=CC |o9:2|'])
+def test_a_canonical_configuration_survives_a_v3000_drawing(text):
+    m = read_smiles(text)
+    m.canonicalize_stereo_groups()
+    m.clean2d()
+    back = mol_io(mol_io(m, version=3000))
+    assert back.stereo_groups() == m.stereo_groups() and back == m, text
+    assert not back.canonicalize_stereo_groups()
+    assert str(back) == str(m)
 
 
 def test_a_wedge_on_a_centre_no_phase_makes_stereogenic_is_ignored():

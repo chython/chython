@@ -158,6 +158,47 @@ that unit's configuration open. These cases have different comparison and export
 under `Racemates and relative stereo: pitfalls`_ and `Format support`_.
 
 
+Comparing two records
+---------------------
+
+Use ``str(mol)`` to see the stored drawing as CXSMILES. For deduplication, choose the comparison
+you need before taking ``canonical_bytes`` or adding a molecule to a set.
+
+* Compare the records directly to retain group ids and the drawn phase of an AND group.
+* Run ``canonicalize_stereo_groups()`` on **both** molecules to compare the configurations and
+  mixtures their labels describe. This step can change signs, labels and group ids.
+* Run ``canonicalize()`` on both to include chemical standardization. It runs the stereo rewrite
+  last by default. See :doc:`standardize` for resonance drawings and the tautomer switch.
+
+Both methods work in place. Use a copy to keep the input. Here one AND group spans both centres of
+butane-2,3-diol. Reversing both signs gives the same racemate. Reversing only one gives a meso form.
+
+.. testcode::
+
+    def stereo_key(record):
+        m = record.copy()
+        m.canonicalize_stereo_groups()
+        if m.stereo_truncated or m.identity_approximate:
+            raise ValueError('Stereo search limit reached')
+        return m.canonical_bytes
+
+
+    first = smiles('C[C@H](O)[C@@H](O)C |&63:1,3|')
+    second = smiles('C[C@@H](O)[C@H](O)C |&1:1,3|')
+    single_flip = smiles('C[C@H](O)[C@H](O)C |&1:1,3|')
+    print(first == second, stereo_key(first) == stereo_key(second))
+    print(stereo_key(first) == stereo_key(single_flip), first.stereo_groups())
+
+.. testoutput::
+
+    False True
+    False {(3, 63): [2, 4]}
+
+The two search flags let a workflow set aside records that need review. Also inspect
+``record.log.lost()`` for input the reader could not represent. A canonical key cannot recover
+a configuration lost during import. See `Limits`_ and `What identity includes`_.
+
+
 Stereo units
 ------------
 
@@ -286,6 +327,36 @@ A trans-cycloalkene and an extended cis/trans chain do not survive MOL after ``c
 `Limits`_.
 
 
+Axial signs on cumulenes
+~~~~~~~~~~~~~~~~~~~~~~~~
+
+For a chain of four consecutive double bonds the middle carbon carries the axial sign.
+Chython also accepts a sign on another interior carbon of a perceived axis. It moves the sign
+and its group to the midpoint and logs ``smiles:stereo-allene-recentred``. The two terminal
+substituent pairs define the configuration. Exchanging the two pairs preserves the sign,
+while exchanging the substituents at just one end reverses it.
+
+.. testcode::
+
+    axial = smiles('CC=[C@AL2]=C=C=CC |o9:2|')
+    centred = smiles('CC=C=[C@@]=C=CC |o9:3|')
+    print(axial == centred, axial.stereo_groups(), [r.rule for r in axial.log])
+    print(smiles(str(axial)) == axial, axial == smiles('CC=C=[C@]=C=CC |o9:3|'))
+
+.. testoutput::
+
+    True {(2, 9): [(2, 6)]} ['smiles:stereo-allene-recentred']
+    True False
+
+The group accessor names this axis by its two terminals. Conflicting interior signs leave
+the axis unconfigured and log ``smiles:stereo-allene-conflict``. A CXSMILES ``w:`` mark on
+either terminal or any interior atom also leaves the axis unconfigured. It overrides a
+drawn sign and logs ``smiles:cx-wavy-bond``.
+
+The reader checks explicit classes against the perceived unit. Only ``@TH1`` and ``@TH2`` on
+a tetrahedral unit and ``@AL1`` and ``@AL2`` on an axial cumulene specify configurations.
+
+
 The three kinds
 ---------------
 
@@ -293,7 +364,7 @@ The three kinds
 Kind          Atom-member spelling  Bond-member spelling   Meaning
 ============  ====================  =====================  =========================================
 absolute      ``STEABS``            ``STEBABS``            the configuration is as drawn
-racemate      ``STERACn``           ``STEBRACn``           AND group *n*: both configurations present
+mixture       ``STERACn``           ``STEBRACn``           AND group *n*: both configurations present
 relative      ``STERELn``           ``STEBRELn``           OR group *n*: one configuration, unknown which
 ============  ====================  =====================  =========================================
 
@@ -302,8 +373,8 @@ is a bond.  An atropisomer axis is written as an atom member on its anchor pivot
 is single and a ``STEB*`` collection names double bonds; a helix, whose owners are not bonded, is
 written as an atom member on its anchor fjord atom.
 
-**STERAC is a racemate, which is AND; STEREL is relative, which is OR.**  The file spells
-the chemistry and the API spells the logic, and the two vocabularies do not share a letter.
+**STERAC maps to AND and STEREL maps to OR.** The two configurations in an AND group can
+be enantiomers, as in racemic butan-2-ol, or diastereomers, as in an E/Z mixture.
 
 .. testcode::
 
@@ -447,10 +518,11 @@ such records through ``canonical``:
 What identity includes
 ----------------------
 
-``canonical_bytes``, ``hash(mol)``, ``mol == other`` and ``str(mol)`` read a parity only on a
-**stereogenic** unit.  A parity on a unit ``stereogenic_units()`` refuses is stored and ignored:
-``C[C@H](C)C`` is isobutane and writes ``C(C)(C)C``, and the writer logs one
-``smiles:stereo-not-stereogenic`` record per dropped sign.
+``stereogenic_units()`` describes the drawn configuration. A sign can also matter in a different
+group phase, in a reading of an unlabelled neighbour, or together with another sign on a ring.
+``canonical_bytes``, ``hash(mol)``, ``mol == other`` and ``str(mol)`` preserve such signs.
+For isobutane the three methyl groups are equivalent in every reading. The writer omits its
+spurious sign and reports ``smiles:stereo-not-stereogenic`` when given a log.
 
 .. testcode::
 
@@ -460,14 +532,12 @@ What identity includes
 
     True C(C)(C)C
 
-**Identity and every writer state the stored collections.**  ``canonical_bytes``, ``hash(mol)``,
-``mol == other`` and ``str(mol)`` read each ABS, OR and AND group's kind, id and membership, atom and bond,
-and the AND phase its members' signs state; a member on an unconfigured unit is stored, written and
-compared like any other.  What a labelling *means* -- its least labelling, its AND phase, a meso pair as
-ABS, a dead member dropped -- is an explicit rewrite, ``mol.canonicalize_stereo_groups()``
-(`Storing the canonical labelling`_): two spellings of one meaning are two records until it runs on both.
-The pairs and readings on this page that equate two spellings hold after it, through ``canonical``
-(`Group ids are labels`_):
+**Record identity includes stored collections.** Comparison and CXSMILES take the kind, id and
+membership of an ABS, OR or AND group and the phase of its drawn signs into account. Even a label
+on an unconfigured site is part of the record. Use ``canonicalize_stereo_groups()`` to drop dead
+labels and choose one spelling of an equivalent mixture (`Storing the canonical labelling`_).
+The last column uses the ``canonical`` helper from `Group ids are labels`_. For exact recovery of
+stored parities and wedges through Chython's CXSMILES reader, see the ``p`` format in :doc:`pach`.
 
 ==================================================  ========  ==========================
 Pair                                                ``==``    after ``canonical``
@@ -478,25 +548,43 @@ Pair                                                ``==``    after ``canonical`
 ``...|o1:1,o2:3|`` and ``...|o2:1,o1:3|``            False     True
 ==================================================  ========  ==========================
 
-An explicit ABS label counts: a configured centre in no collection is a sign of unknown reliability,
-and one labelled ABS is stated absolute.  A group member on a unit that is unconfigured, or not
-stereogenic in any combination of AND phases, is **dead**: it states nothing, and the rewrite drops it.
-An AND or OR group whose live members, inverted, restate the molecule in every phase of the other AND
-groups -- a meso pair -- states the drawn diastereomer and no enantiomer, which is what ABS states:
-canonicalized, ``|&1:1,4|``, ``|o1:1,4|`` and ``|a:1,4|`` on ``C[C@H](O)C[C@H](O)C`` are
-meso-pentane-2,4-diol, written ``|a:1,4|``.  Unlabelled is unknown, so none of them is the unlabelled
-drawing, which may be either diastereomer; ``|&1:1,&2:4|`` splits the pair and both groups stay.  A ring
-system's signs whose completions with an open centre are the unsigned compound's state nothing together:
-cyclopropane-1,2,3-tricarboxylic acid with C2, C3 cis and C1 open is both isomers, unlabelled or under
-``a`` or ``o1``.  An AND mirror leaves C1, so ``&1`` there is the all-cis and cis,cis,trans mixture.
+An explicit ABS label asserts the absolute configuration. An unlabelled sign leaves its reliability
+unstated. A **dead** member contributes no configuration and the rewrite drops it. If inverting
+all members of a group always gives back the same isomer, the group can be written as ABS.
+For meso-pentane-2,4-diol, ``C[C@H](O)C[C@H](O)C``, the labels ``|&1:1,4|``, ``|o1:1,4|`` and
+``|a:1,4|`` all canonicalize to ``|a:1,4|``. The unlabelled drawing remains distinct.
+``|&1:1,&2:4|`` lets either centre invert independently and keeps both groups.
+
+Two signs on a ring may together impose a constraint. On cyclopropane-1,2,3-triol a trans pair
+excludes the all-cis isomer, even with the third centre open. When all three centres are signed
+and one OH is on the opposite face to the other two, either of the repeated faces can be omitted.
+Omitting both would admit the all-cis isomer. In the example the whole group is equivalent to ABS.
+
+.. testcode::
+
+    mixed = canonical('O[C@H]1[C@H](O)[C@H]1O |&63:1,2,4|')
+    trans_pair = canonical('OC1[C@H](O)[C@H]1O |a:2,4|')
+    all_cis = canonical('O[C@H]1[C@@H](O)[C@H]1O |a:1,2,4|')
+    print(mixed == trans_pair, mixed == all_cis, mixed)
+    print(smiles(str(mixed)) == mixed, mixed.canonicalize_stereo_groups())
+
+.. testoutput::
+
+    True False C1(O)[C@H](O)[C@H]1O |a:2,4|
+    True False
+
+With a cis pair and the third centre open, both isomers are possible. In one AND group the
+pair represents both phases together, giving a mixture of the two isomers.
+
 On a meso core whose fusion is fixed, a group on the equivalent bridgeheads with the centre between them open
 and the same group on that centre alone name one relative configuration, written on the centre:
 ``NC1[C@H]2CNC[C@@H]12 |&1:2,6|`` and ``N[C@H]1C2CNCC12 |&1:1|`` are both the exo and endo mixture of
 6-amino-3-azabicyclo[3.1.0]hexane, and under ``o1`` either is the unlabelled compound.  Where a trans fusion
 exists, as in bicyclo[4.1.0]heptane, the pair also states the fusion and the two stay apart.
-``mol.live_stereo_groups()`` answers the membership the rewrite keeps, in ``canonical_stereo_groups()``
-shape, ``mol.dead_stereo_groups()`` the members it drops under their stored ids, and
-``mol.stereo_is_live(x)`` one member; all three read the meaning without rewriting anything.
+``mol.stereo_is_live(x)`` checks whether the record retains a sign at an atom or axis.
+``mol.live_stereo_groups()`` reports the collections paired with the drawn signs, using canonical
+ids. ``mol.dead_stereo_groups()`` reports excluded members under their stored ids. These calls
+leave the molecule unchanged. The explicit rewrite can also move signs and labels.
 
 .. testcode::
 
@@ -682,10 +770,10 @@ the stored parities are kept as drawn:
 
     [('stereo:bridgehead-unrealisable', 'lost', 'stereo')] 1 2
 
-``validate_stereo()`` -- step 2 of ``canonicalize()`` -- also heals a stereogenic unit with no sign, a wavy
-bond, alone in an AND group: a racemate whatever its sign, it takes one and keeps the group, logged REPAIRED
-``stereo:racemate-unsigned``.  An unsigned member sharing its group is left, its relation to the others
-unknown.
+``validate_stereo()`` gives an unsigned stereogenic unit alone in an AND group a sign and keeps the
+group. Either sign represents both configurations. The repair logs ``stereo:racemate-unsigned``,
+including for an E/Z mixture. An unsigned member sharing its group stays unsigned because its
+relation to the other members is unknown.
 
 An unrealisable pair whose signed members are all in AND groups holding nothing else is stated racemic,
 and its relation to the rest of the molecule is stated by nothing, so either realisable signing says the
@@ -804,19 +892,16 @@ The cyclohexylidene's axis is its C=C, configured here through ``set_parity`` on
 Signs inside a group
 --------------------
 
-**An AND group's signs are relative; an OR group's signs name the isomer.**
+- **AND** includes both the drawn configuration and the configuration obtained by inverting every
+  member together. The rewrite stores one canonical phase. Inverting just some members can change
+  the mixture. With a single member, either sign gives the same result after canonicalization.
+  For example, ``C[C@H](O)CC |&1:1|`` and ``C[C@@H](O)CC |&1:1|`` both give racemic butan-2-ol.
+- **OR** specifies a single isomer with uncertain absolute configuration. Chython keeps the drawn
+  phase to distinguish isolated isomers. Even a one-member OR group keeps its sign.
 
-- **AND** is a racemate.  Inverting every member states the same mixture, so the rewrite stores the
-  group in one canonical phase; read, each drawing is its stored phase.  Inverting some members and not
-  others is another diastereomer.  An AND group of one member carries no parity: canonicalized,
-  ``C[C@H](O)CC |&1:1|`` is racemic butan-2-ol whichever enantiomer it is drawn from.
-- **OR** is one pure isomer whose absolute configuration is unknown.  The drawn signs tell two isolated
-  isomers apart, so they are kept as drawn: inverting an OR group gives the other isomer, and an OR
-  group of one member keeps its sign.
-
-Only a mirror symmetry makes the inverted signs the same compound, since a meso form is its own mirror
-image.  A C2 axis is not a mirror: trans-cyclohexane-1,2-diol is chiral, and its two OR drawings are
-its two enantiomers.
+When a group covers every chiral unit, inverting the group gives the mirror image. A meso form
+superimposes on its mirror image. A twofold rotation axis alone does not establish that symmetry.
+For example, trans-cyclohexane-1,2-diol is chiral and the two OR drawings distinguish its enantiomers.
 
 ================================================================  ======  ======  =============
 Pair, second drawing with every group member's sign inverted      ``&1``  ``o1``  ``*1`` = none
@@ -870,8 +955,8 @@ pseudoephedrine becomes ephedrine.
 .. figure:: images/stereo-signs.svg
    :width: 640px
 
-   The table above, drawn.  An inverted AND drawing is the same racemate; an inverted OR drawing
-   is the other isomer unless the molecule is meso.
+   Inverting a whole AND group leaves its meaning unchanged. In these examples the inverted OR
+   drawing is the other isomer unless the molecule is meso.
 
 **An AND group on a double bond states both geometries.**  Its two phases are E and Z, so dimethyl
 maleate in ``AND 1`` and dimethyl fumarate in ``AND 1`` are one E + Z mixture and, canonicalized, write one
@@ -893,10 +978,10 @@ string, in the canonical phase.  An OR group on a double bond keeps its drawn ge
 
 
     fumarate = canonical('COC(=O)/C=C/C(=O)OC |&1:4|')
-    racemic = maleate('|&1:4|')
-    racemic.canonicalize_stereo_groups()
+    mixture = maleate('|&1:4|')
+    mixture.canonicalize_stereo_groups()
     cells = [(maleate(), ['dimethyl maleate', 'Z']), (smiles('COC(=O)/C=C/C(=O)OC'), ['dimethyl fumarate', 'E']),
-             (maleate('|&1:4|'), ['maleate, &1', 'Z + E', f'== fumarate &1: {racemic == fumarate}']),
+             (maleate('|&1:4|'), ['maleate, &1', 'Z + E', f'== fumarate &1: {mixture == fumarate}']),
              (fumarate, ['fumarate, &1', 'E + Z', f'str: {fumarate}'])]
     svg = grid(cells, columns=4)
 
@@ -1120,6 +1205,33 @@ a centre no descriptor and logs ``cip:undecided`` (:doc:`molecule`).
    a pseudo-asymmetric centre.
 
 
+Testing the symmetry
+~~~~~~~~~~~~~~~~~~~~
+
+For a meso compound the two mirror drawings superimpose by a symmetry of the **whole** structure.
+In this traversal of butane-2,3-diol, identical SMILES signs give opposite configurations at the
+two carbons. Labelling just one methyl carbon with carbon-13 prevents exchanging the two ends.
+The inverted OR drawing then represents the other enantiomer. An AND group still includes both.
+
+.. testcode::
+
+    diol = 'C[C@H](O)[C@H](O)C'
+    labelled_diol = '[13CH3][C@H](O)[C@H](O)C'
+    for body in (diol, labelled_diol):
+        for kind in ('a', 'o63', '&63'):
+            text = body + f' |{kind}:1,3|'
+            print(kind, canonical(text) == canonical(inverted(text)))
+
+.. testoutput::
+
+    a True
+    o63 True
+    &63 True
+    a False
+    o63 False
+    &63 True
+
+
 Handbook: pentane-2,3,4-triol
 -----------------------------
 
@@ -1155,14 +1267,15 @@ captioned cells at one scale) are in a hidden setup block of this page's source.
 The four stereoisomers
 ~~~~~~~~~~~~~~~~~~~~~~
 
-The names are the carbohydrate configurational prefixes for three contiguous centres; D and L are the
-two arabino enantiomers.
+The names use carbohydrate configurational prefixes. D and L are the two arabino enantiomers.
+The CIP column numbers the carbon chain from left to right in the displayed SMILES. Lowercase
+``r`` and ``s`` describe C3 chemically. Chython leaves those descriptors unassigned.
 
 ==========  ============  ==================================  ======  =====================================
 Name        CIP           SMILES                              Chiral  C3
 ==========  ============  ==================================  ======  =====================================
-ribo        (2R,3s,4S)    ``C[C@H](O)[C@H](O)[C@H](O)C``      no      pseudo-asymmetric, ``s``
-xylo        (2R,3r,4S)    ``C[C@H](O)[C@@H](O)[C@H](O)C``     no      pseudo-asymmetric, ``r``
+ribo        (2S,3s,4R)    ``C[C@H](O)[C@H](O)[C@H](O)C``      no      pseudo-asymmetric, ``s``
+xylo        (2S,3r,4R)    ``C[C@H](O)[C@@H](O)[C@H](O)C``     no      pseudo-asymmetric, ``r``
 D           (2R,4R)       ``C[C@@H](O)[C@H](O)[C@H](O)C``     yes     not stereogenic: its sign states nothing
 L           (2S,4S)       ``C[C@H](O)[C@H](O)[C@@H](O)C``     yes     not stereogenic: its sign states nothing
 ==========  ============  ==================================  ======  =====================================
@@ -1175,6 +1288,12 @@ drawn with either sign at C3.
     TRIOL = 'C[C%sH](O)[C%sH](O)[C%sH](O)C'           # C2, C3 and C4 are SMILES atoms 1, 3 and 5
     ISOMERS = {'ribo': ('@', '@', '@'), 'xylo': ('@', '@@', '@'), 'D': ('@@', '@', '@'), 'L': ('@', '@', '@@')}
     NAME = {str(smiles(TRIOL % signs)): name for name, signs in ISOMERS.items()}
+    assert len(NAME) == 4
+    for name, signs in ISOMERS.items():
+        m = smiles(TRIOL % signs)
+        m.assign_cip()
+        expected = {'ribo': 'SR', 'xylo': 'SR', 'D': 'RR', 'L': 'SS'}[name]
+        assert m.atom_cips() == {2: expected[0], 6: expected[1]}
 
 
     def isomer(signs):
@@ -1204,9 +1323,9 @@ drawn with either sign at C3.
 Drawings without labels
 ~~~~~~~~~~~~~~~~~~~~~~~
 
-A drawing with no enhanced stereo states each drawn sign absolutely and nothing about an unsigned
-centre, so it is a set of isomers the compound may be.  The 27 drawings, each centre ``@``, ``@@`` or
-unsigned, state 12 such sets, and each set writes one string.
+To enumerate possible isomers with the signs held as drawn, fill each unsigned centre both ways.
+The 27 drawings, each centre ``@``, ``@@`` or unsigned, give 12 such sets. Each set writes one
+string. The absence of an explicit ABS label remains part of record identity.
 
 .. testcode::
 
@@ -1252,11 +1371,45 @@ unsigned, state 12 such sets, and each set writes one string.
 
    The twelve plain meanings, each captioned with the isomers it may be.
 
+When the middle sign matters
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+Here C2 has a sign with no group, C4 is ABS and C3 is in OR. With the ends as drawn, C3 makes
+no difference. Inverting C2 alone makes the two arms of C3 enantiomorphic, and C3 distinguishes
+ribo from xylo. The OR sign must survive validation and the trip through a V3000 wedge drawing.
+CXSMILES uses zero-based positions, so C3 is position 3 in this string and atom 4 in the molecule.
+
+.. testcode::
+
+    from chython.formats import mol
+
+    def through_v3000(middle, group):
+        text = TRIOL % ('@', middle, '@@') + f' |{group}:3,a:5|'
+        m = smiles(text)
+        assert m.stereo_is_live(4) and m.validate_stereo() == []
+        m.clean2d()
+        back = mol(mol(m, version=3000))
+        assert back == m and back.parity_of(4) == m.parity_of(4) != 0
+        back.canonicalize_stereo_groups()
+        return back
+
+
+    for group in ('o63', '&63'):
+        print(group, through_v3000('@', group) == through_v3000('@@', group))
+
+.. testoutput::
+
+    o63 False
+    &63 True
+
+With C3 alone in AND, its two signs describe the same mixture.
+
+
 Labelled drawings
 ~~~~~~~~~~~~~~~~~
 
-Each of the three centres is ABS, in an AND group or in an OR group, which is 47 labellings up to group
-ids, on each of the four isomers.  A labelling's meaning is read by the rules of the sections above:
+Each of the three centres is ABS, in an AND group or in an OR group. The 47 labellings up to
+group ids are applied to all eight sign combinations, including both drawings of each meso form.
 
 ====================  ==================================================================================
 Notation              States
@@ -1321,13 +1474,14 @@ every string its labellings write.
 
 
     strings = {}
-    for signs in ISOMERS.values():
+    for signs in product(FLIP, repeat=3):
         for labels in labellings():
             m = smiles(TRIOL % signs + tail(labels))
             m.canonicalize_stereo_groups()
             strings.setdefault(meaning(signs, labels), set()).add(str(m))
     merged = [s for s in set().union(*strings.values()) if sum(s in w for w in strings.values()) > 1]
-    print(len(ISOMERS) * len(labellings()), 'labelled drawings,', len(strings), 'meanings,',
+    assert all(smiles(s) == canonical(s) for written in strings.values() for s in written)
+    print(2**3 * len(labellings()), 'labelled drawings,', len(strings), 'meanings,',
           sum(map(len, strings.values())), 'strings,', len(merged), 'shared by two meanings')
     table = sorted(strings.items(), key=lambda kv: (len(kv[0][1]), len(kv[0][0]), alternatives(kv[0])))
     for m, written in table:
@@ -1336,7 +1490,7 @@ every string its labellings write.
 
 .. testoutput::
 
-    188 labelled drawings, 68 meanings, 68 strings, 0 shared by two meanings
+    376 labelled drawings, 68 meanings, 68 strings, 0 shared by two meanings
     D                                                [C@@H](O)(C)C(O)[C@@H](C)O |a:0,5|
     L                                                [C@H](O)(C)C(O)[C@H](C)O |a:0,5|
     ribo                                             [C@H]([C@@H]([C@@H](C)O)O)(O)C |a:0,1,2|
@@ -1426,11 +1580,10 @@ The search runs per block: a component with every component a chain of AND or OR
 ABS joins nothing, since it states each member alone.  Blocks are independent: no OR choice, AND phase,
 reading of unlabelled signs or cleared unit reaches across two of them, so each block's least labelling
 is found apart and three copies of hexane-2,3,4,5-tetrol, twelve units, are three exact searches of
-four.  A block is searched over at most five units, each unit that is signed or stereogenic in some
-choice of the signs, and in a molecule of at most 1000 atoms, since every choice costs a whole-molecule
-identity.  Past either limit only the AND phases are searched, a sign or label is kept as drawn where a
-choice would decide it, two labellings of one meaning can stay two records after the rewrite,
-``identity_approximate`` is True and ``canonicalize_stereo_groups()`` logs ``stereo:identity-approximate``.
+four. The search considers at most five units and 65,536 candidate labellings per block, in a
+molecule of at most 1,000 atoms. A unit can count even if it is open in the drawing. If a block
+exceeds a limit, the fallback can leave two spellings of one meaning distinct. Check
+``identity_approximate`` and the ``stereo:identity-approximate`` entry in the rewrite log.
 
 .. testcode::
 
@@ -1556,6 +1709,30 @@ two phases no longer move together.
    :width: 560px
 
    A C=C and a centre in one AND group, written to V3000 and read back as two.
+
+**Direct conversion to RDKit** keeps a configured double bond and a tetrahedral centre in
+one in-memory ``StereoGroup``. RDKit's CXSMILES and V3000 writers can omit the double bond's
+membership. The converter reports this risk as ``info`` in the export log. It reports a
+member it cannot export, such as an unconfigured centre, as ``lost``. For a mixed group,
+Chython's own CXSMILES or pach preserves the correlation between the signs.
+
+.. testcode::
+    :skipif: __import__('importlib').util.find_spec('rdkit') is None
+
+    from chython.interop import rdkit
+
+    mixed = smiles('C/C=C/C[C@H](O)CC |&63:1,4|')
+    messages = []
+    external = rdkit(mixed, log=messages)
+    group, = external.GetStereoGroups()
+    print(len(group.GetAtoms()), len(group.GetBonds()), rdkit(external) == mixed)
+    print([r.severity for r in messages], smiles(str(mixed)) == mixed)
+
+.. testoutput::
+    :skipif: __import__('importlib').util.find_spec('rdkit') is None
+
+    1 1 True
+    ['info'] True
 
 A SMILES string has no token for an atropisomer axis.  CXSMILES states it as a ``wU:a.b`` or
 ``wD:a.b`` wedge in the tail -- ``a`` the narrow end, ``b`` the bond, both 0-based, a ring closure
@@ -1757,9 +1934,8 @@ Limit                       Behaviour
                             ``chython/core/test/test_stereo_perception.py`` is the case.  A unit with two
                             equivalent branches that can move no other unit (a 4,4-difluorocyclohexyl's
                             C1) is refused even then
-``identity_approximate``    True when a block of groups holds more than five units or the molecule more
-                            than 1000 atoms; only AND phases are searched and one meaning can have two
-                            identities (`Labelled drawings`_)
+``identity_approximate``    True when a block exceeds the unit, candidate or atom limit for the search.
+                            Equivalent meanings can then have different keys (`Labelled drawings`_)
 not perceived               an amine nitrogen outside the rule of `Stereo units`_, a P(III)-H or N-H
                             centre, oxonium, bismuthine, a ring C=C below 8 atoms, a bond of an
                             alternating cycle, a biaryl pivot carrying hydrogen
@@ -1833,7 +2009,8 @@ Code                                         Severity  Condition
 ``stereo-audit:dead-not-stereogenic``        warning   a signed group member has one configuration
 ``stereo-audit:dead-waits-for``              warning   a sign counts only once an unsigned unit of its rings is signed
 ``stereo-audit:dead-restating-group``        warning   inverting every member of the group gives the same molecule
-``stereo-audit:and-single-member-racemate``  info      a one-member AND is on its component's only live unit
+``stereo-audit:and-single-member-racemate``  info      a single AND member states both enantiomers at the component's
+                                                       sole stereogenic unit
 ``stereo-audit:and-split``                   warning   one component carries two or more AND groups
 ``stereo-audit:and-absorbed``                info      another group fixes an AND group's phase; it reads as ABS
 ``stereo-audit:meso-absolute``               info      an AND or OR group on a meso configuration; it reads as ABS
@@ -1847,8 +2024,10 @@ Code                                         Severity  Condition
 ``stereo-audit:truncated``                   info      search budget hit; stereogenicity is over-approximated
 ===========================================  ========  ===============================================================
 
-A fix with ``preserves_meaning=True`` leaves ``==``, ``hash`` and ``str()`` unchanged, and it is the only
-fix applied without asking; every other fix chooses an intent the drawing does not state.
+The audit evaluates a proposed fix on a copy. A fix with ``preserves_meaning=True`` leaves ``==``,
+``hash`` and ``str()`` unchanged after ``canonicalize_stereo_groups()`` on both copies. The audit
+itself applies no fix to the input. For an unlabelled sign it offers ABS and the lowest free
+id in each of AND and OR. A kind with all 63 ids occupied has no new group available.
 
 One fact is named by one finding:
 
@@ -2008,7 +2187,8 @@ Rule                                           When
 ``smiles:stereo-group-duplicate``              the group assigns one atom twice
 ``smiles:stereo-group-renumbered``             the id is outside 1..63, 0 included, renumbered to the
                                                lowest free id
-``smiles:stereo-group-refused``                the setter refused the group
+``smiles:stereo-group-refused``                the setter refused the group or the axis already has
+                                               a different group at its midpoint
 =============================================  ==========================================================
 
 On read, a drawing or a string mark that states no configuration leaves the element unset.  Each is
@@ -2040,8 +2220,8 @@ Rule                                           When
                                                coordinates; INFO
 ``smiles:stereo-same-side``                    two ``/`` or ``\`` marks put both substituents of one
                                                terminal on one side
-``smiles:cx-wavy-bond``                        a ``@`` at an atom the CXSMILES ``w:`` field starts a wavy
-                                               bond from
+``smiles:cx-wavy-bond``                        a ``w:`` mark overrides a sign at the named atom or
+                                               on an axial cumulene containing it
 ``smiles:cx-cis-trans-unknown``                a double bond named by ``ctu:``, or with a ``w:`` terminal
 ``smiles:cx-wavy-bad-index``                   ``w:`` names an atom the string does not have
 ``smiles:cx-ctu-bad-index``                    ``ctu:`` names a bond the string does not have
@@ -2099,8 +2279,8 @@ Rule                                            Severity          Stage         
 ==============================================  ================  =============  =======================================
 ``smiles:stereo-unknown``                       LOST              read           ``@?``: no state for a stated but
                                                                                  unresolved sign
-``smiles:chiral-class-unsupported``             LOST              read           ``@SP``, ``@TB`` or ``@OH``; the
-                                                                                 configuration is dropped
+``smiles:chiral-class-unsupported``             LOST              read           unsupported class, invalid index or
+                                                                                 class incompatible with the unit
 ``smiles:stereo-no-unit``                       LOST              read           a sign on an atom that anchors no unit
 ``smiles:stereo-unit-incomplete``               LOST              read           a sign over fewer directions than the
                                                                                  unit orders
@@ -2108,6 +2288,8 @@ Rule                                            Severity          Stage         
 ``smiles:stereo-ambiguous-h``                   LOST              read           a sign on an atom with two hydrogens
 ``smiles:stereo-unsupported-unit``              LOST              read           a sign on a unit whose frame the reader
                                                                                  does not build
+``smiles:stereo-allene-recentred``              REPAIRED          read           an interior sign moved to the midpoint
+``smiles:stereo-allene-conflict``               LOST              read           conflicting signs on the same axis
 ``smiles:stereo-allene-bad-bonds``              LOST              read           an allene sign on a centre without two
                                                                                  double bonds
 ``smiles:stereo-allene-overfilled``             LOST              read           an allene terminal with more than two
@@ -2122,8 +2304,8 @@ Rule                                            Severity          Stage         
                                                                                  as one
 ``smiles:ring-bond-dir-conflict``               REPAIRED          read           a ring closure with opposite
                                                                                  directions; the opening wins
-``smiles:cx-wavy-bond``                         LOST              read           a sign at an atom a ``w:`` wavy bond
-                                                                                 starts from
+``smiles:cx-wavy-bond``                         LOST              read           ``w:`` overrides a sign at the named
+                                                                                 atom or on its cumulene axis
 ``smiles:cx-wavy-bad-index``                    LOST              read           ``w:`` names an atom the string does
                                                                                  not have
 ``smiles:cx-cis-trans-unknown``                 LOST              read           a double bond named by ``ctu:`` or with
@@ -2145,7 +2327,8 @@ Rule                                            Severity          Stage         
 ``smiles:stereo-group-bad-index``               LOST              read           a group naming an out-of-range atom
 ``smiles:stereo-group-duplicate``               LOST              read           one atom assigned twice
 ``smiles:stereo-group-renumbered``              REPAIRED          read           an id outside 1..63, renumbered
-``smiles:stereo-group-refused``                 LOST              read           the setter refused the group
+``smiles:stereo-group-refused``                 LOST              read           setter refusal or conflicting groups
+                                                                                 on one axis
 ``smiles:cip-field-malformed``                  LOST              read           a ``{...}`` CIP field that cannot be
                                                                                  parsed
 ``smiles:cip-field-bad-descriptor``             LOST              read           a CIP field naming no descriptor

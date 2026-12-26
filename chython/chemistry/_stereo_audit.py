@@ -23,7 +23,7 @@ A reader: the molecule is not changed and nothing is logged.  Codes and messages
 from collections.abc import Sequence
 from typing import NamedTuple
 from ._tables import stereo_audit_codes
-from ..core import STEREO_ABS, STEREO_AND, STEREO_OR, STEREO_UNSPECIFIED, identity_memo
+from ..core import SU_CIS_TRANS, STEREO_ABS, STEREO_AND, STEREO_OR, STEREO_UNSPECIFIED, identity_memo
 
 
 __all__ = ['Fix', 'Finding', 'StereoAudit', 'audit_stereo']
@@ -34,6 +34,7 @@ _PASS_THROUGH = frozenset((
     'smiles:stereo-unknown', 'smiles:chiral-class-unsupported', 'smiles:stereo-no-unit',
     'smiles:stereo-unit-incomplete', 'smiles:stereo-too-many-dirs', 'smiles:stereo-ambiguous-h',
     'smiles:stereo-unsupported-unit', 'smiles:stereo-allene-bad-bonds', 'smiles:stereo-allene-overfilled',
+    'smiles:stereo-allene-recentred', 'smiles:stereo-allene-conflict',
     'smiles:stereo-one-sided', 'smiles:stereo-same-side', 'smiles:stereo-unused-dirs',
     'smiles:doubled-bond-direction', 'smiles:ring-bond-dir-conflict', 'smiles:cx-wavy-bond',
     'smiles:cx-wavy-bad-index', 'smiles:cx-cis-trans-unknown', 'smiles:cx-ctu-bad-index',
@@ -76,6 +77,7 @@ _LOG_SEVERITY = {'lost': 'warning', 'refused': 'error', 'repaired': 'info', 'inf
 # String name to core kind int, for the `args` of `set-group` and `merge-groups`.
 _KIND = {'ABS': STEREO_ABS, 'AND': STEREO_AND, 'OR': STEREO_OR}
 _KIND_NAME = {v: k for k, v in _KIND.items()}
+_MAX_STEREO_GROUP = 63                  # STEREO_GROUP_MAX in core/_molecule_arena.pxi, six bits per kind
 _DEAD = ('stereo-audit:dead-unconfigured', 'stereo-audit:dead-not-stereogenic', 'stereo-audit:dead-restating-group')
 _LABEL = {STEREO_ABS: 'abs', STEREO_AND: '&', STEREO_OR: 'o'}
 _UNREALISABLE = 'stereo:bridgehead-unrealisable'
@@ -430,15 +432,19 @@ def _groups(ctx):
                 split.setdefault(component(x), []).append(x)
             for c, part in split.items():
                 ands.setdefault(c, []).append((part, len(members)))
-    live_units = {}
+    # A racemate needs a pair of enantiomers. An unresolved second unit leaves that relationship open.
+    relevant = {}
     for u in ctx.units:
-        if u['parity'] and molecule.stereo_is_live(u['owners']):
-            live_units.setdefault(component(u['owners']), []).append(u['owners'])
+        if u['stereogenic'] or (u['parity'] and molecule.stereo_is_live(u['owners'])):
+            relevant.setdefault(component(u['owners']), []).append(u)
     for c, parts in ands.items():
         if len(parts) == 1:
             [(part, size)] = parts
-            if size == 1 and live_units.get(c) == part:
-                out.append(_finding('and-single-member-racemate', tuple(part), group=stored_of.get(part[0])))
+            units = relevant.get(c, ())
+            if size == len(units) == 1:
+                [u] = units
+                if u['owners'] == part[0] and u['parity'] and u['stereogenic'] and u['kind'] != SU_CIS_TRANS:
+                    out.append(_finding('and-single-member-racemate', tuple(part), group=stored_of.get(part[0])))
         else:
             atoms = tuple(sorted((x for part, _ in parts for x in part), key=_member_key))
             keys = tuple(sorted({stored_of[x] for x in atoms if x in stored_of}))
@@ -471,16 +477,19 @@ def _groups(ctx):
     relative = {component(x) for (kind, _), ms in stored.items() if kind in (STEREO_AND, STEREO_OR)
                 for x in ms if x not in dead}
     if relative:
-        free = {kind: 1 + max((g for k, g in stored if k == kind), default=0) for kind in (STEREO_AND, STEREO_OR)}
+        choices = [('ABS',)]
+        for kind in (STEREO_AND, STEREO_OR):
+            for gid in range(1, _MAX_STEREO_GROUP + 1):
+                if (kind, gid) not in stored:
+                    choices.append((_KIND_NAME[kind], gid))
+                    break
         for u in ctx.units:
             x = u['owners']
             if not u['parity'] or x in stored_of or component(x) not in relative:
                 continue
             if ctx.same(ctx.apply('clear-sign', (x,)), ctx.baseline):
                 continue                # the sign states nothing
-            fixes = (ctx.later('set-group', (x,), ('ABS',)),
-                     ctx.later('set-group', (x,), ('AND', free[STEREO_AND])),
-                     ctx.later('set-group', (x,), ('OR', free[STEREO_OR])))
+            fixes = (ctx.later('set-group', (x,), args) for args in choices)
             out.append(_finding('unlabelled-sign', (x,), fixes=fixes))
     return out
 

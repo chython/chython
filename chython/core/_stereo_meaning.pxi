@@ -148,21 +148,23 @@ cdef tuple _reading(list T, uint32_t ps, tuple labels, uint32_t k):
     return frozenset(drawn), frozenset(every)
 
 
-cdef tuple _inert_cleared(list T, uint32_t ps, tuple labels, uint32_t k):
-    """`labels` with every unlabelled or ABS sign cleared whose inversion leaves the ABS reading
-    unchanged, to a fixpoint."""
-    cdef list now = list(labels), inert
+cdef tuple _inert_cleared(list T, uint32_t ps, tuple labels, uint32_t k, list order):
+    """Clear redundant fixed signs one at a time. With two substituents up and one down on a
+    symmetric cyclopropane, either up sign can go. Clearing both would also admit all-cis.
+    Try the signs omitted by the writer first, so a mix of ABS and unlabelled signs resolves
+    the same way before and after a round trip."""
+    cdef list now = list(labels)
     cdef tuple ref, cur
     cdef uint32_t i
     while True:
         cur = tuple(now)
         ref = _reading(T, ps, cur, k)
-        inert = [i for i in range(k) if (now[i] == 1 or now[i] == 2)
-                 and _reading(T, ps ^ (1u << i), cur, k) == ref]
-        if not inert:
+        for i in order:
+            if (now[i] == 1 or now[i] == 2) and _reading(T, ps ^ (1u << i), cur, k) == ref:
+                now[i] = 0
+                break
+        else:
             return cur
-        for i in inert:
-            now[i] = 0
 
 
 cdef frozenset _readings(list T, uint32_t ps, tuple labels, uint32_t k, list comp):
@@ -371,17 +373,17 @@ cdef int _label_into(Structure c, list anchors, uint32_t ps, tuple labels, list 
     return 0
 
 
-cdef bint _may_differ(Structure structure, list inert=None) except -1:
-    """False when the view's answer is the axiom's: no sign carries a label and no stereogenic unit is
-    open, a member of `inert` counting as none.  Every reading of unlabelled signs inverts them
-    together, which keeps an open unit that is not stereogenic in the drawing not stereogenic, so each
-    sign is read at fixed neighbours.  A cheap screen before `_unit_codes` perceives again.
+cdef bint _may_differ(Structure structure, Structure view, list inert=None) except -1:
+    """Screen for a labelled sign, an open stereogenic unit or signs kept only jointly. A trans
+    pair on a symmetric three-site ring leaves the third centre open. Both drawings of the pair
+    have the same completions even though neither sign is individually stereogenic.
 
     `inert` holds the coupled bridgeheads whose inversion `_bridgeheads_filled` found to restate the molecule."""
     cdef uint32_t n = structure.header.atom_count, i, j, count
     cdef uint8_t *par = structure_parities(structure)
     cdef uint8_t *sg
     cdef stereo_unit_t *units
+    cdef stereo_unit_t *u
     cdef bint signed = False
     if structure_has(structure, SEG_STEREO_GROUPS):
         sg = structure_stereo_groups(structure)
@@ -394,13 +396,14 @@ cdef bint _may_differ(Structure structure, list inert=None) except -1:
             break
     if not signed:
         return False
-    ensure_stereo_units(structure)
-    count = structure_stereo_unit_count(structure)
-    units = structure_stereo_units(structure)
+    ensure_stereo_units(view)
+    count = structure_stereo_unit_count(view)
+    units = structure_stereo_units(view)
     for j in range(count):
-        if par[units[j].anchor] or inert and units[j].anchor in inert:
+        u = &units[j]
+        if inert and u.anchor in inert:
             continue
-        if units[j].spare & SU_STEREOGENIC:
+        if bool(structure_parity_at(view, u.anchor)) != bool(u.spare & SU_STEREOGENIC):
             return True
     return False
 
@@ -501,7 +504,8 @@ cdef object _block_least(Structure structure, Structure view, Structure base, se
     cdef bytes identity, best_id = None
     cdef dict classes = {}, groups = {}, levels = {}
     cdef set grow, seen
-    cdef list T = None, target_labels = [], unit_comp, central, fixed_free, clusters
+    cdef list T = None, target_labels = [], unit_comp, central, fixed_free, clusters, omitted = [], kept = []
+    cdef list shapes, shape
     cdef frozenset stated
     cdef tuple lab, ref, measure, best_lab = None
     cdef frozenset target
@@ -555,20 +559,34 @@ cdef object _block_least(Structure structure, Structure view, Structure base, se
         else:
             label = (3 if sg_kind(sg[i]) == SG_KIND_AND else 4) + 2 * groups.setdefault(sg[i], len(groups))
         target_labels.append(label)
+        if not structure_parity_at(view, i):
+            omitted.append(j)
+        else:
+            kept.append(j)
         if par[i] == 2:
             ps |= 1u << j
     unit_comp = [cof[<uint32_t> i] for i in anchor]
-    lab = _inert_cleared(T, ps, tuple(target_labels), k)
-    if all([x < 2 for x in lab]):
-        # unlabelled signs only: a labelling with fewer signs states a different ABS reading, and one
-        # with as many is the same compound up to symmetry, so the axiom's answer is the least
-        v = _labelled_clone(base, anchor, ps, lab, [None, None, [], []])
-        return anchor, ps, lab, v, mol_identity_bytes(v)
+    lab = _inert_cleared(T, ps, tuple(target_labels), k, omitted + kept)
+    if max(lab) < 2:
+        if 0 not in lab:
+            v = _labelled_clone(base, anchor, ps, lab, [None, None, [], []])
+            return anchor, ps, lab, v, mol_identity_bytes(v)
+        # Two drawings can admit the same completions without a symmetry relating the partial
+        # drawings, as on cyclobutanetetrol with an adjacent trans pair and the other two OH open.
+        # An unlabelled record needs only the open/configured choices, at most 3**k with signs.
+        shapes = []
+        for mask in range(1u << k):
+            shape = []
+            for j in range(k):
+                shape.append((mask >> j) & 1)
+            shapes.append(tuple(shape))
+    else:
+        shapes = _label_shapes(k)
     target = _readings(T, ps, lab, k, unit_comp)
     clusters = _clusters(T, k)
     stated = _stated_clusters(T, ps, lab, k, clusters)
     central = _central_units(T, k, _unit_distances(view, anchor))
-    for lab in _label_shapes(k):
+    for lab in shapes:
         levels.setdefault(_labelling_measure_codes(lab, central), []).append(lab)
 
     for measure in sorted(levels):
@@ -687,18 +705,19 @@ cdef object _meaning_canonical(Structure structure, Structure view, dict cache, 
     cdef Structure v, base, out, fallback
     cdef dict anchors = {}, pcache = {}
     cdef set configured = set(), weak = set(), open_ = set(), scope, seen, searched = set()
-    cdef set kept = set(), over = set()
+    cdef set kept = set(), over = set(), partners
     cdef list cof, rest, blocks, block_anchors = [], results = [], free_ids
     cdef object c, cl, r, anchor
     if n == 0 or not structure_has(structure, SEG_PARITY):
         return None
-    if not _may_differ(structure, inert):
+    if not _may_differ(structure, view, inert):
         return None
     codes = _unit_codes(view, cache)
     if codes is None:
         return None
     ensure_stereo_units(view)
     ensure_component_labels(view)
+    partners = _open_ring_partners(structure)
     code = <const unsigned char *> codes
     comp = structure_component_labels(view)
     cof = [comp[i] for i in range(n)]
@@ -711,7 +730,7 @@ cdef object _meaning_canonical(Structure structure, Structure view, dict cache, 
         anchors.setdefault(cof[i], []).append(i)
         if par[i]:
             configured.add(cof[i])
-            if sg is not NULL and sg[i]:
+            if (sg is not NULL and sg[i]) or not structure_parity_at(view, i):
                 open_.add(cof[i])
         else:
             open_.add(cof[i])
@@ -750,7 +769,8 @@ cdef object _meaning_canonical(Structure structure, Structure view, dict cache, 
     blocks = _coupled_blocks(scope, sg, par, cof, n)
     for cl in blocks:
         searched |= cl
-        block_anchors.append(sorted([i for c in cl for i in anchors.get(c, ()) if code[i] == 1 or par[i]]))
+        block_anchors.append(sorted([i for c in cl for i in anchors.get(c, ())
+                                     if code[i] == 1 or par[i] or i in partners]))
 
     # every block unlabelled and its units cleared
     if sg is NULL:

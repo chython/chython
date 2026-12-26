@@ -22,12 +22,14 @@ the pair losing nothing, plus `molecule_to_inchi(v3)` read off the arena's own p
 the independent statement a convention error present in both directions cannot cancel.
 """
 from csv import DictReader
+from itertools import product
 from pathlib import Path
+from random import Random
 
 from pytest import fixture, mark, raises
 
-from chython.core import (H_UNKNOWN, MoleculeContainer as V3Molecule, QueryContainer as V3Query,
-                          STEREO_ABS, STEREO_AND, STEREO_OR, WEDGE_UP, molecule_to_inchi)
+from chython.core import (H_UNKNOWN, INFO, LOST, MoleculeContainer as V3Molecule, QueryContainer as V3Query,
+                          STEREO_ABS, STEREO_AND, STEREO_OR, WEDGE_UP, molecule_to_inchi, read_smiles)
 from chython.exceptions import UnconvertibleType
 from .conftest import requires_rdkit
 from .._rdkit import from_rdkit, to_rdkit
@@ -211,7 +213,6 @@ def test_the_export_direction_refuses_a_query():
 
 def test_the_public_path_reaches_both_directions():
     """`interop.rdkit` is the name callers use, so it is asserted rather than assumed."""
-    from chython.core import read_smiles
     from chython.interop import rdkit
 
     Chem = chem()
@@ -225,8 +226,6 @@ def test_the_container_methods_answer_what_the_function_does():
     `chython/core/test/test_interop_injection.py` proves the wiring with stubs; this is the same two
     methods with the toolkit actually present, which is what a caller in a notebook types.
     """
-    from chython.core import read_smiles
-
     Chem = chem()
     mol = read_smiles('CCO')
     assert Chem.MolToSmiles(mol.to_rdkit()) == Chem.MolToSmiles(to_rdkit(mol))
@@ -367,7 +366,7 @@ def test_keep_numbers_writes_the_stable_id_and_says_what_it_displaced():
 
 def test_a_reaction_round_trips_through_a_chemical_reaction():
     """The three sides keep their sides and the atom-atom mapping survives both directions."""
-    from chython.core import ReactionContainer, read_smiles
+    from chython.core import ReactionContainer
 
     Chem = chem()
     rxn = read_smiles('[CH3:1][C:2](=[O:3])[OH:4].[CH3:5][CH2:6][OH:7]>'
@@ -391,8 +390,6 @@ def test_a_reaction_round_trips_through_a_chemical_reaction():
 
 def test_an_unmapped_reaction_exports_unmapped():
     """`keep_mapping` means the same thing per molecule inside a reaction as it does outside one."""
-    from chython.core import read_smiles
-
     rxn = read_smiles('CC(=O)O.CCO>>CC(=O)OCC')
     rd = to_rdkit(rxn)
     assert not any(a.GetAtomMapNum() for m in rd.GetReactants() for a in m.GetAtoms())
@@ -401,7 +398,7 @@ def test_an_unmapped_reaction_exports_unmapped():
 
 def test_a_reaction_shares_one_log_with_its_molecules():
     """One list reports the whole record: a molecule's loss inside a reaction is the reaction's loss."""
-    from chython.core import ReactionContainer, read_smiles
+    from chython.core import ReactionContainer
 
     unknown = V3Molecule()
     with unknown.edit():
@@ -489,11 +486,8 @@ def test_cis_trans_round_trip(text):
 
 @mark.parametrize('text,name', [('CC(F)=C=C(F)C', 'allene/cumulene'),
                                 ('Ic1ccccc1-c1ccccc1Cl', 'atropisomer')])
-def test_kinds_rdkit_cannot_hold_are_dropped_and_said(text, name):
-    """RDKit has no form for an allene or an atropisomer, so exporting one is a stated loss.
-
-    The parity is set by hand because no RDKit input can produce one, which is the point.
-    """
+def test_untranslated_configurations_are_reported_as_losses(text, name):
+    """This converter exports tetrahedral and cis/trans configurations."""
     mol = from_rdkit(chem().MolFromSmiles(text))
     unit = next(u for u in mol.stereo_units() if u['stereogenic'] and u['kind'] in (2, 3))
     with mol.edit():
@@ -501,7 +495,8 @@ def test_kinds_rdkit_cannot_hold_are_dropped_and_said(text, name):
 
     log = []
     to_rdkit(mol, log=log)
-    assert [str(x) for x in log] == [f'1 {name} configuration(s) dropped: RDKit has no form for them']
+    [record] = log
+    assert record.severity == LOST and record.message == f'1 {name} configuration(s) dropped by the RDKit converter'
 
 
 def test_a_wedge_with_no_parity_is_reported():
@@ -557,6 +552,119 @@ def test_stereo_groups_round_trip_and_keep_their_ids():
     assert '|o2:' in cx and '&1:' in cx
 
 
+@mark.parametrize('tail', ['a:1,4', 'o63:1,4', '&63:1,4', '&63:1,o63:4', 'o63:1,a:4'])
+@mark.parametrize('geometry', ['/', '\\'])
+def test_a_group_can_span_a_double_bond_and_a_tetrahedral_centre(tail, geometry):
+    """The RDKit object carries both kinds of member. A file writer can omit the bond membership."""
+    Chem = chem()
+    body = f'C/C=C{geometry}C[C@H](O)CC'
+    m = read_smiles(f'{body} |{tail}|')
+    log = []
+    rd = to_rdkit(m, log=log)
+    assert [r.severity for r in log] == [INFO] and 'CXSMILES' in log[0]
+    groups = rd.GetStereoGroups()
+    assert len(groups) == len(m.stereo_groups())
+    assert [a.GetIdx() for g in groups for a in g.GetAtoms()] == [4]
+    assert [b.GetIdx() for g in groups for b in g.GetBonds()] == [1]
+    assert Chem.MolToSmiles(rd) == Chem.MolToSmiles(Chem.MolFromSmiles(body))
+    back = from_rdkit(rd)
+    assert not back.log and back == m and back.stereo_groups() == m.stereo_groups()
+    m.canonicalize_stereo_groups()
+    back.canonicalize_stereo_groups()
+    assert str(back) == str(m) and back.canonical_bytes == m.canonical_bytes
+
+
+def test_an_e_z_mixture_round_trips_as_a_bond_only_group():
+    m = read_smiles('C/C=C/C |&63:1|')
+    rd = to_rdkit(m)
+    [sg] = rd.GetStereoGroups()
+    assert sg.GetReadId() == 63 and not sg.GetAtoms() and len(sg.GetBonds()) == 1
+    assert from_rdkit(rd) == m != read_smiles('C/C=C/C')
+
+
+@mark.parametrize('text', ['C[C@H](O)[C@@H](O)[C@@H](O)C |o63:3,a:5|', 'OC1[C@H](O)[C@H]1O |a:2,4|'])
+def test_a_conditional_sign_survives_an_rdkit_object(text):
+    m = read_smiles(text)
+    log = []
+    back = from_rdkit(to_rdkit(m, log=log), log=log)
+    assert not log and back == m and back.stereo_groups() == m.stereo_groups()
+    assert [u['parity'] for u in back.stereo_units()] == [u['parity'] for u in m.stereo_units()]
+
+
+@mark.parametrize('template, members', [
+    ('C[C%sH](O)[C%sH](O)C', '1,3'),
+    ('[13CH3][C%sH](O)[C%sH](O)C', '1,3'),
+    ('O=C(O)[C%sH](O)[C%sH](O)C(=O)O', '3,5'),
+    ('C[C%sH](O)[C%sH](O)[C%sH](O)C', '1,3,5'),
+    ('C[C%sH](O)[C%sH](O)[C%sH](O)[C%sH](O)C', '1,3,5,7'),
+    ('O[C%sH]1CCCC[C%sH]1O', '1,6'),
+    ('O[C%sH]1[C%sH](O)[C%sH]1O', '1,2,4'),
+    ('C/C=C/C[C%sH](O)CC', '1,4'),
+    (r'C/C=C\C[C%sH](O)CC', '1,4'),
+])
+def test_cip_and_canonical_signs_under_rdkit_reordering(template, members):
+    """Check R/S against RDKit's CIP labeller, then change both traversal and atom numbering.
+
+    The string check uses plain SMILES. The enhanced check renumbers the object so the groups
+    stay intact and Chython can compare both the stored phase and the canonicalized meaning.
+    """
+    Chem = chem()
+    rng = Random(9366)
+    for signs in product(('@', '@@'), repeat=template.count('%s')):
+        text = template % signs
+        mol, rd = read_smiles(text), Chem.MolFromSmiles(text)
+        mol.assign_cip()
+        Chem.AssignCIPLabels(rd)
+        labels = {a.GetIdx() + 1: a.GetProp('_CIPCode') for a in rd.GetAtoms() if a.HasProp('_CIPCode')}
+        assert mol.atom_cips() == {n: c for n, c in labels.items() if c in ('R', 'S')}, text
+        mol.canonicalize_stereo_groups()
+        for walk in Chem.MolToRandomSmilesVect(rd, 10, randomSeed=9309):
+            again = read_smiles(walk)
+            again.canonicalize_stereo_groups()
+            assert again == mol and str(again) == str(mol), (text, walk)
+        for kind in ('o63', '&63', 'a'):
+            source = read_smiles(f'{text} |{kind}:{members}|')
+            external = to_rdkit(source)
+            expected = source.copy()
+            expected.canonicalize_stereo_groups()
+            for _ in range(5):
+                order = list(range(len(source)))
+                rng.shuffle(order)
+                back = from_rdkit(Chem.RenumberAtoms(external, order))
+                assert back == source, (text, kind, order)
+                back.canonicalize_stereo_groups()
+                assert back == expected and str(back) == str(expected), (text, kind, order)
+
+
+@mark.parametrize('text', ['CC(O)CC |&1:1|', 'CC=[C@]=CC |o63:2|'])
+def test_an_unexported_member_is_a_reported_loss(text):
+    log = []
+    rd = to_rdkit(read_smiles(text), log=log)
+    assert not rd.GetStereoGroups()
+    assert any('stereo group member' in r and r.severity == LOST for r in log)
+
+
+def test_an_imported_bond_group_reserves_valid_ids_and_reports_a_bond_without_a_unit():
+    Chem = chem()
+    kind = Chem.StereoGroupType.STEREO_AND
+    rd = Chem.RWMol(Chem.MolFromSmiles('C/C=C/C[C@H](O)CC'))
+    rd.SetStereoGroups([Chem.CreateStereoGroup(kind, rd, [], [1], 800),
+                        Chem.CreateStereoGroup(kind, rd, [4], [], 1),
+                        Chem.CreateStereoGroup(kind, rd, [], [0], 2)])
+    back = from_rdkit(rd)
+    assert back.stereo_groups() == {(STEREO_AND, 3): [(2, 3)], (STEREO_AND, 1): [5]}
+    [loss] = back.log.lost()
+    assert 'bond names no stereo unit' in loss
+
+
+def test_geometry_without_reference_atoms_can_be_imported_with_a_loss():
+    Chem = chem()
+    rd = Chem.MolFromSmiles('CC=CC')
+    rd.GetBondWithIdx(1).SetStereo(Chem.BondStereo.STEREOE)
+    back = from_rdkit(rd)
+    assert back == read_smiles('CC=CC') and 'no pair of stereo reference atoms' in back.log.lost()[0]
+
+
 def test_the_absolute_group_survives_the_import():
     """An ABS group is imported, not dropped: "known rather than a mixture" is a statement."""
     Chem = chem()
@@ -592,7 +700,9 @@ def test_an_atom_in_two_groups_keeps_the_first():
     rd = Chem.RWMol(Chem.MolFromSmiles('C[C@H](O)[C@@H](N)CC'))
     rd.SetStereoGroups([CreateStereoGroup(StereoGroupType.STEREO_AND, rd, [1], [], 1),
                         CreateStereoGroup(StereoGroupType.STEREO_OR, rd, [1], [], 1)])
-    assert list(from_rdkit(rd).stereo_groups()) == [(STEREO_AND, 1)]
+    back = from_rdkit(rd)
+    assert list(back.stereo_groups()) == [(STEREO_AND, 1)]
+    assert 'duplicate stereo group membership' in back.log.lost()[0]
 
 
 def test_absolute_keyword_names_the_unclaimed_centres():

@@ -136,6 +136,19 @@ def test_read_time_stereo_records_pass_through():
     assert f.severity == 'warning' and not audit_stereo(m).clean
 
 
+@mark.parametrize('text, rule, severity', [
+    ('CC=[C@]=C=C=CC', 'smiles:stereo-allene-recentred', 'info'),
+    ('CC=[C@]=C=[C@@]=CC', 'smiles:stereo-allene-conflict', 'warning'),
+])
+def test_the_audit_reports_cumulene_sign_repairs_and_losses(text, rule, severity):
+    m = read_smiles(text)
+    [record] = [r for r in m.log if r.rule == rule]
+    report = audit_stereo(m)
+    [finding] = [f for f in report.findings if f.code == rule]
+    assert (finding.severity, finding.message, finding.fixes) == (severity, record.message, ())
+    assert report.clean == (severity == 'info')
+
+
 def test_a_non_stereo_read_record_does_not_pass_through():
     m = read_smiles('CCO |$a;b;c;d;e$|')                          # labels for atoms 4 and 5 of 3
     assert [r.rule for r in m.log] == ['smiles:cx-label-bad-index'] * 2
@@ -158,6 +171,19 @@ IBUPROFEN = 'CC(C)Cc1ccc(cc1)[C@@H](C)C(=O)O'                   # CID 3672
 def test_racemic_ibuprofen_is_a_stated_racemate():
     report = audit_stereo(read_smiles(IBUPROFEN + ' |&1:10|'))
     assert [f.code for f in report.findings] == ['stereo-audit:and-single-member-racemate'] and report.clean
+
+
+def test_an_and_singleton_on_an_allene_is_a_racemate():
+    assert codes('CC=[C@]=CC |&63:2|') == ['stereo-audit:and-single-member-racemate']
+
+
+@mark.parametrize('text', [
+    'C/C=C/C |&1:1|',                             # E and Z are diastereomers
+    'OC1C(O)[C@H]1O |&63:4|',                     # a sign conditional on the two open ring sites
+    'C[C@H](O)C(O)C |&1:1|',                      # the other centre can give a meso form
+])
+def test_a_single_and_member_need_not_specify_enantiomers(text):
+    assert 'stereo-audit:and-single-member-racemate' not in codes(text)
 
 
 def test_meso_under_one_and_group_reads_as_absolute():
@@ -295,6 +321,30 @@ def test_an_unlabelled_axis_takes_the_next_free_ids():
         back = read_smiles(fix.result)                           # the written axis is renumbered (1, 3)
         assert back == canonical(_apply_fix(m, fix.action, fix.atoms, fix.args))
         assert any(k == kind and (1, 3) in ms for (k, _), ms in back.stereo_groups().items())
+
+
+@mark.parametrize('label, occupied, expected', [
+    ('&', 0, [('ABS',), ('AND', 1), ('OR', 1)]),
+    ('o', 0, [('ABS',), ('AND', 1), ('OR', 1)]),
+    ('&', 1, [('ABS',), ('AND', 2), ('OR', 1)]),
+    ('o', 1, [('ABS',), ('AND', 1), ('OR', 2)]),
+    ('&', 62, [('ABS',), ('OR', 1)]),
+    ('o', 62, [('ABS',), ('AND', 1)]),
+])
+def test_fix_ids_respect_sparse_and_full_group_namespaces(label, occupied, expected):
+    # The first centre is unlabelled. Even unconfigured members on the alkyl tail reserve their ids.
+    chain = 'C[C@H](O)[C@H](O)[C@@H](O)C' + 'C' * occupied
+    tail = ''.join(f',{label}{i}:{7 + i}' for i in range(1, occupied + 1))
+    m = read_smiles(f'{chain} |{label}63:3,a:5{tail}|')
+    before = m.stereo_groups()
+    [f] = [f for f in audit_stereo(m).findings if f.code == 'stereo-audit:unlabelled-sign']
+    assert f.atoms == (2,) and [x.args for x in f.fixes] == expected
+    for fix in f.fixes:
+        fixed = _apply_fix(m, fix.action, fix.atoms, fix.args)
+        assert read_smiles(fix.result) == canonical(fixed)
+        if fix.args[0] != 'ABS':
+            assert all(fixed.stereo_groups()[key] == members for key, members in before.items())
+    assert m.stereo_groups() == before
 
 
 SPIRO = 'C[C@H]1CC2(C1)C[C@H](C)C2'                              # 2,6-dimethylspiro[3.3]heptane, CID 21304360
