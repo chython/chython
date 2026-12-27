@@ -3701,6 +3701,29 @@ cdef class MoleculeContainer:
                                                        invariants=invariants),
                                <uint32_t> length, <uint32_t> number_active_bits)
 
+    def similarity(self, MoleculeContainer other not None, *, str fingerprint='morgan',
+                   str metric='tanimoto', bint counted=False, bint pharmacophore=False,
+                   double alpha=0.5, double beta=0.5, double p=2.0, **fingerprint_options):
+        """Compare two molecules with folded Morgan, linear, or binary MACCS fingerprints.
+
+        Morgan bit Tanimoto is the default. `counted=True` uses folded occurrence counts.
+        `pharmacophore=True` types the atoms of each molecule by their 2D feature roles.
+        Both options apply to Morgan and linear fingerprints. Additional keywords such as
+        `length` and `max_radius` configure both fingerprints. See `fingerprint_similarity`
+        for the metrics and for comparing fingerprints computed separately.
+        """
+        _fp_check_metric(metric, alpha, beta, p)
+        self._require_clean()
+        other._require_clean()
+        cdef tuple pair = _fp_molecule_pair(self, other, fingerprint, counted, pharmacophore, fingerprint_options)
+        return _fp_similarity(pair[0], pair[1], metric, alpha, beta, p)
+
+    def __mod__(self, other):
+        """`mol % other` gives the Morgan bit Tanimoto similarity in [0, 1]."""
+        if not isinstance(other, MoleculeContainer):
+            return NotImplemented
+        return self.similarity(<MoleculeContainer> other)
+
     # --- graph descriptors -----------------------------------------------------------------------
     #
     # Thin by policy: validation and one forward call, with the definitions, the papers and the

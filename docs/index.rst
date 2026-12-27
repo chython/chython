@@ -25,9 +25,11 @@ The integration pages list the dependencies for third-party tools.
 - Canonical form, standardization, kekulization and aromatization, resonance repair
 - Salts read as their components: one featurized row each, the role each plays, and the selection put
   back together — the key that links a compound to its hydrate and its hydrochloride
-- Morgan and linear fingerprints, as hash sets, folded bit vectors or count vectors
-  -- *needs* ``chython[ml]``, the hash-set and bit-set spellings included: every one of them builds
-  the same numpy invariant vector first, whatever it finally returns
+- Morgan and linear fingerprints as fragment hashes, folded bits, or counts, with optional
+  :ref:`2D pharmacophore typing <pharmacophore-fingerprints>`. *Needs* ``chython[ml]``.
+- :ref:`Fingerprint similarity <compare-fingerprints>` with Tanimoto, Dice, cosine, Tversky, and
+  Minkowski. Use ``a % b`` for Morgan bit Tanimoto or :ref:`FingerprintBatch <batch-similarity>` for
+  many-to-many comparisons.
 - Descriptors: TPSA, Crippen logP and MR, hydrogen-bond donors and acceptors, rotatable bonds,
   ring counts, Bertz CT, Randić and Zagreb indices
 - The 166 MACCS structural keys, one-based and read off the published key descriptions

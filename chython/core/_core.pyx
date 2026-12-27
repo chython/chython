@@ -77,6 +77,7 @@ Fragments, in include order:
   _fingerprints       the fingerprint surface: per-atom labels, circular (Morgan/ECFP) and linear
                       (path) enumerators, and the three fold shapes (bit set, binary, counted).
                       AFTER the container and the topology fragment, whose numpy binder it reads
+  _similarity         pairwise scores, distances, and reusable batches of fingerprints
   _descriptors        the graph descriptors: composition counts, ring system counts and the classical
                       topological indices.  Arithmetic over what the arena already derived -- the
                       element index, the minimum cycle basis and the one distance matrix -- so it
@@ -153,6 +154,7 @@ include "_molecule_container.pxi"
 include "_molecule_topology.pxi"
 include "_ml.pxi"
 include "_fingerprints.pxi"
+include "_similarity.pxi"
 include "_descriptors.pxi"
 include "_molecule_views.pxi"
 include "_smiles_write.pxi"

@@ -142,7 +142,7 @@ print('representation path clean')
 
 
 def test_the_array_surface_names_the_extra_when_numpy_is_absent():
-    """All twenty-five numpy-backed entry points raise ImportError naming `chython[ml]`.
+    """Every numpy-backed entry point raises ImportError naming `chython[ml]`.
 
     THE LIST IS EXHAUSTIVE ON PURPOSE, and it is the reason this test earns its runtime.  A caller who
     hits one of these on a minimal install has to be told which extra to install, and the ones most
@@ -161,7 +161,7 @@ def test_the_array_surface_names_the_extra_when_numpy_is_absent():
     something that also defers an attribute read.
     """
     out = _python(_BLOCK_NUMPY + '''
-from chython import smiles
+from chython import FingerprintBatch, fingerprint_distance, fingerprint_similarity, smiles
 from chython.chemistry import pharmacophore_invariants
 
 m = smiles('CC(=O)Oc1ccccc1C(=O)O')
@@ -179,6 +179,12 @@ calls = {
     'linear_hash_counts': lambda: m.linear_hash_counts(),
     'linear_hash_set': lambda: m.linear_hash_set(),
     'linear_bit_set': lambda: m.linear_bit_set(),
+    # molecule similarity builds fingerprints, and dense comparisons use numpy
+    'm.similarity': lambda: m.similarity(m),
+    'm % m': lambda: m % m,
+    'fingerprint_similarity': lambda: fingerprint_similarity([1], [1]),
+    'fingerprint_distance': lambda: fingerprint_distance([1], [1]),
+    'FingerprintBatch': lambda: FingerprintBatch([m]),
     # the vector everything above is built on, and the two matrices
     'atom_invariants': lambda: m.atom_invariants(),
     'adjacency_matrix': lambda: m.adjacency_matrix(),
@@ -209,6 +215,8 @@ for name, call in calls.items():
         assert 'chython[ml]' in str(e), f'{name} does not name the extra: {e}'
     else:
         raise AssertionError(f'{name} answered without numpy; it is not on the numpy path any more')
+assert fingerprint_similarity({1, 2}, {2}) == 0.5
+assert fingerprint_distance({1: 2}, {1: 1}) == 1.0
 print('all', len(calls), 'named the extra')
 ''')
     assert out.returncode == 0, f'an array entry point did not name the extra:\n{out.stderr}'

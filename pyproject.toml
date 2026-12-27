@@ -59,7 +59,8 @@ documentation = 'https://chython.readthedocs.io'
 # raises ImportError naming it AT THE CALL -- `import chython` is unaffected.  The list is the count;
 # `chython/test/test_optional_numpy.py` holds the executable copy.
 #
-#   every `morgan_*` and `linear_*` method, `atom_invariants`, `adjacency_matrix`,
+#   every `morgan_*` and `linear_*` method, molecule similarity (`similarity` and `%`),
+#   dense fingerprint comparisons and `FingerprintBatch`, `atom_invariants`, `adjacency_matrix`,
 #   `distance_matrix`, `eccentricities`, `wiener_index`, `graph_radius`, `graph_diameter`,
 #   `balaban_j`, `pharmacophore_invariants`, `maccs_keys`, `maccs_bit_set`.
 #

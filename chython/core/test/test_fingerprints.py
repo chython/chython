@@ -18,9 +18,9 @@
 #
 """The fingerprint substrate: the atom invariant, the folder, and the two enumerators."""
 from importlib.util import find_spec
-from pytest import mark, raises
+from pytest import approx, mark, param, raises
 
-from chython.core import MoleculeContainer, read_smiles
+from chython.core import FingerprintBatch, MoleculeContainer, fingerprint_distance, fingerprint_similarity, read_smiles
 
 
 # numpy is an optional dependency (`chython[ml]`), and EVERY spelling in both families needs it -- the
@@ -350,11 +350,161 @@ def test_tanimoto_ranks_the_closer_pair_higher():
     aniline = read_smiles('c1ccccc1N')
     hexane = read_smiles('CCCCCC')
 
-    def tanimoto(a, b):
-        x, y = a.morgan_bit_set(), b.morgan_bit_set()
-        return len(x & y) / len(x | y)
+    x, y = phenol.morgan_bit_set(), aniline.morgan_bit_set()
+    expected = len(x & y) / len(x | y)
+    assert (phenol % aniline) == (aniline % phenol) == phenol.similarity(aniline) == expected
+    assert (phenol % aniline) > (phenol % hexane)
+    with raises(TypeError):
+        phenol % 2
+    with raises(TypeError):
+        2 % phenol
 
-    assert tanimoto(phenol, aniline) > tanimoto(phenol, hexane)
+
+@needs_numpy
+def test_counted_similarity_reads_occurrences_and_passes_path_settings():
+    ethanol, twice = read_smiles('CCO'), read_smiles('CCO.CCO')
+    assert ethanol.similarity(twice) == 1.0
+    assert ethanol.similarity(twice, counted=True) == 0.5
+    assert ethanol.similarity(twice, counted=True, metric='dot_tanimoto') == approx(2 / 3)
+
+    propanol = read_smiles('CCCO')
+    options = {'max_radius': 2, 'length': 2048, 'number_active_bits': 1}
+    left, right = ethanol.linear_count_vector(**options), propanol.linear_count_vector(**options)
+    score = ethanol.similarity(propanol, fingerprint='linear', counted=True, metric='minkowski', p=1,
+                               **options)
+    assert score == 1 / (1 + fingerprint_distance(left, right, p=1))
+
+
+@mark.parametrize('dense', [False, param(True, marks=needs_numpy)])
+def test_count_similarity_equations_agree_on_sparse_and_dense_fingerprints(dense):
+    if dense:
+        from numpy import array
+
+        left, right = array([3, 1, 0], dtype='uint32'), array([1, 0, 2], dtype='uint32')
+    else:
+        left, right = {1: 3, 2: 1}, {1: 1, 3: 2}
+
+    assert fingerprint_similarity(left, right) == approx(1 / 6)
+    assert fingerprint_similarity(left, right, metric='dot_tanimoto') == approx(1 / 4)
+    assert fingerprint_similarity(left, right, metric='dice') == approx(2 / 7)
+    assert fingerprint_similarity(left, right, metric='cosine') == approx(3 / 50 ** 0.5)
+    assert fingerprint_similarity(left, right, metric='tversky', alpha=1, beta=0) == approx(1 / 4)
+    assert fingerprint_similarity(right, left, metric='tversky', alpha=1, beta=0) == approx(1 / 3)
+    assert fingerprint_distance(left, right, p=1) == 5
+    assert fingerprint_distance(left, right, p=2) == 3
+    assert fingerprint_distance(left, right, p=float('inf')) == 2
+    assert fingerprint_distance(left, right, p=1024) == approx(2 * 2 ** (1 / 1024))
+
+
+@needs_numpy
+def test_dense_similarity_preserves_shared_bits_and_large_unsigned_counts():
+    from numpy import array, ones
+
+    left, right = ones(301, dtype='uint8'), ones(301, dtype='uint8')
+    left[0], right[-1] = 0, 0
+    assert fingerprint_similarity(left, right) == approx(299 / 301)
+    assert fingerprint_similarity(left, right, metric='dot_tanimoto') == approx(299 / 301)
+    assert fingerprint_similarity(left, right, metric='cosine') == approx(299 / 300)
+
+    left = array([2 ** 64 - 1], dtype='uint64')
+    right = array([2 ** 64 - 2], dtype='uint64')
+    assert fingerprint_distance(left, right) == 1.0
+    assert fingerprint_distance(right, left) == 1.0
+
+
+@mark.parametrize('metric', ['tanimoto', 'dot_tanimoto', 'dice', 'cosine', 'tversky', 'minkowski'])
+def test_empty_fingerprints_have_a_defined_score(metric):
+    assert fingerprint_similarity(set(), frozenset(), metric=metric) == 1.0
+    assert fingerprint_similarity({}, {1: 0}, metric=metric) == 1.0
+    assert fingerprint_similarity(set(), {1}, metric=metric) == (0.5 if metric == 'minkowski' else 0.0)
+    assert fingerprint_distance(set(), set(), p=float('inf')) == 0.0
+
+
+def test_invalid_similarity_inputs_are_rejected():
+    with raises(ValueError, match='metric'):
+        fingerprint_similarity({1}, {2}, metric='unknown')
+    with raises(ValueError, match='Tversky'):
+        fingerprint_similarity({1}, {2}, metric='tversky', alpha=0, beta=0)
+    with raises(ValueError, match='Minkowski'):
+        fingerprint_distance({1}, {2}, p=0.5)
+    with raises(TypeError, match='two bit sets'):
+        fingerprint_similarity({1}, {1: 1})
+    with raises(ValueError, match='nonnegative'):
+        fingerprint_similarity({1: -1}, {1: 1})
+
+
+@needs_numpy
+@mark.parametrize('options', [{}, {'fingerprint': 'maccs'},
+                              {'fingerprint': 'linear', 'counted': True, 'pharmacophore': True, 'length': 512}])
+def test_fingerprint_batch_matches_pairwise_scores_and_row_blocks(options):
+    from numpy import array
+    from numpy.testing import assert_allclose
+
+    queries = [read_smiles(s) for s in ('CCO', 'c1ccccc1O', 'CC')]
+    library = [read_smiles(s) for s in ('c1ccccc1O', 'CCCO')]
+    left, right = FingerprintBatch(iter(queries), **options), FingerprintBatch(library, **options)
+    for metric in ('tanimoto', 'dot_tanimoto', 'dice', 'cosine', 'tversky', 'minkowski'):
+        scoring = dict(metric=metric, alpha=0.25, beta=0.75, p=1)
+        expected = array([[q.similarity(m, **options, **scoring) for m in library] for q in queries])
+        result = left.similarity(right, **scoring)
+        assert result.shape == (3, 2) and result.dtype.name == 'float64'
+        assert_allclose(result, expected)
+
+        blocks = list(left.similarity_blocks(right, block_size=2, **scoring))
+        assert [rows for rows, _ in blocks] == [slice(0, 2), slice(2, 3)]
+        for rows, block in blocks:
+            assert_allclose(block, expected[rows])
+
+
+@needs_numpy
+def test_fingerprint_batch_builds_once_per_row_and_preserves_the_snapshot_after_edits():
+    class CountedCalls(MoleculeContainer):
+        calls = 0
+
+        def morgan_bit_set(self, *args, **kwargs):
+            self.calls += 1
+            return super().morgan_bit_set(*args, **kwargs)
+
+    molecule = CountedCalls()
+    with molecule.edit():
+        atom = molecule.add_atom('C', implicit_h=4)
+    cached = FingerprintBatch([molecule])
+    methane = FingerprintBatch([read_smiles('C')])
+    assert cached.similarity(methane)[0, 0] == 1.0
+    with molecule.edit():
+        molecule.set_isotope(atom, 13)
+    assert cached.similarity(methane, metric='dice')[0, 0] == 1.0
+    assert molecule.calls == 1
+    assert FingerprintBatch([molecule]).similarity(methane)[0, 0] < 1.0
+    assert molecule.calls == 2
+
+
+@needs_numpy
+def test_fingerprint_batch_self_comparison_keeps_tversky_direction():
+    left, right = read_smiles('CCO'), read_smiles('CCCO')
+    batch = FingerprintBatch([left, right])
+    symmetric = batch.similarity()
+    assert symmetric[0, 1] == symmetric[1, 0] == left.similarity(right)
+    metric = dict(metric='tversky', alpha=1, beta=0)
+    scores = batch.similarity(**metric)
+    assert scores[0, 1] == left.similarity(right, **metric)
+    assert scores[1, 0] == right.similarity(left, **metric)
+    assert scores[0, 1] != scores[1, 0]
+
+
+@needs_numpy
+def test_fingerprint_batch_settings_and_empty_shapes():
+    molecule = read_smiles('CCO')
+    batch = FingerprintBatch([molecule])
+    empty = FingerprintBatch([], min_radius=1, max_radius=4, length=1024, number_active_bits=2)
+    assert empty.similarity().shape == (0, 0)
+    assert empty.similarity(batch).shape == (0, 1)
+    assert batch.similarity(empty).shape == (1, 0)
+    assert list(empty.similarity_blocks(batch)) == []
+    with raises(ValueError, match='same fingerprint settings'):
+        batch.similarity(FingerprintBatch([molecule], max_radius=3))
+    with raises(ValueError, match='block_size'):
+        list(batch.similarity_blocks(block_size=0))
 
 
 @needs_numpy

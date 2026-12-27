@@ -67,6 +67,7 @@ from ._core import (Atom, AutomorphismBudgetExceeded, Bond, MoleculeContainer, Q
                     StateView, mol_state_view,
                     # the per-atom before/after view over the union graph; a molecule is before==after
                     TransitionView, mol_transition_view, reaction_transition_view,
+                    FingerprintBatch, fingerprint_similarity, fingerprint_distance,
                     # the two representation changes, as functions beside the methods
                     kekule, KekuleResult, thiele, ThieleResult,
                     # the legacy pach codec.  `pach_load` is exported and `MoleculeContainer.unpack`
@@ -113,6 +114,7 @@ __all__ = ['Atom', 'AutomorphismBudgetExceeded', 'Bond', 'Log', 'LogRecord', 're
            'read_smirks', 'ReactionTemplate', 'IncorrectSmirks',
            'TensorEncoding', 'StateView', 'mol_state_view',
            'TransitionView', 'mol_transition_view', 'reaction_transition_view',
+           'FingerprintBatch', 'fingerprint_similarity', 'fingerprint_distance',
            'kekule', 'KekuleResult', 'thiele', 'ThieleResult',
            'pach_load', 'pach_dump', 'pach_record_length',
            'reaction_pach_dump', 'reaction_pach_load',

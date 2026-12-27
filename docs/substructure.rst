@@ -562,10 +562,18 @@ tests. The first match or inspection that needs the compiled query seals the jou
 Fingerprints
 ------------
 
-A fingerprint summarizes structural features for similarity search. ``morgan_*`` enumerates circular
-neighbourhoods around atoms (comparable to ECFP), and ``linear_*`` enumerates simple paths. Both
-families use Chython-specific hashes. The MACCS keys in :doc:`molecule` record a fixed list of
-structural patterns.
+A fingerprint encodes molecular features for scoring and ranking. ``morgan_*`` summarizes circular
+neighbourhoods around each atom, as in ECFP. ``linear_*`` enumerates simple paths. The defaults
+``min_radius=1, max_radius=4`` consider sizes 1 through 4. Size 1 uses the atom label alone. Size 2
+adds the immediate neighbours for Morgan or walks a single bond for linear.
+
+The default labels encode element, isotope, charge, radical, total hydrogen count, degree, and ring
+membership. Both families include bond order and use Chython-specific fragment hashes.
+:ref:`MACCS keys <maccs-structural-keys>` offer a fixed binary fingerprint over 166 published
+structural keys.
+
+Choosing a representation
+~~~~~~~~~~~~~~~~~~~~~~~~~
 
 ============================ ======= ======== =========================
 method                       folded  counted  returns
@@ -577,9 +585,15 @@ method                       folded  counted  returns
 ``*_count_vector``           yes     yes      ``ndarray(length)`` uint32
 ============================ ======= ======== =========================
 
-Every method in both families needs numpy, which is an optional dependency — ``pip install
-chython[ml]``. That includes the ``*_hash_set``, ``*_hash_counts`` and ``*_bit_set`` spellings, which
-answer a plain ``set`` or ``dict``: they build the same uint32 invariant vector on the way there.
+Hash sets and dictionaries keep the original fragment hashes. Folding maps them onto ``length``
+positions using ``number_active_bits`` positions per fragment hash. The defaults are 1024 positions
+and two positions per hash. ``length`` must be a power of two of at least 2, and
+``number_active_bits * log2(length)`` must fit in the 64-bit hash. Different fragments can land at
+the same position. The bit set and binary array record presence at each position, and the count
+vector adds the occurrences that land there.
+
+Generating any of these fingerprints, including the set and dictionary forms, uses NumPy from
+``chython[ml]``.
 
 .. testcode::
     :skipif: __import__('importlib').util.find_spec('numpy') is None
@@ -588,73 +602,184 @@ answer a plain ``set`` or ``dict``: they build the same uint32 invariant vector 
 
     mol = smiles('c1ccccc1O')
 
-    # binary fingerprint, shape (1024,), dtype uint8
-    fp = mol.morgan_fingerprint(min_radius=1, max_radius=4, length=1024,
-                                number_active_bits=2)
+    settings = dict(min_radius=1, max_radius=4, length=1024, number_active_bits=2)
+    bits = mol.morgan_bit_set(**settings)
+    binary = mol.morgan_fingerprint(**settings)
+    counts = mol.morgan_count_vector(**settings)
+    assert bits == set(binary.nonzero()[0]) == set(counts.nonzero()[0])
 
-    # the same positions as a set -- cheaper when the answer is a similarity
-    bits = mol.morgan_bit_set(min_radius=1, max_radius=4, length=1024)
-
-    # fragment counts rather than presence, shape (1024,), dtype uint32
-    counts = mol.morgan_count_vector(min_radius=1, max_radius=4, length=1024)
-
-    # unfolded: the fragment hashes themselves, and how many times each occurs
-    hashes = mol.morgan_hash_set(min_radius=1, max_radius=4)
-    occurrences = mol.morgan_hash_counts(min_radius=1, max_radius=4)
-
-    # linear paths take the same arguments, reading the radii as path lengths in ATOMS:
-    # length 1 is a lone atom, length 2 is a bond
-    paths = mol.linear_fingerprint(min_radius=1, max_radius=4, length=1024)
-
-``bit_set``, ``fingerprint().nonzero()`` and ``count_vector().nonzero()`` are the same answer in
-three shapes. ``length`` must be a power of two, and ``number_active_bits * log2(length)`` may not
-exceed 64 — a fragment hash is 64 bits wide, and past that bound every further bit is a constant.
+    hashes = mol.morgan_hash_set()
+    occurrences = mol.morgan_hash_counts()
+    paths = mol.linear_fingerprint(**settings)
 
 
-Fingerprinting a different atom typing
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+.. _pharmacophore-fingerprints:
 
-Every method takes ``invariants=``, a ``(atom_count,)`` uint32 vector in the molecule's own atom
-order. ``atom_invariants()`` returns the default scheme — element, isotope, charge, radical, total
-hydrogen count, degree and ring membership — and any vector of that shape may be substituted.
+2D pharmacophore fingerprints
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-``mol.pharmacophore_invariants()`` builds a vector in the same order with one bit per 2D feature.
-The bits are donor (1), acceptor (2), positive (4), negative (8), aromatic (16), and hydrophobe
-(32). An atom with no feature gets zero. Pass this vector as ``invariants=`` to fingerprint the
-arrangement of features with the same Morgan or linear API.
+Morgan and linear fingerprints can also group atoms by pharmacophore role. Chython's hydrogen-bond
+and pharmacophore SMARTS tables assign these roles using the graph's current protonation and bond
+orders. Each atom gets a bitmask of the features it satisfies. An atom that can donate and accept
+hydrogen bonds has label ``3``. Atoms with no assigned role have label ``0`` and remain part of the
+graph. The fingerprint uses the atom labels, bond orders, and 2D connectivity.
 
-.. testcode::
-    :skipif: __import__('importlib').util.find_spec('numpy') is None
+=========================== =====
+Role                        Bit
+=========================== =====
+Hydrogen bond donor             1
+Hydrogen bond acceptor          2
+Positive                        4
+Negative                        8
+Aromatic                       16
+Hydrophobe                     32
+=========================== =====
 
-    labels = mol.atom_invariants()          # shape (atom_count,), dtype uint32
-    fp = mol.morgan_fingerprint(invariants=labels)
+``mol.pharmacophore_invariants()`` returns these labels as a one-dimensional ``uint32`` array in
+``mol.atom_numbers`` order. Pass them as ``invariants=`` to any ``morgan_*`` or ``linear_*`` method,
+or set ``pharmacophore=True`` when comparing two molecules. ``mol.atom_invariants()`` exposes the
+default labels in the same shape, and callers can also supply their own labels in that shape and order.
 
-    features = mol.pharmacophore_invariants()
-    feature_bits = mol.morgan_bit_set(invariants=features)
-
-
-Tanimoto Similarity
--------------------
-
-For bit fingerprints, Tanimoto similarity is the number of shared set bits divided by the number of
-bits set in either fingerprint. Compare fingerprints made with the same method and settings.
-Different features can fold onto the same bit, so use a SMARTS query to verify a required feature.
+Under Chython's rules, the oxygen of phenol and the nitrogen of aniline are both donors and
+acceptors. Replacing the default labels with feature roles gives these two molecules the same
+pharmacophore fingerprint in this example.
 
 .. testcode::
     :skipif: __import__('importlib').util.find_spec('numpy') is None
 
-    import numpy as np
+    from chython import fingerprint_similarity, smiles
 
-    mol1 = smiles('c1ccccc1O')
-    mol2 = smiles('c1ccccc1N')
+    phenol = smiles('c1ccccc1O')
+    aniline = smiles('c1ccccc1N')
 
-    fp1 = mol1.morgan_fingerprint()
-    fp2 = mol2.morgan_fingerprint()
+    labels = phenol.pharmacophore_invariants()
+    by_atom = dict(zip(phenol.atom_numbers, labels))
+    oxygen, = (atom.n for atom in phenol.atoms() if atom.atomic_symbol == 'O')
+    assert by_atom[oxygen] == (1 | 2)
 
-    # Via numpy
-    tanimoto = np.dot(fp1, fp2) / (fp1.sum() + fp2.sum() - np.dot(fp1, fp2))
+    assert phenol.similarity(aniline) < 1.0
+    assert phenol.similarity(aniline, pharmacophore=True) == 1.0
 
-    # Via bit sets (faster)
-    bits1 = mol1.morgan_bit_set()
-    bits2 = mol2.morgan_bit_set()
-    tanimoto = len(bits1 & bits2) / len(bits1 | bits2)
+    # Keep unfolded occurrence counts for comparing the same fingerprints again.
+    phenol_fp = phenol.morgan_hash_counts(invariants=labels)
+    aniline_fp = aniline.morgan_hash_counts(invariants=aniline.pharmacophore_invariants())
+    assert fingerprint_similarity(phenol_fp, aniline_fp) == 1.0
+
+
+.. _tanimoto-similarity:
+.. _compare-fingerprints:
+
+Fingerprint Similarity
+----------------------
+
+``a.similarity(b)`` and ``a % b`` both compute Tanimoto similarity over the default Morgan bit
+sets. Use the method to change the fingerprint or equation. ``fingerprint='linear'`` selects paths
+and ``fingerprint='maccs'`` selects the fixed MACCS keys. ``counted=True`` uses the folded count
+vector for Morgan or linear. The Morgan and linear settings, including the radii, ``length``, and
+``number_active_bits``, apply to both molecules. ``pharmacophore=True`` builds the labels separately
+for each molecule and works with binary and counted Morgan or linear fingerprints.
+
+.. testcode::
+    :skipif: __import__('importlib').util.find_spec('numpy') is None
+
+    from chython import smiles
+
+    ethanol = smiles('CCO')
+    two_ethanols = smiles('CCO.CCO')
+    assert (ethanol % two_ethanols) == ethanol.similarity(two_ethanols) == 1.0
+    assert ethanol.similarity(two_ethanols, counted=True) == 0.5
+
+    propanol = smiles('CCCO')
+    path_score = ethanol.similarity(propanol, fingerprint='linear', metric='dice', length=2048)
+    key_score = ethanol.similarity(propanol, fingerprint='maccs')
+    feature_score = ethanol.similarity(propanol, counted=True, pharmacophore=True, metric='cosine')
+
+Use ``fingerprint_similarity(x, y)`` to score fingerprints you already have. It accepts two sets
+of active bits or fragment hashes, two dictionaries of fragment counts, or two one-dimensional
+integer or Boolean arrays of equal length. Sets and dictionaries can be scored without NumPy.
+Use matching fingerprint families and settings so that each position or hash has the same meaning.
+Scores describe the encoded features. Molecular identity and SMARTS matching use the graph.
+
+Similarity equations
+~~~~~~~~~~~~~~~~~~~~
+
+For each coordinate, a set contributes 1 for presence and 0 otherwise. A count fingerprint
+contributes its occurrence count, with absent coordinates contributing 0. Let
+:math:`m=\sum_i \min(x_i,y_i)` be the shared count, :math:`a=\sum_i x_i-m` the count exclusive to the
+left, and :math:`b=\sum_i y_i-m` the count exclusive to the right. Let :math:`q=x\cdot y`,
+:math:`X=x\cdot x`, and :math:`Y=y\cdot y`.
+
+.. list-table::
+    :header-rows: 1
+
+    * - ``metric``
+      - Equation
+    * - ``tanimoto`` (default)
+      - :math:`m/(m+a+b)`
+    * - ``dot_tanimoto``
+      - :math:`q/(X+Y-q)`
+    * - ``dice``
+      - :math:`2m/(2m+a+b)`
+    * - ``cosine``
+      - :math:`q/\sqrt{XY}`
+    * - ``tversky``
+      - :math:`m/(m+\alpha a+\beta b)`
+    * - ``minkowski``
+      - :math:`1/(1+d_p)`, where :math:`d_p=(\sum_i |x_i-y_i|^p)^{1/p}`
+
+On bits, both Tanimoto formulas give the intersection divided by the union. On counts, the default
+is the sum of minima divided by the sum of maxima. ``dot_tanimoto`` uses the dot-product form, which
+can produce a different score for counts. Tversky weights the features exclusive to each side with
+``alpha`` and ``beta``. Both default to 0.5, giving Dice. The weights must be finite and nonnegative,
+with at least one positive.
+
+``fingerprint_distance(x, y, p=2)`` returns the raw Minkowski distance. ``p=1`` gives Manhattan,
+``p=2`` gives Euclidean, and ``p=float('inf')`` gives Chebyshev distance (the largest coordinate
+difference). ``p`` must be at least 1. Two all-zero fingerprints have similarity 1 and distance 0.
+With exactly one all-zero fingerprint, the overlap and dot-product similarities are 0, and the
+Minkowski similarity follows its distance formula.
+
+.. testcode::
+
+    from chython import fingerprint_distance, fingerprint_similarity
+
+    x = {1: 3, 2: 1}
+    y = {1: 1, 3: 2}
+    assert fingerprint_similarity(x, y) == 1 / 6
+    assert fingerprint_similarity(x, y, metric='dot_tanimoto') == 1 / 4
+    assert fingerprint_distance(x, y, p=1) == 5
+    assert fingerprint_distance(x, y) == 3
+    assert fingerprint_similarity(x, y, metric='minkowski') == 1 / 4
+
+
+.. _batch-similarity:
+
+Batch similarity
+~~~~~~~~~~~~~~~~
+
+``FingerprintBatch`` computes each input fingerprint once and keeps it for repeated comparisons.
+Pass the same fingerprint options as ``mol.similarity()``. Both batches must use matching settings,
+and the cached fingerprints can be scored with any of the similarity equations above. Input order
+determines row and column order. Omit the second batch to compare all pairs within one batch.
+
+.. testcode::
+    :skipif: __import__('importlib').util.find_spec('numpy') is None
+
+    from chython import FingerprintBatch, smiles
+
+    library = FingerprintBatch(smiles(s) for s in ('CCO', 'CCCO', 'c1ccccc1O'))
+    queries = FingerprintBatch(smiles(s) for s in ('c1ccccc1O', 'CCO'))
+
+    scores = queries.similarity(library)  # float64, query rows by library columns
+    assert scores.shape == (2, 3)
+    assert scores[0, 2] == scores[1, 0] == 1.0
+
+    for rows, block in queries.similarity_blocks(library, block_size=1):
+        assert (block == scores[rows]).all()
+
+Keep the library batch around when scoring new query batches. Each batch captures its input
+structures at construction time. Prepare a new batch to include molecule edits. Both construction
+and scoring use NumPy from ``chython[ml]``.
+
+A full matrix uses eight bytes per score. For large comparisons, consume ``similarity_blocks()``
+one block at a time. Each block contains up to ``block_size`` query rows and all library columns.

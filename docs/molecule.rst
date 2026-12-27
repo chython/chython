@@ -86,6 +86,8 @@ implementation's are therefore two numbers with the same name.
 terms. A polar atom with an unmatched environment contributes zero and is reported in ``mol.log``.
 
 
+.. _maccs-structural-keys:
+
 MACCS Structural Keys
 ---------------------
 
@@ -108,6 +110,9 @@ chemistry.
 .. testcode::
 
     mol.maccs_bit_set()                # frozenset of the key numbers set, 1..166
+
+Use ``mol.similarity(other, fingerprint='maccs')`` to compare the keys of two molecules.
+See :ref:`compare-fingerprints` for the available equations.
 
 The numbering is MDL's; the patterns are chython's reading of the published key descriptions, in
 ``chython/chemistry/tables/maccs.tsv``, and each is pinned by one molecule that must set it and one

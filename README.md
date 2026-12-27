@@ -77,14 +77,17 @@ return `None` when the selected engine cannot name a structure. [IUPAC engine se
   counts, Bertz CT, Randić and Zagreb indices
 - The 166 MACCS structural keys, one-based, and QED with its three published weight sets — both state
   what they transcribe and neither claims parity with another implementation's bits or score
-- Morgan and linear fingerprints with Tanimoto similarity, as hash sets, folded bit vectors or count
-  vectors, and the graph matrices and distance-derived descriptors — extra `ml`
+- Morgan and linear fingerprints as fragment hashes, folded bits, or counts, with optional 2D
+  pharmacophore typing. Use `a % b` for Morgan bit Tanimoto or `a.similarity(b, counted=True)` for
+  counted Tanimoto — extra `ml`
+- Graph matrices and distance-derived descriptors — extra `ml`
 - A molecule or a mapped reaction as `int32` arrays for a model: `mol.state_view()`,
   `rxn.transition_view()` — extra `ml`
 
 **Search**
 
 - Subgraph isomorphism
+- Many-to-many similarity with reusable fingerprints via `FingerprintBatch` — extra `ml`
 - SMARTS parser with chython-specific query semantics, including component grouping for intramolecular
   patterns
 
@@ -124,10 +127,10 @@ with `chython.inchi_library_loaded()`.
 A plain install has **no numpy**, and that is deliberate — the base install is about 7.5 MB of runtime
 files, small enough for a serverless bundle. Format readers and writers, `standardize()`,
 `kekule()`, `thiele()`, `canonicalize()`, stereo, substructure matching, template application and
-depiction all work without it. What needs `chython[ml]` is the surface that answers a numpy array: the
-fingerprints, `atom_invariants`, `adjacency_matrix`, `distance_matrix`, the distance-derived graph
-descriptors, `pharmacophore_invariants`, `maccs_keys()`/`maccs_bit_set()` and the ML views. Each of
-those raises an `ImportError` naming the extra when you call it, so nothing fails at import time.
+depiction all work without it. Install `chython[ml]` for fingerprints, molecule similarity,
+`atom_invariants`, `adjacency_matrix`, `distance_matrix`, the distance-derived graph descriptors,
+`pharmacophore_invariants`, `maccs_keys()`/`maccs_bit_set()` and the ML views. Each of those raises
+an `ImportError` naming the extra when you call it without NumPy.
 
 Optional extras, combinable (`chython[rdkit,iupac]`):
 
