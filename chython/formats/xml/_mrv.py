@@ -31,12 +31,12 @@ from ._dialect import (Dialect, Field, Record, Tags, apply_fields, choose_coordi
                        write_molecule, xml_text)
 from ._tree import local, text_of
 from ..ctfile import Ctab, CtabAtom, CtabBond
-from ..ctfile._ctab import WEDGE_FROM_V2000, WEDGE_TO_V2000
+from ..ctfile._ctab import WEDGE_FROM_V2000, v2000_bond_stereo
 from ..ctfile._hydrogens import H_MAX, StatedChannels
 from ..ctfile._sgroup import NO_INDEX, SGroup, UNSUPPORTED, groups_for_write, resolve_output
 from ...core.wedge import cis_trans_for_write, wedges_for_write
 from ...core import (LogRecord, LOST, MoleculeContainer, REPAIRED, STEREO_ABS, STEREO_AND, STEREO_OR,
-                     WEDGE_DOWN, WEDGE_NONE, WEDGE_UP)
+                     WEDGE_DOWN, WEDGE_EITHER, WEDGE_NONE, WEDGE_UP)
 
 
 __all__ = ['MRV', 'MRV_NS', 'parse_mrv', 'read_mrv', 'record_from_molecule', 'write_mrv',
@@ -274,9 +274,8 @@ _ATOM_FIELDS = (
     # Parked and resolved like the alias: the home is `Ctab.groups`, a dict keyed by atom position, and a
     # `Field` can only set an attribute on the one atom it is handed.  Both forms are real and one row
     # serves both: Marvin Sketch states it as an `<atomArray mrvStereoGroup="or1 0 0 0 0 0 0">` column,
-    # MarvinJS as an `<atom>` attribute.  The row's existence makes `_cells` hand a `0` cell in that column
-    # to the codec instead of skipping it, which is why `_stereo_group_in` answers `None` for one.
-    Field('mrvStereoGroup', 'stereo_group', _stereo_group_in, _stereo_group_out),
+    # MarvinJS as an `<atom>` attribute. Decode in `_finish` where a malformed group can name the atom.
+    Field('mrvStereoGroup', 'stereo_group', str, _stereo_group_out),
     # Coordinates are read by the table and written by `_emit_atom`: *which* set to write is a question
     # about the record, and a row is handed one atom's one value, so a row encoding `x2` unconditionally
     # writes a drawing nobody made onto a record with no layout.
@@ -452,13 +451,14 @@ def _bond_child(node, record, position, log):
     if local(node.tag) != 'bondStereo':
         return False
     bond = record.ctab.bonds[position]
+    atoms = bond.a + 1, bond.b + 1
     ident = f'b{position + 1}'
     convention = node.get('convention', '')
     if convention and convention.upper() != 'MDL':
         # A `convention` names the dictionary its content is defined in, and MDL's is the only one this
         # reader has.  Checked before the MDL branch, so a `conventionValue` under a foreign dictionary is
         # not decoded as a CTfile code either -- that number is that dictionary's too.
-        log.append(LogRecord('mrv:bond-stereo-foreign-dict', (),
+        log.append(LogRecord('mrv:bond-stereo-foreign-dict', atoms,
                              f'{UNSUPPORTED}bond {ident}: bondStereo convention {convention!r:.30} names a '
                              f'dictionary this reader has not read; nothing applied', LOST))
         return True
@@ -470,20 +470,22 @@ def _bond_child(node, record, position, log):
             code = int(raw)
         except ValueError:
             log.append(LogRecord(
-                'mrv:bond-stereo-bad-value', (),
+                'mrv:bond-stereo-bad-value', atoms,
                 f'bond {ident}: bondStereo conventionValue {raw!r:.20} is not a number, dropped', LOST))
             return True
         if code in WEDGE_FROM_V2000:
             bond.wedge = WEDGE_FROM_V2000[code]
+        elif code == 3 and bond.order == 2:
+            # Explicitly unknown geometry must suppress any inference from the coordinates.
+            bond.wedge = WEDGE_EITHER
         elif code == 3:
-            # MDL 3 on a double bond is "cis or trans, unknown which": a real construct with no field in a
-            # molecule, an unset configuration and an explicitly unknown one being the same arena value.
-            log.append(LogRecord('mrv:bond-stereo-cis-trans-unknown', (),
-                                 f'{UNSUPPORTED}bond {ident}: "cis or trans, unknown which" is not modelled', LOST))
+            log.append(LogRecord('mrv:bond-stereo-cis-trans-unknown', atoms,
+                                 f'{UNSUPPORTED}bond {ident}: "cis or trans, unknown which" requires a double bond',
+                                 LOST))
         else:
             # `WEDGE_FROM_V2000` has 0 as well as 1, 4 and 6 -- 0 is "no wedge", a stated absence -- so
             # the numbers this message names are the four it reads plus the 3 the branch above answers.
-            log.append(LogRecord('mrv:bond-stereo-bad-code', (),
+            log.append(LogRecord('mrv:bond-stereo-bad-code', atoms,
                                  f'bond {ident}: bondStereo conventionValue {code} is not 0, 1, 3, 4 or 6, '
                                  f'dropped', LOST))
         return True
@@ -502,12 +504,12 @@ def _bond_child(node, record, position, log):
         bond.configuration = (text, ())
         return True
     elif not text:
-        log.append(LogRecord('mrv:bond-stereo-empty', (), f'bond {ident}: empty bondStereo, dropped', LOST))
+        log.append(LogRecord('mrv:bond-stereo-empty', atoms, f'bond {ident}: empty bondStereo, dropped', LOST))
     else:
         # A bare line and not `unsupported: `: MRV's `<bondStereo>` text is a closed set -- `W`, `H`, `C`,
         # `T` plus the `convention`/`dictRef` spellings above -- so a fifth letter is a value outside the
         # dialect's vocabulary rather than a construct this reader declines to model.
-        log.append(LogRecord('mrv:bond-stereo-bad-letter', (),
+        log.append(LogRecord('mrv:bond-stereo-bad-letter', atoms,
                              f'bond {ident}: bondStereo {text!r:.20} is not one of W, H, C or T, dropped', LOST))
     return True
 
@@ -675,12 +677,17 @@ def _finish(record, log):
         if spill.get('alias') is not None:
             ctab.aliases[position] = spill['alias']
 
-        group = spill.get('stereo_group')
-        if group is not None:
-            # The same dict MDL's two spellings fill -- V3000's COLLECTION block and V2000's Sgroup
-            # encoding -- so `Ctab.build` is the single caller of `set_stereo_group`, which refuses a
-            # number outside the core's domain with the atom named.
-            ctab.groups[position] = group
+        if 'stereo_group' in spill:
+            token = spill.pop('stereo_group')
+            try:
+                group = _stereo_group_in(token)
+            except ValueError:
+                log.append(LogRecord('mrv:stereo-group-malformed', (position + 1,),
+                                     f'{where} has invalid mrvStereoGroup={token!r:.40}. No group was set', LOST))
+            else:
+                if group is not None:
+                    # The Record writer reads the spill. Ctab.build reads the position-keyed dictionary.
+                    ctab.groups[position] = spill['stereo_group'] = group
 
     if carbons:
         log.append(LogRecord('mrv:no-element-type', (),
@@ -1022,7 +1029,7 @@ def _emit_bond(record, position, node, log):
         child.text = 'H'
     else:
         child.set('convention', 'MDL')
-        child.set('conventionValue', str(WEDGE_TO_V2000[wedge]))
+        child.set('conventionValue', str(v2000_bond_stereo(bond.order, wedge)))
 
 
 MRV = Dialect(

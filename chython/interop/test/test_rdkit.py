@@ -525,12 +525,14 @@ def test_unknown_geometry_and_non_tetrahedral_tags_are_dropped_and_said():
     log = []
     from_rdkit(rd, log=log)
     assert any('unknown geometry' in x for x in log)
+    assert [(r.rule, r.atoms) for r in log] == [('rdkit:cis-trans-unknown', (2, 3))]
 
     rd2 = Chem.RWMol(Chem.MolFromSmiles('F[Pt](F)(F)F'))
     rd2.GetAtomWithIdx(1).SetChiralTag(Chem.ChiralType.CHI_SQUAREPLANAR)
     log2 = []
     from_rdkit(rd2, log=log2)
     assert any('not tetrahedral' in x for x in log2)
+    assert [(r.rule, r.atoms) for r in log2] == [('rdkit:chiral-tag-unsupported', (2,))]
 
 
 def test_stereo_groups_round_trip_and_keep_their_ids():
@@ -738,6 +740,7 @@ def test_an_atom_in_two_groups_keeps_the_first():
     back = from_rdkit(rd)
     assert list(back.stereo_groups()) == [(STEREO_AND, 1)]
     assert 'duplicate stereo group membership' in back.log.lost()[0]
+    assert [(r.rule, r.atoms) for r in back.log.lost()] == [('rdkit:stereo-group-duplicate', (2,))]
 
 
 def test_absolute_keyword_names_the_unclaimed_centres():

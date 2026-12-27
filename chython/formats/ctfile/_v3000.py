@@ -134,7 +134,7 @@ def _int(value, default=0):
     except ValueError:
         try:  # a writer that puts 1.0 where the spec says an integer
             return int(float(value))
-        except ValueError:
+        except (ValueError, OverflowError):
             return default
 
 
@@ -450,7 +450,8 @@ def _parse_bonds(body, ctab, index_of, bond_of, log):
                     bond.wedge = WEDGE_FROM_V3000[cfg]
                 else:
                     log.append(LogRecord(
-                        'v3000:bond-bad-cfg', (), f'bond {file_index}: CFG={cfg} not a V3000 wedge code, ignored',
+                        'v3000:bond-bad-cfg', (bond.a + 1, bond.b + 1),
+                        f'bond {file_index}: CFG={cfg} not a V3000 wedge code, ignored',
                         LOST))
             elif key == 'TOPO':
                 bond.topology = _int(value)
@@ -692,11 +693,14 @@ def _parse_collections(body, ctab, index_of, bond_of, log):
         # The first collection naming an element keeps it, as a CXSMILES atom listed twice does.
         target = ctab.groups if obj == 'atom' else ctab.bond_groups
         for ref in refs:
-            held = target.setdefault(ref, (kind, group))
-            if held != (kind, group):
-                name = ref + 1 if obj == 'atom' else f'{ref[0] + 1}-{ref[1] + 1}'
+            if ref not in target:
+                ctab.group_order.append(ref)
+                target[ref] = kind, group
+            elif target[ref] != (kind, group):
+                atoms = (ref + 1,) if obj == 'atom' else (ref[0] + 1, ref[1] + 1)
+                name = '-'.join(map(str, atoms))
                 log.append(LogRecord(
-                    'v3000:collection-duplicate-member', (),
+                    'v3000:collection-duplicate-member', atoms,
                     f'{obj} {name} is in two collections; the first is kept and MDLV30/{tag} '
                     f'does not apply to it', LOST))
 

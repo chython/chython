@@ -25,6 +25,7 @@ builtin="elementType">C</string></atom>``, with ``<stringArray builtin=...>`` as
 Stereo is stated onto ``Ctab``, so the core interprets it exactly as it does an MDL record's.
 """
 
+from math import isfinite
 from xml.etree.ElementTree import Element, SubElement
 
 from ._dialect import (Dialect, Field, NotModelled, Record, Tags, apply_fields, choose_coordinates,
@@ -34,11 +35,11 @@ from ._dialect import (Dialect, Field, NotModelled, Record, Tags, apply_fields, 
                        write_molecule, xml_text)
 from ._tree import local, text_of
 from ..ctfile import Ctab, CtabAtom, CtabBond
-from ..ctfile._ctab import WEDGE_FROM_V2000, WEDGE_TO_V2000
+from ..ctfile._ctab import WEDGE_FROM_V2000, v2000_bond_stereo
 from ..ctfile._hydrogens import StatedChannels
 from ..ctfile._sgroup import UNSUPPORTED, resolve_output
 from ...core.wedge import SU_TETRA, _permutation_is_odd, cis_trans_for_write, wedges_for_write
-from ...core import LOST, LogRecord, MoleculeContainer, REPAIRED, WEDGE_DOWN, WEDGE_NONE, WEDGE_UP
+from ...core import LOST, LogRecord, MoleculeContainer, REPAIRED, WEDGE_DOWN, WEDGE_EITHER, WEDGE_NONE, WEDGE_UP
 
 
 __all__ = ['CML', 'CML_NS', 'parse_cml', 'read_cml', 'record_from_molecule', 'write_cml',
@@ -322,14 +323,16 @@ def _atom_parity(node, record, position, log):
         refs, attribute = node.get('atomRefs').split(), 'atomRefs'
     value = text_of(node)
     try:
-        sign = int(float(value))
+        sign = float(value)
+        if not isfinite(sign):
+            raise ValueError
     except ValueError:
-        log.append(LogRecord('cml:atom-parity-bad-value', (),
-                             f'stereo: atom {ident}: atomParity value {value!r:.20} is not a number, ignored',
+        log.append(LogRecord('cml:atom-parity-bad-value', (position + 1,),
+                             f'atom {ident} has a nonnumeric or nonfinite atomParity value {value!r:.20}',
                              LOST))
         return True
     if sign:  # `0` is CML for "no configuration", which is what the atom already says
-        record.atom_extras[position]['parity'] = (sign, refs, attribute)
+        record.atom_extras[position].setdefault('parities', []).append((sign, refs, attribute))
     return True
 
 
@@ -345,37 +348,46 @@ def _resolve_parities(record, log):
     """
     high = len(record.ctab.atoms) + 1
     for position, spill in enumerate(record.atom_extras):
-        if 'parity' not in spill:
+        if 'parities' not in spill:
             continue
-        sign, refs, attribute = spill['parity']
         ident = record.ids[position]
-        if len(refs) != 4:
-            log.append(LogRecord('cml:atom-parity-wrong-ref-count', (),
-                                 f'stereo: atom {ident}: {attribute} names {len(refs)} atoms, not four; ignored, '
-                                 f'since a tetrahedral parity is defined only against four references',
-                                 LOST))
-            continue
-        keys = []
-        for name in refs:
-            if name == ident:
-                keys.append(high)
+        atoms = (position + 1,)
+        frame = set(_parity_frame(record, position, high))
+        fields = set()
+        for sign, refs, attribute in spill['parities']:
+            if len(refs) != 4:
+                log.append(LogRecord('cml:atom-parity-wrong-ref-count', atoms,
+                                     f'atom {ident} {attribute} names {len(refs)} atoms, not four. '
+                                     f'A tetrahedral parity requires four references', LOST))
                 continue
             try:
-                keys.append(record.index_of[name])
-            except KeyError:
-                log.append(LogRecord('cml:atom-parity-unknown-atom', (),
-                                     f'stereo: atom {ident}: atomParity references unknown atom {name!r}, '
-                                     f'ignored', LOST))
-                keys = None
-                break
-        if keys is None:
-            continue
-        if keys.count(high) > 1:
-            log.append(LogRecord('cml:atom-parity-phantom-twice', (),
-                                 f'stereo: atom {ident}: atomParity names the phantom direction twice, ignored',
-                                 LOST))
-            continue
-        record.ctab.atoms[position].parity = _parity_field(sign, keys)
+                keys = [high if name == ident else record.index_of[name] for name in refs]
+            except KeyError as exc:
+                log.append(LogRecord('cml:atom-parity-unknown-atom', atoms,
+                                     f'atom {ident} atomParity references unknown atom {exc.args[0]!r}', LOST))
+                continue
+            if keys.count(high) > 1:
+                log.append(LogRecord('cml:atom-parity-phantom-twice', atoms,
+                                     f'atom {ident} atomParity names the phantom direction twice', LOST))
+            elif set(keys) != frame:
+                log.append(LogRecord('cml:atom-parity-wrong-frame', atoms,
+                                     f'atom {ident} {attribute} must name each of its four directions once', LOST))
+            else:
+                fields.add(_parity_field(sign, keys))
+        if len(fields) > 1:
+            log.append(LogRecord('cml:atom-parity-conflict', atoms,
+                                 f'atom {ident} has opposite atomParity declarations. Both were dropped', LOST))
+        elif fields:
+            record.ctab.atoms[position].parity = fields.pop()
+
+
+def _parity_frame(record, position, phantom):
+    """Four directions in atom-block order. A three-bonded centre names itself for the last one."""
+    refs = sorted({b.b if b.a == position else b.a
+                   for b in record.ctab.bonds if position in (b.a, b.b)})
+    if len(refs) == 3:
+        refs.append(phantom)
+    return refs if len(refs) == 4 else []
 
 
 def _parity_field(sign, keys):
@@ -403,11 +415,8 @@ def _parity_refs(record, position):
     parity = record.ctab.atoms[position].parity
     if parity not in (1, 2):
         return None
-    refs = sorted({b.b if b.a == position else b.a
-                   for b in record.ctab.bonds if position in (b.a, b.b)})
-    if len(refs) == 3:
-        refs.append(position)
-    elif len(refs) != 4:
+    refs = _parity_frame(record, position, position)
+    if not refs:
         return None
     return refs, 1 if parity == 1 else -1
 
@@ -416,6 +425,7 @@ def _bond_child(node, record, position, log):
     """``<bondStereo>`` as ``CtabBond.wedge``, plus CML 1's ``<string builtin=...>`` on a bond."""
     tag = local(node.tag)
     bond = record.ctab.bonds[position]
+    atoms = bond.a + 1, bond.b + 1
     ident = f'b{position + 1}'
     if tag != 'bondStereo':
         # CML 1 spells every scalar as a typed child with a `builtin` name, a bond's `order` being the one
@@ -434,7 +444,7 @@ def _bond_child(node, record, position, log):
         # here: `W` is a wedge in CML's own vocabulary and could mean anything in somebody else's.
         # Checked before the MDL branch, so a foreign `conventionValue` is not decoded as a CTfile code
         # either -- that number belongs to that dictionary too.
-        log.append(LogRecord('cml:bond-stereo-unknown-convention', (),
+        log.append(LogRecord('cml:bond-stereo-unknown-convention', atoms,
                              f'{UNSUPPORTED}bond {ident}: bondStereo convention {convention!r:.30} names a '
                              f'dictionary this reader has not read; nothing applied', LOST))
         return True
@@ -449,20 +459,21 @@ def _bond_child(node, record, position, log):
             # One line on purpose: `test_unmodelled_constructs_are_prefixed` reads the first string
             # literal of an `append(...)`, so a marker word carried into a second f-string fragment is a
             # message the convention check never sees.
-            log.append(LogRecord('cml:bond-stereo-convention-value-bad', (),
+            log.append(LogRecord('cml:bond-stereo-convention-value-bad', atoms,
                                  f'bond {ident}: bondStereo conventionValue {raw!r:.20} is not a number, ignored',
                                  LOST))
             return True
         if code in WEDGE_FROM_V2000:
             bond.wedge = WEDGE_FROM_V2000[code]
+        elif code == 3 and bond.order == 2:
+            # Explicitly unknown geometry must suppress any inference from the coordinates.
+            bond.wedge = WEDGE_EITHER
         elif code == 3:
-            # MDL 3 on a double bond is "cis or trans, unknown which": a real construct with no field in a
-            # molecule, an unset configuration and an explicitly unknown one being one arena value.
-            log.append(LogRecord('cml:bond-stereo-cis-or-trans-unknown', (),
-                                 f'{UNSUPPORTED}bond {ident}: "cis or trans, unknown which" is not modelled',
+            log.append(LogRecord('cml:bond-stereo-cis-or-trans-unknown', atoms,
+                                 f'{UNSUPPORTED}bond {ident}: "cis or trans, unknown which" requires a double bond',
                                  LOST))
         else:
-            log.append(LogRecord('cml:bond-stereo-convention-value-bad', (),
+            log.append(LogRecord('cml:bond-stereo-convention-value-bad', atoms,
                                  f'bond {ident}: bondStereo conventionValue {code} is not 0, 1, 3, 4 or 6, ignored',
                                  LOST))
         return True
@@ -479,10 +490,10 @@ def _bond_child(node, record, position, log):
         # in `assign_parities`, for every format at once.
         record.bond_extras[position]['cis_trans'] = (text, (node.get('atomRefs4') or '').split())
     elif not text:
-        log.append(LogRecord('cml:bond-stereo-empty', (),
+        log.append(LogRecord('cml:bond-stereo-empty', atoms,
                              f'bond {ident}: empty bondStereo, ignored', LOST))
     else:
-        log.append(LogRecord('cml:bond-stereo-unknown-letter', (),
+        log.append(LogRecord('cml:bond-stereo-unknown-letter', atoms,
                              f'{UNSUPPORTED}bond {ident}: bondStereo {text!r:.20} is not modelled', LOST))
     return True
 
@@ -657,16 +668,18 @@ def _stated_cis_trans(record, log):
         if 'cis_trans' not in spill or position >= len(bonds):
             continue
         letter, refs = spill['cis_trans']
+        bond = bonds[position]
+        atoms = bond.a + 1, bond.b + 1
         ident = f'b{position + 1}'
         if refs and len(refs) != 4:
-            log.append(LogRecord('cml:bond-stereo-wrong-ref-count', (),
+            log.append(LogRecord('cml:bond-stereo-wrong-ref-count', atoms,
                                  f'stereo: bond {ident}: cis/trans bondStereo names {len(refs)} atoms, not '
                                  f'four; not read', LOST))
             continue
         try:
             quad = tuple(record.index_of[name] for name in refs)
         except KeyError as e:
-            log.append(LogRecord('cml:bond-stereo-unknown-atom', (),
+            log.append(LogRecord('cml:bond-stereo-unknown-atom', atoms,
                                  f'stereo: bond {ident}: cis/trans bondStereo references unknown atom '
                                  f'{e.args[0]!r}, not read', LOST))
             continue
@@ -739,7 +752,7 @@ def _emit_bond(record, position, node, log):
         child.text = 'H'
     else:
         child.set('convention', 'MDL')
-        child.set('conventionValue', str(WEDGE_TO_V2000[wedge]))
+        child.set('conventionValue', str(v2000_bond_stereo(bond.order, wedge)))
 
 
 CML = Dialect(

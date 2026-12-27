@@ -25,12 +25,13 @@ order and coordinates -- with the wedge as MDL bond-block stereo ``1`` in one an
 
 from pytest import mark
 
+from chython.chemistry import audit_stereo
 from chython.core import read_smiles, write_smiles
 from chython.formats.ctfile import parse_record
 
 from .._cml import parse_cml, read_cml, write_cml
 from .._dialect import read_xml
-from .._mrv import read_mrv
+from .._mrv import read_mrv, write_mrv
 
 
 def _mdl(path):
@@ -123,17 +124,57 @@ def test_the_negated_parity_gives_the_other_configuration(data):
     assert out['1'] != out['-1'], out
 
 
-def test_the_marvin_fixture_agrees_with_the_mdl_wedge_codes(data):
-    """The MDL wedge vocabulary reaching CML through the ``convention="MDL"`` escape hatch.
+@mark.parametrize('read, write, wrapper', [
+    (read_cml, write_cml, '<cml xmlns="http://www.xml-cml.org/schema">{}</cml>'),
+    (read_mrv, write_mrv, '<MDocument><MChemicalStruct>{}</MChemicalStruct></MDocument>'),
+])
+def test_explicitly_unknown_double_bond_overrides_the_drawing(read, write, wrapper):
+    atoms = ''.join(f'<atom id="a{i}" elementType="C" x2="{i}" y2="{i % 2}"/>' for i in range(1, 5))
+    body = (f'<molecule><atomArray>{atoms}</atomArray><bondArray>'
+            '<bond atomRefs2="a1 a2" order="1"/><bond atomRefs2="a2 a3" order="2">{}</bond>'
+            '<bond atomRefs2="a3 a4" order="1"/></bondArray></molecule>')
+    doc = wrapper.format(body)
+    drawn, = read(doc.format(''))
+    assert drawn == read_smiles('C/C=C/C')
+    mark = '<bondStereo convention="MDL" conventionValue="3"/>'
+    unknown, = read(doc.format(mark))
+    text = write(unknown)
+    assert 'conventionValue="3"' in text
+    again, = read(text)
+    for mol in (unknown, again):
+        assert not _parities(mol)
+        [finding] = audit_stereo(mol, registration=True).questions
+        assert (finding.code, finding.atoms) == ('stereo-audit:unknown-unit', ((2, 3),))
+        assert [(r.rule, r.atoms) for r in finding.evidence] == [('wedge:either-bond', (2, 3))]
 
-    ``conventionValue="4"`` is the molfile's "either" code, ``"3"`` its "cis or trans, unknown which";
-    both decode through the CTfile package's own ``WEDGE_FROM_V2000`` rather than a copy of it.
-    """
-    from .._cml import WEDGE_FROM_V2000
-    log = []
-    read_cml(data('cml_marvin.cml'), log=log)
-    assert set(WEDGE_FROM_V2000) == {0, 1, 4, 6}
-    assert any('drawn as either' in x for x in log), log
+        # Setting a sign alone leaves a conflicting mark on the drawing.
+        mol.set_parity(2, 1)
+        mol.set_stereo_group((2, 3), 1)
+        [conflict] = audit_stereo(mol, registration=True).questions
+        assert conflict.atoms == ((2, 3),) and conflict.evidence == finding.evidence
+        assert 'unknown' in conflict.question
+        mol.set_wedge(2, 3, 0)
+        assert not audit_stereo(mol, registration=True).questions
+
+
+@mark.parametrize('read', [read_mrv, read_cml])
+@mark.parametrize('coordinates', [True, False])
+@mark.parametrize('letter', ['C', 'T'])
+def test_an_explicit_unknown_and_a_stated_letter_require_one_decision(read, coordinates, letter):
+    atoms = ''.join(f'<atom id="a{i}" elementType="C" x2="{i}" y2="{i % 2}"/>' if coordinates
+                    else f'<atom id="a{i}" elementType="C"/>' for i in range(1, 5))
+    body = (f'<molecule><atomArray>{atoms}</atomArray><bondArray>'
+            '<bond atomRefs2="a1 a2" order="1"/><bond atomRefs2="a2 a3" order="2">'
+            '<bondStereo convention="MDL" conventionValue="3"/>'
+            f'<bondStereo>{letter}</bondStereo></bond><bond atomRefs2="a3 a4" order="1"/></bondArray></molecule>')
+    doc = (f'<MDocument><MChemicalStruct>{body}</MChemicalStruct></MDocument>' if read == read_mrv
+           else f'<cml xmlns="http://www.xml-cml.org/schema">{body}</cml>')
+    mol, = read(doc)
+    assert not _parities(mol)
+    [f] = audit_stereo(mol, registration=True).questions
+    assert f.atoms == ((2, 3),) and f.severity == 'error'
+    assert [r.rule for r in f.evidence] == ['wedge:either-bond', 'wedge:drawing-field-disagree']
+    assert letter in f.evidence[-1].message
 
 
 # the round trip

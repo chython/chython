@@ -12,8 +12,7 @@
                                  and nothing is logged
        m2  benzoate anion     - formalCharge="-1", hydrogenCount on the aromatic CH's
        m3  but-2-ene          - convention="MDL" conventionValue="3", "cis or trans,
-                                 unknown which": a real construct with no field in the
-                                 arena, so it must be logged unsupported
+                                 unknown which": overrides the geometry in the drawing
        m4  alanine            - convention="MDL" conventionValue="4", the either-wedge -->
 <cml xmlns="http://www.xml-cml.org/schema" xmlns:convention="http://www.xml-cml.org/convention"
      convention="convention:molecular"

@@ -32,10 +32,11 @@ is the ``DAT`` record and the promotion, not a vendor's idea of a column.
 
 from pytest import mark
 
-from .._sgroup import STEREOLABEL, promote_stereo_labels, stereo_labels
+from .._sgroup import STEREOLABEL, add_data_sgroup, promote_stereo_labels, stereo_labels
 from .._v2000 import emit_v2000, parse_v2000
 from .._v3000 import parse_v3000
-from ....core import INFO, LOST, REPAIRED, STEREO_ABS, STEREO_AND
+from ....chemistry import audit_stereo
+from ....core import INFO, LOST, REPAIRED, STEREO_ABS, STEREO_AND, STEREO_OR, read_smiles
 
 
 #: L-alanine, one tetrahedral centre at atom 2, drawn with a down wedge to atom 1.
@@ -212,6 +213,48 @@ def test_two_labels_are_two_collections_and_the_ids_do_not_collide():
     assert _rules(molecule) == ['sgroup:stereo-label-promoted'] * 2
 
 
+def test_a_repeated_label_neither_claims_a_second_id_nor_loses_its_data_record():
+    mol = _read(((2,), '*R'), ((2,), '(R*)'), ((4,), '*S'), lines=_DIOL)[0]
+    assert mol.stereo_groups() == {(STEREO_AND, 1): [2], (STEREO_AND, 2): [4]}
+    assert _rules(mol) == ['sgroup:stereo-label-promoted'] * 2
+    assert len(mol.stereo_labels()) == 3
+
+
+@mark.parametrize('second', ['(S)', '*S', 'RS'])
+def test_competing_labels_leave_the_first_intact_and_raise_one_question(second):
+    mol = _read(((2,), '(R)'), ((2,), second), ((2,), second))[0]
+    assert mol.stereo_groups() == {(STEREO_ABS, 0): [2]}
+    [finding] = audit_stereo(mol, registration=True).questions
+    assert finding.code == 'sgroup:stereo-label-conflict' and finding.atoms == (2,)
+    assert len(mol.stereo_labels()) == 3
+
+
+def test_partially_overlapping_racemates_do_not_silently_change_the_correlation():
+    mol = _read(((2, 4), '*RS'), ((2,), '*R'), lines=_DIOL)[0]
+    assert mol.stereo_groups() == {(STEREO_AND, 1): [2, 4]}
+    assert [r.rule for r in mol.log.lost()] == ['sgroup:stereo-label-conflict']
+
+
+@mark.parametrize('kind', [STEREO_OR, STEREO_AND])
+def test_only_exhausting_and_ids_prevents_a_new_mixture(kind):
+    mol = read_smiles('C[C@H](O)' + 'C' * 63)
+    with mol.edit() as edit:
+        for i in range(1, 64):
+            edit.set_stereo_group(3 + i, kind, i)
+    add_data_sgroup(mol, STEREOLABEL, '*RS', atoms=(2,))
+    log = []
+    assert promote_stereo_labels(mol, log) == (kind == STEREO_OR)
+    [record] = log
+    assert record.atoms == (2,)
+    if kind == STEREO_OR:
+        assert record.rule == 'sgroup:stereo-label-promoted'
+        assert mol.stereo_group_of(2) == (STEREO_AND, 1)
+    else:
+        assert record.rule == 'sgroup:stereo-label-not-promoted' and record.severity == LOST
+        assert mol.stereo_group_of(2) == (0, 0)
+    assert len(mol.stereo_labels()) == 1
+
+
 def test_an_abs_label_and_a_relative_one_coexist():
     molecule = _read(((2,), '(R)'), ((4,), '*S'), lines=_DIOL)[0]
     assert molecule.stereo_groups() == {(STEREO_ABS, 0): [2], (STEREO_AND, 1): [4]}
@@ -273,6 +316,25 @@ def test_a_collection_the_record_states_is_the_partition():
     assert _rules(molecule) == ['sgroup:stereo-label-not-promoted']
     assert molecule.log[0].severity is INFO
     assert 'which is the partition' in molecule.log[0].message
+    [f] = audit_stereo(molecule, registration=True).questions
+    assert f.evidence == tuple(molecule.log) and f.atoms == (2,) and 'data label' in f.question
+
+
+@mark.parametrize('tag, datum', [('STEABS', 'R'), ('STERAC3', '*RS')])
+def test_agreeing_data_label_does_not_reopen_the_collection(tag, datum):
+    lines = _ALANINE_V3000 + ['M  V30 BEGIN COLLECTION',
+                              f'M  V30 MDLV30/{tag} ATOMS=(1 2)',
+                              'M  V30 END COLLECTION',
+                              'M  V30 BEGIN SGROUP',
+                              f'M  V30 1 DAT 0 ATOMS=(1 2) FIELDNAME=STEREOLABEL FIELDDATA={datum}',
+                              'M  V30 END SGROUP',
+                              'M  V30 END CTAB', 'M  END']
+    m = parse_v3000(lines, []).build()[0]
+    assert m.stereo_labels() and not audit_stereo(m, registration=True).questions
+    add_data_sgroup(m, STEREOLABEL, 'S', atoms=(2,))
+    assert not promote_stereo_labels(m, m.log)
+    [f] = audit_stereo(m, registration=True).questions
+    assert f.code == 'sgroup:stereo-label-conflict' and f.atoms == (2,)
 
 
 def test_the_same_record_without_the_collection_block_promotes():

@@ -306,6 +306,32 @@ def test_a_collection_is_not_taken_onto_a_member_that_already_carries_one():
     assert base.log[0].severity == INFO
 
 
+@mark.parametrize('given, incoming', [('a:1,4', 'a:1'), ('&2:1,4', '&1:1,4'), ('o1:1,4', 'o9:4,1')])
+def test_already_stated_memberships_agree_across_local_id_changes(given, incoming):
+    drawing = 'C[C@H](O)C[C@@H](N)C'
+    base = read_smiles(f'{drawing} |{given}|')
+    source = read_smiles(f'{drawing} |{incoming}|')
+    assert not base.enrich_from(source)
+    assert not base.log
+
+
+def test_relative_memberships_must_agree_on_the_whole_group():
+    base = read_smiles('C[C@H](O)C[C@@H](N)C |&1:1,4|')
+    source = read_smiles('C[C@H](O)C[C@@H](N)C |&1:1|')
+    assert not base.enrich_from(source)
+    [record] = base.log
+    assert record.rule == 'enrich:group-not-taken' and record.atoms == (2,)
+    assert 'AND' in record.message and base.stereo_groups() == {(STEREO_AND, 1): [2, 5]}
+
+
+def test_borrowed_groups_reserve_ids_only_within_their_own_kind():
+    base = read_smiles('C[C@H](O)C[C@@H](N)C |o1:1|')
+    source = read_smiles('C[C@H](O)C[C@@H](N)C |&5:4|')
+    assert base.enrich_from(source)
+    assert base.stereo_groups() == {(STEREO_OR, 1): [2], (STEREO_AND, 1): [5]}
+    assert [(r.rule, r.atoms) for r in base.log] == [('enrich:group-borrowed', (5,))]
+
+
 def test_an_abs_collection_keeps_its_id_because_abs_has_none():
     source = read_smiles('C[C@H](N)C(=O)O')
     source.set_stereo_group(2, STEREO_ABS)

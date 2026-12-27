@@ -107,6 +107,19 @@ def _plane_sign(a, b, c):
     return (b[0] - a[0]) * (c[1] - b[1]) - (b[1] - a[1]) * (c[0] - b[0])
 
 
+def _tetrahedral_either(unit, wedge_of, log):
+    """An explicit unknown has priority even without coordinates or in a 3D drawing."""
+    anchor = unit['anchor']
+    for r in unit['refs']:
+        if r is not None and wedge_of(anchor, r) == WEDGE_EITHER:
+            if log is not None:
+                log.append(LogRecord('wedge:either-bond', (anchor, r),
+                                     f'atom {anchor}: bond to {r} drawn as either, configuration '
+                                     f'left unset', LOST))
+            return True
+    return False
+
+
 def tetrahedral_parity(mol, unit, z=None, wedge_of=None, log=None, robust=False):
     """Parity of a tetrahedral `unit` from the drawing: 0 unset, 1 even, 2 odd.
 
@@ -130,14 +143,8 @@ def tetrahedral_parity(mol, unit, z=None, wedge_of=None, log=None, robust=False)
     z = z or {}
     flat = not any(z.values())
 
-    # An either bond states "unknown" in 2D and in 3D alike, so it is checked before the coordinates.
-    for r in refs:
-        if r is not None and wedge_of(anchor, r) == WEDGE_EITHER:
-            if log is not None:
-                log.append(LogRecord('wedge:either-bond', (anchor, r),
-                                     f'atom {anchor}: bond to {r} drawn as either, configuration '
-                                     f'left unset', LOST))
-            return 0
+    if _tetrahedral_either(unit, wedge_of, log):
+        return 0
 
     cx, cy = mol.xy_of(anchor)
     cz = z.get(anchor, 0.0)
@@ -320,7 +327,8 @@ def _cis_trans_either(mol, unit, log):
     if found is None:
         return False
     if log is not None:
-        log.append(LogRecord('wedge:either-bond', (anchor, *found),
+        atoms = tuple(dict.fromkeys((anchor, *found)))
+        log.append(LogRecord('wedge:either-bond', atoms,
                              f'bond stereo at atom {anchor}: bond {found[0]}-{found[1]} drawn as either, '
                              f'configuration left unset', LOST))
     return True
@@ -1049,11 +1057,12 @@ def assign_parities(mol, z=None, log=None, stated=None, positions=None, configur
     configurations = configurations or {}
     geometry = mol.has_coordinates or bool(z and any(z.values()))
     if not geometry:
-        if any(mol.wedges()) and any(u['stereogenic'] for u in mol.stereo_units()):
+        wedges = mol.wedges()
+        if any(w != WEDGE_EITHER for _, _, w in wedges) and any(u['stereogenic'] for u in mol.stereo_units()):
             out.append(LogRecord('wedge:no-coords-read', (),
                                  'wedges present but no coordinates; stereo read from the atom parity field '
                                  'only'))
-        if not stated and not configurations:
+        if not stated and not configurations and not any(w == WEDGE_EITHER for _, _, w in wedges):
             return out
     else:
         # BEFORE the search, because it repairs the DRAWING and every read below asks the drawing.  A
@@ -1359,26 +1368,31 @@ def _unit_parity(mol, unit, z, stated, positions, configurations, geometry, log)
     anchor = unit['anchor']
     if unit['kind'] == SU_TETRA:
         parity = tetrahedral_parity(mol, unit, z, log=log, robust=True) if geometry else 0
-        if not parity and anchor in stated:
-            if geometry and any(r is not None and mol.wedge_of(anchor, r) == WEDGE_EITHER for r in unit['refs']):
-                # An either bond is the drawing's answer, "unknown", and it outranks the parity field.
-                said = stated_parity(unit, stated[anchor], positions, log)
-                if said and log is not None:
-                    log.append(LogRecord('wedge:drawing-field-disagree', (anchor,),
-                                         f'atom {anchor}: an either bond and the atom parity field disagree '
-                                         f'(field says {said}); keeping the either bond, left unset', REFUSED))
-                return 0
-            parity = stated_parity(unit, stated[anchor], positions, log)
-        return parity
+        if parity or (geometry and anchor not in stated):
+            return parity
+        # The geometry reader already logged any either bond. Without coordinates we check it here.
+        either = _tetrahedral_either(unit, mol.wedge_of, None if geometry else log)
+        said = stated_parity(unit, stated[anchor], positions, log) if anchor in stated else 0
+        if either and said and log is not None:
+            log.append(LogRecord('wedge:drawing-field-disagree', (anchor,),
+                                 f'atom {anchor}: an either bond and the atom parity field disagree '
+                                 f'(field says {said}); keeping the either bond, left unset', REFUSED))
+        return 0 if either else said
     if unit['kind'] == SU_CIS_TRANS:
         # No parity field exists for a double bond in either MDL version -- bond stereo 3 says only
         # "cis or trans, unknown which" -- so for a molfile the coordinates are the only source there
         # is, and `configurations` arrives empty.  An XML dialect states the letter as well, and it is
         # consulted second for the same reason the atom parity field is: the drawing wins.
         parity = cis_trans_parity(mol, unit, log=log) if geometry else 0
-        if not parity and configurations:
-            parity = _stated_for_bond(mol, unit, configurations, log)
-        return parity
+        if parity or (geometry and not configurations):
+            return parity
+        either = _cis_trans_either(mol, unit, None if geometry else log)
+        said = _stated_for_bond(mol, unit, configurations, log) if configurations else 0
+        if either and said and log is not None:
+            log.append(LogRecord('wedge:drawing-field-disagree', (anchor,),
+                                 f'bond stereo at atom {anchor}: an either bond conflicts with the stated '
+                                 f'{"C" if said == 2 else "T"} configuration, left unset', REFUSED))
+        return 0 if either else said
     if unit['kind'] == SU_ALLENE:
         # Nor for an axial configuration, in either version: the drawing is the only statement.
         return allene_parity(mol, unit, z, log=log) if geometry else 0

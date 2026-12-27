@@ -209,6 +209,7 @@ cdef struct smi_atom_t:
     bint lower             # written lowercase: the atom-case aromatic statement
     bint radical           # from the CXSMILES tail's `^N:` field
     uint8_t sg_kind        # from the tail's `a:` / `o<n>:` / `&<n>:` fields; 0 is "not named"
+    uint32_t sg_order      # first mention in the tail, to resolve two names for one axis
     uint16_t sg_group      # as written, unbounded here: `set_stereo_group` owns the range
     uint8_t cip            # a CIP descriptor the tail stated, HELD AS THE ASCII LETTER ITSELF, and
                            # the case is the point: lowercase `r`/`s` are CIP's pseudo-asymmetric
@@ -250,6 +251,7 @@ cdef struct smi_bond_t:
     uint8_t dir_           # SMI_DIR_*, oriented from u
     bint ct_unknown        # named by the CXSMILES `ctu:` field: cis/trans unknown
     uint8_t wedge          # the CXSMILES `wU:`/`wD:` fields: SMI_WEDGE_*
+    uint8_t wedge_used     # a unit read this wedge, including one that found a conflict
     bint wedge_v           # the wedge's narrow end is `v`, not `u`
 
 
@@ -271,7 +273,9 @@ cdef struct smi_parse_t:
     uint32_t dative_arrows # `->` / `<-` tokens: order 8 is stored, the arrow's direction is not
     uint32_t sg_marks      # enhanced stereo group marks the tail placed, so the apply can be skipped
     uint32_t cip_marks     # CIP descriptors the tail stated, likewise
+    bint unknown_marks     # explicit w: or ctu: even without @ or bond directions
     uint32_t wedge_marks   # bonds the tail's `wU:`/`wD:` fields name
+    bint wedges_need_coords  # report these only after the atom ids are known
     uint32_t stored_at     # first byte of the chythonStereo atom property, or zero
     uint32_t stored_end    # one past the last byte, or zero for a duplicate property
     uint32_t brace_axes    # the `{...}` tail's `C<i>,<j>=` axis configurations
@@ -318,7 +322,9 @@ cdef int smi_alloc(smi_parse_t *p, uint32_t n) except -1:
     p.dative_arrows = 0
     p.sg_marks = 0
     p.cip_marks = 0
+    p.unknown_marks = False
     p.wedge_marks = 0
+    p.wedges_need_coords = False
     p.stored_at = 0
     p.stored_end = 0
     p.brace_axes = 0
@@ -627,7 +633,7 @@ cdef int smi_bracket(smi_parse_t *p, const char *s, uint32_t n, uint32_t *ip,
                     a.chiral = SMI_CHIRAL_AT if s[class_at + 2] == 49 else SMI_CHIRAL_ATAT
                 else:
                     cname = s[mark_at:i].decode('ascii')
-                    log.append(mc_record('smiles:chiral-class-unsupported', (),
+                    log.append(mc_record('smiles:chiral-class-unsupported', (p.n_atoms,),
                                         'atom at position %d: chirality class %s is not supported and '
                                         'the configuration is dropped' % (start, cname),
                                         mc_lost()))
@@ -872,7 +878,7 @@ cdef int smi_tokenize(smi_parse_t *p, const char *s, uint32_t n, object log) exc
                     if not dir_:
                         dir_ = cdir
                     elif dir_ != cdir:
-                        log.append(mc_record('smiles:ring-bond-dir-conflict', (),
+                        log.append(mc_record('smiles:ring-bond-dir-conflict', (u + 1, prev + 1),
                                             'ring bond %d states opposite directions at its two ends '
                                             '(positions %d and %d); the opening direction is kept'
                                             % (smi_label_shown(p, label), p.open_at[label], i),
@@ -1064,16 +1070,18 @@ cdef inline bint smi_cx_next_index(const char *s, uint32_t j, uint32_t *kp,
     from a malformed one -- they differ only in the message, so the scanning is here and once.
     """
     cdef uint32_t k = kp[0]
-    cdef uint32_t idx = 0
+    cdef uint64_t idx = 0
     if k >= j or not smi_isdigit(s[k]):
         return False
     while k < j and smi_isdigit(s[k]):
         idx = idx * 10 + <uint32_t> (s[k] - 48)
+        if idx > SMI_NONE:  # a wrapped index could otherwise mark an unrelated atom or bond
+            return False
         k += 1
     if k < j and s[k] == 44:
         k += 1
     kp[0] = k
-    out[0] = idx
+    out[0] = <uint32_t> idx
     return True
 
 
@@ -1138,6 +1146,7 @@ cdef int smi_cx_group(smi_parse_t *ps, uint32_t count, const char *s, uint32_t k
     cdef uint32_t idx = 0
     cdef uint32_t taken = 0
     cdef uint32_t owner, local = 0
+    cdef smi_atom_t *atom
     while k < j:
         if not smi_cx_next_index(s, j, &k, &idx):
             log.append(mc_record('smiles:stereo-group-malformed', (),
@@ -1145,7 +1154,7 @@ cdef int smi_cx_group(smi_parse_t *ps, uint32_t count, const char *s, uint32_t k
                                 'the rest of it was dropped'
                                 % (dialect, block[i:j].decode('ascii', 'replace'), taken),
                                 mc_lost()))
-            break
+            return 0
         taken += 1
         owner = smi_cx_owner(ps, count, idx, &local)
         if owner == count:
@@ -1153,14 +1162,18 @@ cdef int smi_cx_group(smi_parse_t *ps, uint32_t count, const char *s, uint32_t k
                                 'the %s stereo group field names atom %d, but the string has %d '
                                 'atom(s); the mark was dropped'
                                 % (dialect, idx, smi_cx_total(ps, count)), mc_lost()))
-        elif ps[owner].atoms[local].sg_kind:
-            log.append(mc_record('smiles:stereo-group-duplicate', (),
-                                'atom %d is put in two enhanced stereo groups by the %s tail; the '
-                                'first one is kept' % (idx + 1, dialect), mc_lost()))
-        else:
-            ps[owner].atoms[local].sg_kind = kind
-            ps[owner].atoms[local].sg_group = <uint16_t> group
-            ps[owner].sg_marks += 1
+            continue
+        atom = ps[owner].atoms + local
+        if atom.sg_kind:
+            if atom.sg_kind != kind or atom.sg_group != group:
+                log.append(mc_record('smiles:stereo-group-duplicate', (idx + 1,) if count == 1 else (),
+                                     'atom %d is put in two enhanced stereo groups by the %s tail. '
+                                     'The first one is kept' % (idx + 1, dialect), mc_lost()))
+            continue
+        atom.sg_kind = kind
+        atom.sg_group = <uint16_t> group
+        atom.sg_order = ps[owner].sg_marks
+        ps[owner].sg_marks += 1
     if not taken:
         log.append(mc_record('smiles:stereo-group-empty', (),
                             'the %s stereo group field `%s` names no atom'
@@ -1351,51 +1364,25 @@ cdef str smi_cx_name(bytes block, uint32_t i, uint32_t j):
     return block[i:k + 1].decode('ascii', 'replace') + '...'
 
 
-cdef int smi_cx_wavy(smi_parse_t *ps, uint32_t count, const char *s, uint32_t k, uint32_t j,
-                     bytes block, uint32_t i, object log) except -1:
-    """The `w:` field, `<atom>.<bond>` pairs: the configuration at each named atom is unknown.
-
-    A wavy atom leaves its configuration unknown. This includes a double bond at either terminal
-    and an axial cumulene at either terminal or an interior atom.
-    """
-    cdef uint32_t idx = 0, bond_idx = 0, owner, local = 0
-    while k < j:
-        if not smi_cx_next_index(s, j, &k, &idx) or k >= j or s[k] != 46:     # `.`
-            log.append(mc_record('smiles:cx-field-not-applied', (),
-                                 'the CXSMILES field `%s` is malformed and the rest of it is not applied'
-                                 % smi_cx_name(block, i, j), mc_lost()))
-            return 0
-        k += 1
-        if not smi_cx_next_index(s, j, &k, &bond_idx):
-            log.append(mc_record('smiles:cx-field-not-applied', (),
-                                 'the CXSMILES field `%s` is malformed and the rest of it is not applied'
-                                 % smi_cx_name(block, i, j), mc_lost()))
-            return 0
-        owner = smi_cx_owner(ps, count, idx, &local)
-        if owner == count:
-            log.append(mc_record('smiles:cx-wavy-bad-index', (),
-                                 'the CXSMILES wavy-bond field names atom %d, but the string has %d atom(s); '
-                                 'the mark was dropped' % (idx, smi_cx_total(ps, count)), mc_lost()))
-        else:
-            ps[owner].atoms[local].wavy = True
-    return 0
-
-
 cdef int smi_cx_wedge(smi_parse_t *ps, uint32_t count, const char *s, uint32_t k, uint32_t j,
                       uint8_t kind, bytes block, uint32_t i, object log) except -1:
-    """One `wU:` / `wD:` field, `<atom>.<bond>` pairs: bond `<bond>` is wedged with its narrow end at
-    `<atom>`.  Bonds count as `ctu:` counts them; applied in `smi_axis_wedges`."""
+    """The w:, wU: and wD: fields use the same atom.bond references.
+    A wavy bond leaves the atom or its axis unknown. The other marks specify a wedge.
+    """
     cdef uint32_t idx = 0, bond_idx = 0, owner, local = 0, c, base
     cdef smi_bond_t *b
+    if k == j:
+        log.append(mc_record('smiles:stereo-field-malformed', (),
+                             'the CXSMILES field `%s` has no wedge reference' % smi_cx_name(block, i, j), mc_lost()))
     while k < j:
         if not smi_cx_next_index(s, j, &k, &idx) or k >= j or s[k] != 46:     # `.`
-            log.append(mc_record('smiles:cx-field-not-applied', (),
+            log.append(mc_record('smiles:stereo-field-malformed', (),
                                  'the CXSMILES field `%s` is malformed and the rest of it is not applied'
                                  % smi_cx_name(block, i, j), mc_lost()))
             return 0
         k += 1
         if not smi_cx_next_index(s, j, &k, &bond_idx):
-            log.append(mc_record('smiles:cx-field-not-applied', (),
+            log.append(mc_record('smiles:stereo-field-malformed', (),
                                  'the CXSMILES field `%s` is malformed and the rest of it is not applied'
                                  % smi_cx_name(block, i, j), mc_lost()))
             return 0
@@ -1409,11 +1396,15 @@ cdef int smi_cx_wedge(smi_parse_t *ps, uint32_t count, const char *s, uint32_t k
                 break
             base += ps[c].n_bonds
         if b is NULL or (b.u != local and b.v != local):
-            log.append(mc_record('smiles:cx-wedge-bad-index', (),
-                                 'the CXSMILES wedge `%d.%d` names no bond of that atom; the mark was '
-                                 'dropped' % (idx, bond_idx), mc_lost()))
+            log.append(mc_record('smiles:cx-wavy-bad-index' if kind == SMI_WEDGE_NONE else 'smiles:cx-wedge-bad-index',
+                                 (idx + 1,) if count == 1 and owner != count else (),
+                                 'the CXSMILES mark `%d.%d` names no bond of that atom and was dropped'
+                                 % (idx, bond_idx), mc_lost()))
             continue
-        if b.wedge == SMI_WEDGE_NONE:
+        if kind == SMI_WEDGE_NONE:
+            ps[owner].atoms[local].wavy = True
+            ps[owner].unknown_marks = True
+        elif b.wedge == SMI_WEDGE_NONE:
             ps[owner].wedge_marks += 1
             b.wedge = kind
             b.wedge_v = b.v == local
@@ -1427,9 +1418,12 @@ cdef int smi_cx_ctu(smi_parse_t *ps, uint32_t count, const char *s, uint32_t k, 
     """The `ctu:` field, bond indices in the order the string closes them: cis/trans unknown."""
     cdef uint32_t idx = 0, c, base
     cdef bint found
+    if k == j:
+        log.append(mc_record('smiles:stereo-field-malformed', (),
+                             'the CXSMILES field `ctu:` has no bond reference', mc_lost()))
     while k < j:
         if not smi_cx_next_index(s, j, &k, &idx):
-            log.append(mc_record('smiles:cx-field-not-applied', (),
+            log.append(mc_record('smiles:stereo-field-malformed', (),
                                  'the CXSMILES field `%s` is malformed and the rest of it is not applied'
                                  % smi_cx_name(block, i, j), mc_lost()))
             return 0
@@ -1438,6 +1432,7 @@ cdef int smi_cx_ctu(smi_parse_t *ps, uint32_t count, const char *s, uint32_t k, 
         for c in range(count):
             if idx - base < ps[c].n_bonds:
                 ps[c].bonds[idx - base].ct_unknown = True
+                ps[c].unknown_marks = True
                 found = True
                 break
             base += ps[c].n_bonds
@@ -1586,8 +1581,7 @@ cdef int smi_cx(smi_parse_t *ps, uint32_t count, bytes block, object log,
         elif j == i + 1 and c == 114:                             # `r`, the relative-stereo flag
             # a bare flag with no atom list, so what it means depends on the rest of the block: beside
             # an `&`/`o` group it restates what the group already says and the output is byte-identical
-            # without it, alone it is the record's ONLY statement that the centres are relative and
-            # they are stored absolute.  Decided after the loop, since the group may be written second.
+            # without it. Alone it specifies no members. Decide after the loop since the group may follow.
             have_r = True
             r_at = i
         elif c == 119 and i + 2 < j and (s[i + 1] == 85 or s[i + 1] == 68) and s[i + 2] == 58:
@@ -1595,7 +1589,7 @@ cdef int smi_cx(smi_parse_t *ps, uint32_t count, bytes block, object log,
             smi_cx_wedge(ps, count, s, i + 3, j, SMI_WEDGE_UP if s[i + 1] == 85 else SMI_WEDGE_DOWN,
                          block, i, log)
         elif c == 119 and i + 1 < j and s[i + 1] == 58:           # `w:` wavy bonds
-            smi_cx_wavy(ps, count, s, i + 2, j, block, i, log)
+            smi_cx_wedge(ps, count, s, i + 2, j, SMI_WEDGE_NONE, block, i, log)
         elif c == 99 and block[i:i + 4] == b'ctu:':               # `ctu:` cis/trans unknown
             smi_cx_ctu(ps, count, s, i + 4, j, block, i, log)
         elif c == 97 and block[i:i + 9] == b'atomProp:' and \
@@ -1605,7 +1599,7 @@ cdef int smi_cx(smi_parse_t *ps, uint32_t count, bytes block, object log,
             k = i + 1
             mult = smi_digits(s, j, &k, 4)
             if k == i + 1 or k >= j or s[k] != 58:
-                log.append(mc_record('smiles:cx-field-not-applied', (),
+                log.append(mc_record('smiles:stereo-group-malformed', (),
                                      'the CXSMILES field `%s` is not applied' % smi_cx_name(block, i, j),
                                      mc_lost()))
             else:
@@ -1624,19 +1618,11 @@ cdef int smi_cx(smi_parse_t *ps, uint32_t count, bytes block, object log,
                                  mc_lost()))
         i = j
     if have_coords:
-        # WITH COORDINATES A WEDGE IS READ FROM THEM, not by the coordinate-free rule, and these are
-        # not read; so the wedges state nothing this reader can apply.
-        taken = 0
+        # With coordinates, a wedge is read from them. Keep its narrow end for the
+        # component's log, but skip the coordinate-free interpretation.
         for j in range(count):
-            for k in range(ps[j].n_bonds):
-                ps[j].bonds[k].wedge = SMI_WEDGE_NONE
-            taken += ps[j].wedge_marks
+            ps[j].wedges_need_coords = ps[j].wedge_marks != 0
             ps[j].wedge_marks = 0
-        if taken:
-            log.append(mc_record('smiles:cx-wedge-not-applied', (),
-                                 'the CXSMILES tail states %d wedge(s) beside a coordinates field, which '
-                                 'decides what a wedge means; the coordinates are not read, so neither '
-                                 'are the wedges' % taken, mc_lost()))
     if have_r:
         if have_group:
             log.append(mc_record('smiles:cx-relative-flag-redundant', (),
@@ -1646,7 +1632,7 @@ cdef int smi_cx(smi_parse_t *ps, uint32_t count, bytes block, object log,
         else:
             log.append(mc_record('smiles:cx-relative-flag-unbacked', (),
                                  'the CXSMILES `r` flag at position %d names no enhanced stereo group, '
-                                 'so the configurations are stored absolute' % r_at, mc_lost()))
+                                 'so no relative group is assigned' % r_at, mc_lost()))
     return 0
 
 
@@ -1703,19 +1689,21 @@ cdef int smi_brace_cip(smi_parse_t *p, const char *s, uint32_t i, uint32_t j, by
     # compute, so there is nothing to store and nothing lost by not storing it: INFO, not LOST, and
     # never `set_atom_cip('q')`, which would report ~35,000 refusals for input that stated no fact.
     if c == 113:                                     # 'q'
-        log.append(mc_record('smiles:cip-undetermined', (),
+        log.append(mc_record('smiles:cip-undetermined', (idx + 1,) if idx < p.n_atoms else (),
                             'the `{...}` CIP field `%s` states no determination and nothing is stored'
                             % block[i:j].decode('ascii', 'replace'), mc_info()))
     elif not smi_isupper(c) and not smi_islower(c):
-        log.append(mc_record('smiles:cip-field-bad-descriptor', (),
+        log.append(mc_record('smiles:cip-field-bad-descriptor', (idx + 1,) if idx < p.n_atoms else (),
                             'the `{...}` CIP field `%s` does not name a descriptor and was dropped'
                             % block[i:j].decode('ascii', 'replace'), mc_lost()))
     elif idx >= p.n_atoms:
         log.append(mc_record('smiles:cip-bad-index', (),
                             'the `{...}` CIP field names atom %d, but the string has %d atom(s); the '
                             'descriptor was dropped' % (idx, p.n_atoms), mc_lost()))
+    elif p.atoms[idx].cip == <uint8_t> c:
+        return 0
     elif p.atoms[idx].cip:
-        log.append(mc_record('smiles:cip-duplicate', (),
+        log.append(mc_record('smiles:cip-duplicate', (idx + 1,),
                             'atom %d is given two CIP descriptors by the `{...}` block; the first one is kept'
                             % (idx + 1), mc_lost()))
     else:
@@ -1741,8 +1729,8 @@ cdef int smi_brace_bond(smi_parse_t *p, const char *s, uint32_t i, uint32_t j, b
     else:
         k += 1
         b = smi_digits(s, j, &k, 9)
-    if k >= j or s[k] != 61:                          # no `<j>=`
-        log.append(mc_record('smiles:brace-field-not-applied', (),
+    if k >= j or s[k] != 61 or s[k - 1] == 44:       # no `<j>=`
+        log.append(mc_record('smiles:stereo-field-malformed', (),
                              'the `{...}` field `%s` is not applied' % smi_cx_name(block, i, j), mc_lost()))
         return 0
     value = block[k + 1:j]
@@ -1752,11 +1740,11 @@ cdef int smi_brace_bond(smi_parse_t *p, const char *s, uint32_t i, uint32_t j, b
                              % (smi_cx_name(block, i, j), p.n_atoms), mc_lost()))
         return 0
     if s[i] == 67 and value not in (b'@', b'@@'):
-        log.append(mc_record('smiles:brace-field-not-applied', (),
+        log.append(mc_record('smiles:stereo-field-malformed', (a + 1, b + 1),
                              'the `{...}` field `%s` is not applied' % smi_cx_name(block, i, j), mc_lost()))
         return 0
     if s[i] == 66 and (len(value) != 1 or not smi_islower(value[0]) and not smi_isupper(value[0])):
-        log.append(mc_record('smiles:cip-field-malformed', (),
+        log.append(mc_record('smiles:cip-field-malformed', (a + 1, b + 1),
                              'the `{...}` bond descriptor field `%s` is malformed and was dropped'
                              % smi_cx_name(block, i, j), mc_lost()))
         return 0
@@ -1785,9 +1773,8 @@ cdef int smi_brace(smi_parse_t *p, bytes block, object log, list bonds=None) exc
 
     That descriptor is worth reading rather than dropping because it is NOT derivable from the string
     around it.  Enhanced stereo groups say a centre's configuration is one of a set; a descriptor is
-    somebody's completed determination about a specific centre, and for the `r`/`s` pseudo-asymmetric
-    cases it is a determination this library cannot yet make for itself.  Reading it keeps the fact
-    the input carried instead of asking the input to be re-derived from a form that lost it.
+    somebody's determination about a specific centre, including the case of an `r`/`s` descriptor.
+    The input claim is retained even when it cannot be derived from the drawing.
 
     Nothing here RAISES, for the reason the CXSMILES scanner does not either: the tail is an
     extension whose failure does not make the SMILES in front of it unreadable.  Every unrecognised
@@ -1817,7 +1804,7 @@ cdef int smi_brace(smi_parse_t *p, bytes block, object log, list bonds=None) exc
             k = i + 1
             mult = smi_digits(s, j, &k, 4)
             if k == i + 1 or k >= j or s[k] != 58:
-                log.append(mc_record('smiles:brace-field-not-applied', (),
+                log.append(mc_record('smiles:stereo-group-malformed', (),
                                      'the `{...}` field `%s` is not applied' % smi_cx_name(block, i, j),
                                      mc_lost()))
             else:
@@ -1970,7 +1957,7 @@ cdef MoleculeContainer smi_build(smi_parse_t *p, const unsigned char *source_ato
             # `smi_stereo` writes parities into the SEALED arena -- a parity is read against the frame
             # perception derives, so the frame must exist first -- and a persistent segment is laid out
             # once.  So the segment is asked for HERE, where the layout is still open, on the same
-            # condition `smi_parse_build` uses to decide whether to call `smi_stereo` at all.
+            # inputs that can supply a sign. An explicit unknown alone only needs a log record.
             mol.request_parity()
         for i in range(p.n_atoms):
             if source_atoms is NULL:
@@ -2149,11 +2136,39 @@ cdef int smi_marks(smi_parse_t *p, MoleculeContainer mol, object log, list brace
     cdef object e                        # the except-as target; `warn.undeclared` counts it
     cdef tuple f                         # a `{...}` bond field
     cdef object letter
+    cdef dict descriptors = {}
+    cdef tuple pair
     cdef uint64_t taken[4]               # per kind, bit <id> set when the tail already states that id
-    cdef uint16_t remap_from[STEREO_GROUP_MAX]
-    cdef uint8_t remap_kind[STEREO_GROUP_MAX], remap_to[STEREO_GROUP_MAX]
+    # Each of AND and OR has its own full set of ids.
+    cdef uint16_t remap_from[2 * STEREO_GROUP_MAX]
+    cdef uint8_t remap_kind[2 * STEREO_GROUP_MAX], remap_to[2 * STEREO_GROUP_MAX]
     cdef int n_remap = 0, j, free_id
     cdef int group
+    cdef object anchor
+    cdef smi_atom_t *dest
+
+    # Both terminals and the midpoint can name a single axis. Resolve them on the sealed
+    # molecule, before the edit, so atom order cannot overwrite a group or let a CIP
+    # descriptor supply an implicit ABS on an axis already named by a group.
+    if p.sg_marks:
+        for i in range(p.n_atoms):
+            a = p.atoms + i
+            if not a.sg_kind:
+                continue
+            anchor = mol.stereo_group_anchor_of(a.sid)
+            if anchor is None or anchor == a.sid:
+                continue
+            dest = p.atoms + <uint32_t> mol._index_of[anchor]
+            if dest.sg_kind and (dest.sg_kind != a.sg_kind or dest.sg_group != a.sg_group):
+                log.append(mc_record('smiles:stereo-group-duplicate', (anchor,),
+                                     'the axis at atom %d is put in two enhanced stereo groups. '
+                                     'The first group is kept' % anchor, mc_lost()))
+            if not dest.sg_kind or a.sg_order < dest.sg_order:
+                dest.sg_kind = a.sg_kind
+                dest.sg_group = a.sg_group
+                dest.sg_order = a.sg_order
+            a.sg_kind = 0
+            a.sg_group = 0
 
     for j in range(4):
         taken[j] = 0
@@ -2175,7 +2190,7 @@ cdef int smi_marks(smi_parse_t *p, MoleculeContainer mol, object log, list brace
                             break
                     if not group:
                         free_id = smi_free_stereo_group(taken[a.sg_kind])
-                        if free_id and n_remap < STEREO_GROUP_MAX:
+                        if free_id and n_remap < 2 * STEREO_GROUP_MAX:
                             taken[a.sg_kind] |= (<uint64_t> 1) << free_id
                             remap_kind[n_remap] = a.sg_kind
                             remap_from[n_remap] = a.sg_group
@@ -2183,7 +2198,7 @@ cdef int smi_marks(smi_parse_t *p, MoleculeContainer mol, object log, list brace
                             n_remap += 1
                             group = free_id
                             refused.append(mc_record(
-                                'smiles:stereo-group-renumbered', (),
+                                'smiles:stereo-group-renumbered', (a.sid,),
                                 'atom %d: the CXSMILES tail names group %d, outside 1..%d, renumbered to %d'
                                 % (i + 1, a.sg_group, STEREO_GROUP_MAX, free_id), mc_repaired()))
                         else:
@@ -2191,7 +2206,7 @@ cdef int smi_marks(smi_parse_t *p, MoleculeContainer mol, object log, list brace
                 try:
                     mol.set_stereo_group(a.sid, <int> a.sg_kind, group)
                 except ValueError as e:
-                    refused.append(mc_record('smiles:stereo-group-refused', (),
+                    refused.append(mc_record('smiles:stereo-group-refused', (a.sid,),
                                              'atom %d: the enhanced stereo group the CXSMILES tail '
                                              'names cannot be stored (%s)' % (i + 1, e), mc_lost()))
             if a.cip:
@@ -2202,7 +2217,7 @@ cdef int smi_marks(smi_parse_t *p, MoleculeContainer mol, object log, list brace
                 try:
                     mol.set_atom_cip(a.sid, chr(a.cip))
                 except ValueError as e:
-                    refused.append(mc_record('smiles:cip-refused', (),
+                    refused.append(mc_record('smiles:cip-refused', (a.sid,),
                                              'atom %d: the CIP descriptor the `{...}` block names '
                                              'cannot be stored (%s)' % (i + 1, e), mc_lost()))
                 else:
@@ -2220,10 +2235,8 @@ cdef int smi_marks(smi_parse_t *p, MoleculeContainer mol, object log, list brace
                     # and a bare `C` have nothing to be absolute about, and marking them would draw an `a`
                     # beside a methyl in every depiction.
                     #
-                    # Identity is untouched -- a configured atom in no collection already means absolute,
-                    # so the canonical form does not separate the two -- and `set_stereo_group` cannot
-                    # refuse ABS: it forces the group to 0 and validates only the stable id.
-                    if not a.sg_kind and (a.chiral == SMI_CHIRAL_AT or a.chiral == SMI_CHIRAL_ATAT):
+                    # This explicit ABS membership is part of the stored identity.
+                    if not a.sg_kind and not a.wavy and a.chiral in (SMI_CHIRAL_AT, SMI_CHIRAL_ATAT):
                         mol.set_stereo_group(a.sid, <int> SMI_SG_ABS, 0)
         # The `{...}` tail's `B<i>,<j>=` bond descriptors.  A statement only, like `A<i>=`: `assign_cip()`
         # recomputes and overwrites.  Axial `r`/`s` are Ra/Sa, stored as their helicity equivalents M/P.
@@ -2231,24 +2244,32 @@ cdef int smi_marks(smi_parse_t *p, MoleculeContainer mol, object log, list brace
             if f[0] != 'B':
                 continue
             if smi_find_bond(p, <uint32_t> f[1], <uint32_t> f[2]) == SMI_NONE:
-                refused.append(mc_record('smiles:brace-bond-not-a-bond', (),
+                refused.append(mc_record('smiles:brace-bond-not-a-bond', (f[1] + 1, f[2] + 1),
                                          'the `{...}` field `B%d,%d=%s` names atoms %d and %d, which share no '
                                          'bond; it was dropped' % (f[1], f[2], f[3], f[1] + 1, f[2] + 1), mc_lost()))
                 continue
             letter = BRACE_BOND_DESCRIPTOR.get(f[3])
             if f[3] == 'q':
-                refused.append(mc_record('smiles:cip-undetermined', (),
+                refused.append(mc_record('smiles:cip-undetermined', (f[1] + 1, f[2] + 1),
                                          'the `{...}` field `B%d,%d=q` states no determination and nothing is '
                                          'stored' % (f[1], f[2]), mc_info()))
             elif letter is None:
-                refused.append(mc_record('smiles:cip-field-bad-descriptor', (),
+                refused.append(mc_record('smiles:cip-field-bad-descriptor', (f[1] + 1, f[2] + 1),
                                          'the `{...}` field `B%d,%d=%s` does not name a bond descriptor and was '
                                          'dropped' % (f[1], f[2], f[3]), mc_lost()))
             else:
+                pair = (f[1], f[2]) if f[1] < f[2] else (f[2], f[1])
+                if pair in descriptors:
+                    if descriptors[pair] != letter:
+                        refused.append(mc_record('smiles:cip-duplicate', (pair[0] + 1, pair[1] + 1),
+                                                 'bond %d-%d has two CIP descriptors. The first is kept'
+                                                 % (pair[0] + 1, pair[1] + 1), mc_lost()))
+                    continue
+                descriptors[pair] = letter
                 try:
                     mol.set_bond_cip(p.atoms[f[1]].sid, p.atoms[f[2]].sid, letter)
                 except ValueError as e:
-                    refused.append(mc_record('smiles:cip-refused', (),
+                    refused.append(mc_record('smiles:cip-refused', (f[1] + 1, f[2] + 1),
                                              'bond %d-%d: the descriptor the `{...}` block names cannot be '
                                              'stored (%s)' % (f[1] + 1, f[2] + 1, e), mc_lost()))
     log.extend(refused)
@@ -2445,7 +2466,7 @@ cdef int smi_written_pair(smi_parse_t *p, dict index_of, uint32_t t, uint32_t to
 cdef inline bint smi_class_matches(uint8_t cls, stereo_unit_t *u, uint32_t i, object log) except -1:
     if ((cls == SMI_CLASS_TH and (u is NULL or u.kind != SU_TETRA)) or
             (cls == SMI_CLASS_AL and (u is NULL or u.kind != SU_ALLENE))):
-        log.append(mc_record('smiles:chiral-class-unsupported', (),
+        log.append(mc_record('smiles:chiral-class-unsupported', (i + 1,),
                              'the stated chirality class does not match the frame at atom %d' % (i + 1), mc_lost()))
         return False
     return True
@@ -2494,25 +2515,26 @@ cdef int smi_axial_marks(smi_parse_t *p, Structure structure, object log) except
                     conflict = True
                 else:
                     mid.chiral = a.chiral
-                    log.append(mc_record('smiles:stereo-allene-recentred', (),
+                    log.append(mc_record('smiles:stereo-allene-recentred', (i + 1, u.anchor + 1),
                                          'axial sign at atom %d read at the cumulene midpoint %d'
                                          % (i + 1, u.anchor + 1), mc_repaired()))
                 a.chiral = SMI_CHIRAL_NONE
                 if a.sg_kind:
                     if mid.sg_kind and (a.sg_kind != mid.sg_kind or a.sg_group != mid.sg_group):
-                        log.append(mc_record('smiles:stereo-group-refused', (),
+                        log.append(mc_record('smiles:stereo-group-refused', (i + 1, u.anchor + 1),
                                              'atom %d names a different group from the cumulene midpoint %d'
                                              % (i + 1, u.anchor + 1), mc_lost()))
                     else:
                         mid.sg_kind = a.sg_kind
                         mid.sg_group = a.sg_group
+                        mid.sg_order = a.sg_order
                     a.sg_kind = 0
             nxt = _chain_next(ptr, edges, i, prev)
             prev = i
             i = nxt
         if conflict:
             mid.chiral = SMI_CHIRAL_NONE
-            log.append(mc_record('smiles:stereo-allene-conflict', (),
+            log.append(mc_record('smiles:stereo-allene-conflict', (u.anchor + 1,),
                                  'conflicting signs on the cumulene centred at atom %d leave the axis unknown'
                                  % (u.anchor + 1), mc_lost()))
     return 0
@@ -2546,7 +2568,7 @@ cdef int smi_allene_want(smi_parse_t *p, dict index_of, uint32_t centre, uint32_
     if n != 2:
         # perception found a chain through this atom, so this cannot happen from a string; it can
         # from one whose promotion raised a chain bond to order 4, and then the arms are not ours
-        log.append(mc_record('smiles:stereo-allene-bad-bonds', (),
+        log.append(mc_record('smiles:stereo-allene-bad-bonds', (centre + 1,),
                             'atom %d states a configuration and is an allene centre, but the string gives it '
                             '%d double bond(s) rather than two; it is not applied' % (centre + 1, n),
                             mc_lost()))
@@ -2555,7 +2577,7 @@ cdef int smi_allene_want(smi_parse_t *p, dict index_of, uint32_t centre, uint32_
         arm = smi_chain_terminal(p, centre, arms[k], &inward)
         got = smi_written_pair(p, index_of, arm, inward, want + 2 * k)
         if got > 2:
-            log.append(mc_record('smiles:stereo-allene-overfilled', (),
+            log.append(mc_record('smiles:stereo-allene-overfilled', (centre + 1, arm + 1),
                                 'atom %d states an allene configuration and its end at atom %d has %d '
                                 'substituent(s); two is what an axial frame orders, so it is not applied'
                                 % (centre + 1, arm + 1, got), mc_lost()))
@@ -2596,7 +2618,7 @@ cdef uint32_t smi_marked_ref(smi_parse_t *p, dict parse_of, stereo_unit_t *u, ui
             # the two directions of one terminal must be opposite; equal means the string put both
             # substituents on the same side of the double bond, which no geometry has
             conflict[0] = True
-            log.append(mc_record('smiles:stereo-same-side', (),
+            log.append(mc_record('smiles:stereo-same-side', (terminal + 1,),
                                 'atom %d puts both of its substituents on the same side of the double '
                                 'bond; no configuration is stored' % (terminal + 1), mc_lost()))
     return found
@@ -2631,6 +2653,9 @@ cdef int smi_stereo(smi_parse_t *p, MoleculeContainer mol, object log, list brac
     cdef dict index_of = mol._index_of
     cdef dict parse_of = {}                      # arena slot -> parse index
     cdef set consumed = set()                    # parse bond indices whose direction was read
+    cdef set unknown_axes = None
+    cdef set unused
+    cdef smi_bond_t *b
     cdef uint32_t i, k, j, slot, bi, nb, nd, count
     cdef uint32_t ix, iy, partner, tpar
     cdef uint32_t want[4]
@@ -2660,17 +2685,22 @@ cdef int smi_stereo(smi_parse_t *p, MoleculeContainer mol, object log, list brac
     for i in range(p.n_atoms):
         a = p.atoms + i
         if a.chiral == SMI_CHIRAL_NONE:
-            continue
+            if not a.wavy:
+                continue
+            # A cumulene terminal also marks the midpoint. Report the axis just once.
+            u = stereo_unit_of(structure, <uint32_t> index_of[a.sid])
+            if u is NULL or (u.kind != SU_TETRA and u.kind != SU_ALLENE):
+                continue
         if a.chiral == SMI_CHIRAL_UNKNOWN:
             # `@?` says "there is a centre here and I do not know which way it points".  The arena's
             # third state is "nobody said", which is a different sentence, and the stereogenicity
             # this one asserts is derived rather than stored -- so there is nowhere to put it.
-            log.append(mc_record('smiles:stereo-unknown', (),
+            log.append(mc_record('smiles:stereo-unknown', (a.sid,),
                                 'atom %d states an unknown configuration (`@?`); this arena has no state for '
                                 '"stated but unresolved" and none is stored' % (i + 1), mc_lost()))
             continue
         if a.wavy:
-            log.append(mc_record('smiles:cx-wavy-bond', (),
+            log.append(mc_record('smiles:cx-wavy-bond', (a.sid,),
                                 'a CXSMILES `w:` bond leaves the configuration at atom %d unknown' % (i + 1),
                                 mc_lost()))
             continue
@@ -2679,12 +2709,12 @@ cdef int smi_stereo(smi_parse_t *p, MoleculeContainer mol, object log, list brac
         if not smi_class_matches(a.chiral_class, u, i, log):
             continue
         if u is NULL:
-            log.append(mc_record('smiles:stereo-no-unit', (),
+            log.append(mc_record('smiles:stereo-no-unit', (a.sid,),
                                 'atom %d states a configuration but nothing here can hold one: it anchors no '
                                 'stereo unit in this molecule' % (i + 1), mc_lost()))
             continue
         if u.n_refs != 4:
-            log.append(mc_record('smiles:stereo-unit-incomplete', (),
+            log.append(mc_record('smiles:stereo-unit-incomplete', (a.sid,),
                                 'atom %d states a configuration over %d direction(s); four is what %s '
                                 'orders, so it is not applied'
                                 % (i + 1, u.n_refs, smi_kind_name(u.kind)), mc_lost()))
@@ -2699,7 +2729,7 @@ cdef int smi_stereo(smi_parse_t *p, MoleculeContainer mol, object log, list brac
         elif u.kind == SU_TETRA:
             nd = a.slots
             if nd > 4:
-                log.append(mc_record('smiles:stereo-too-many-dirs', (),
+                log.append(mc_record('smiles:stereo-too-many-dirs', (a.sid,),
                                     'atom %d states a configuration and names %d directions; four is the '
                                     'most a tetrahedral frame orders, so it is not applied' % (i + 1, nd),
                                     mc_lost()))
@@ -2707,7 +2737,7 @@ cdef int smi_stereo(smi_parse_t *p, MoleculeContainer mol, object log, list brac
             if a.stated_h > 1:
                 # two directions with no atom of their own cannot be told apart, so an order over
                 # them is not an order.  `[C@H2]` is the string that does this
-                log.append(mc_record('smiles:stereo-ambiguous-h', (),
+                log.append(mc_record('smiles:stereo-ambiguous-h', (a.sid,),
                                     'atom %d states %d hydrogens and a configuration; two unnamed directions '
                                     'cannot be ordered and it is not applied' % (i + 1, a.stated_h),
                                     mc_lost()))
@@ -2730,7 +2760,7 @@ cdef int smi_stereo(smi_parse_t *p, MoleculeContainer mol, object log, list brac
                 want[k] = SU_NO_REF
                 k += 1
         else:
-            log.append(mc_record('smiles:stereo-unsupported-unit', (),
+            log.append(mc_record('smiles:stereo-unsupported-unit', (a.sid,),
                                 'atom %d states a configuration and is %s, whose frame this reader does not '
                                 'build yet; it is not applied' % (i + 1, smi_kind_name(u.kind)),
                                 mc_lost()))
@@ -2748,7 +2778,25 @@ cdef int smi_stereo(smi_parse_t *p, MoleculeContainer mol, object log, list brac
     # reader's own: which bonds can carry a configuration is a question `_stereo.pxi` answers, and
     # asking it here means a cumulene, a ring too small to hold one and a plain alkene all arrive
     # through the same door.
-    if total_dirs:
+    if p.unknown_marks:
+        # Any chain bond can name the same cis/trans axis. A wavy interior atom can name
+        # it too. Resolve both before applying the directional marks.
+        unknown_axes = set()
+        for bi in range(p.n_bonds):
+            b = p.bonds + bi
+            if not b.ct_unknown and not (b.order == 2 and (p.atoms[b.u].wavy or p.atoms[b.v].wavy)):
+                continue
+            slot = stereo_group_pair_anchor(structure, <uint32_t> index_of[p.atoms[b.u].sid],
+                                             <uint32_t> index_of[p.atoms[b.v].sid])
+            if slot != SU_NO_REF:
+                u = stereo_unit_of(structure, slot)
+                if u is not NULL and u.kind == SU_CIS_TRANS:
+                    unknown_axes.add(slot)
+                    continue
+            if b.ct_unknown:
+                log.append(mc_record('smiles:cx-ctu-not-applied', (p.atoms[b.u].sid, p.atoms[b.v].sid),
+                                     'CXSMILES `ctu:` names bond %d, which carries no cis/trans unit' % bi, mc_lost()))
+    if total_dirs or p.unknown_marks:
         count = structure_stereo_unit_count(structure)
         units = structure_stereo_units(structure)
         for k in range(count):
@@ -2764,18 +2812,17 @@ cdef int smi_stereo(smi_parse_t *p, MoleculeContainer mol, object log, list brac
             ix = smi_marked_ref(p, parse_of, u, 0, tpar, &dx, &conflict, consumed, log)
             iy = smi_marked_ref(p, parse_of, u, 2, <uint32_t> parse_of[partner], &dy, &conflict, consumed,
                                 log)
-            if ix == SU_NO_REF and iy == SU_NO_REF or conflict:
-                continue
-            bi = smi_find_bond(p, tpar, <uint32_t> parse_of[partner])
-            if bi != SMI_NONE and p.bonds[bi].ct_unknown or p.atoms[tpar].wavy \
-                    or p.atoms[<uint32_t> parse_of[partner]].wavy:
-                log.append(mc_record('smiles:cx-cis-trans-unknown', (),
+            if p.unknown_marks and (slot in unknown_axes or p.atoms[tpar].wavy
+                                    or p.atoms[<uint32_t> parse_of[partner]].wavy):
+                log.append(mc_record('smiles:cx-cis-trans-unknown', (tpar + 1, parse_of[partner] + 1),
                                     'the double bond between atoms %d and %d is marked unknown by the '
                                     'CXSMILES tail (`ctu:` or `w:`); its directions are not applied'
                                     % (tpar + 1, <uint32_t> parse_of[partner] + 1), mc_lost()))
                 continue
+            if conflict or (ix == SU_NO_REF and iy == SU_NO_REF):
+                continue
             if ix == SU_NO_REF or iy == SU_NO_REF:
-                log.append(mc_record('smiles:stereo-one-sided', (),
+                log.append(mc_record('smiles:stereo-one-sided', (tpar + 1, parse_of[partner] + 1),
                                     'the double bond between atoms %d and %d has a direction on one side '
                                     'only, so no configuration is stored'
                                     % (tpar + 1, <uint32_t> parse_of[partner] + 1), mc_lost()))
@@ -2788,7 +2835,13 @@ cdef int smi_stereo(smi_parse_t *p, MoleculeContainer mol, object log, list brac
             structure_set_parity(structure, slot, parity)
             wrote = True
         if <uint32_t> len(consumed) < total_dirs:
-            log.append(mc_record('smiles:stereo-unused-dirs', (),
+            unused = set()
+            for bi in range(p.n_bonds):
+                b = p.bonds + bi
+                if b.dir_ and bi not in consumed:
+                    unused.add(p.atoms[b.u].sid)
+                    unused.add(p.atoms[b.v].sid)
+            log.append(mc_record('smiles:stereo-unused-dirs', tuple(sorted(unused)),
                                 '%d bond direction(s) name no configuration this molecule can hold; a `/` or '
                                 '`\\` states nothing on its own and they were dropped'
                                 % (total_dirs - <uint32_t> len(consumed)), mc_lost()))
@@ -2801,8 +2854,7 @@ cdef int smi_stereo(smi_parse_t *p, MoleculeContainer mol, object log, list brac
     return 0
 
 
-cdef inline uint8_t smi_pivot_wedge(smi_parse_t *p, uint32_t e, uint32_t low, uint32_t high,
-                                    uint32_t *used) noexcept nogil:
+cdef inline uint8_t smi_pivot_wedge(smi_parse_t *p, uint32_t e, uint32_t low, uint32_t high) noexcept nogil:
     """What the tail's wedges say at pivot `e`: SMI_WEDGE_UP, _DOWN, _BOTH, or _NONE.
 
     UP when the ring bond to the lower-index neighbour `low` is wedged or the one to `high` hashed,
@@ -2820,7 +2872,7 @@ cdef inline uint8_t smi_pivot_wedge(smi_parse_t *p, uint32_t e, uint32_t low, ui
         b = p.bonds + bi
         if b.wedge == SMI_WEDGE_NONE or b.order == 2 or (b.v == e) != b.wedge_v:
             continue
-        used[0] += 1
+        b.wedge_used = 1
         if b.wedge == SMI_WEDGE_BOTH:
             return SMI_WEDGE_BOTH
         say = b.wedge if k == 0 else 3 - b.wedge
@@ -2830,8 +2882,7 @@ cdef inline uint8_t smi_pivot_wedge(smi_parse_t *p, uint32_t e, uint32_t low, ui
     return out
 
 
-cdef inline uint8_t smi_helix_wedge(smi_parse_t *p, uint32_t e, uint32_t inner, bint inner_low,
-                                    uint32_t *used) noexcept nogil:
+cdef inline uint8_t smi_helix_wedge(smi_parse_t *p, uint32_t e, uint32_t inner, bint inner_low) noexcept nogil:
     """`smi_pivot_wedge` for a helix end `e`: the one wedge on its inner-rim bond, narrow at the fusion
     atom `inner`, read as the converse wedge at `e`.  Any bond order: the rim bond is aromatic or
     either Kekule order."""
@@ -2843,15 +2894,14 @@ cdef inline uint8_t smi_helix_wedge(smi_parse_t *p, uint32_t e, uint32_t inner, 
     b = p.bonds + bi
     if b.wedge == SMI_WEDGE_NONE or (b.v == inner) != b.wedge_v:
         return SMI_WEDGE_NONE
-    used[0] += 1
+    b.wedge_used = 1
     if b.wedge == SMI_WEDGE_BOTH:
         return SMI_WEDGE_BOTH
     say = 3 - b.wedge
     return say if inner_low else 3 - say
 
 
-cdef inline uint8_t smi_planar_wedge(smi_parse_t *p, uint32_t narrow, uint32_t wide,
-                                     uint32_t *used) noexcept nogil:
+cdef inline uint8_t smi_planar_wedge(smi_parse_t *p, uint32_t narrow, uint32_t wide) noexcept nogil:
     """The one wedge on bond `narrow`-`wide` drawn narrow at `narrow`, any bond order."""
     cdef uint32_t bi = smi_find_bond(p, narrow, wide)
     cdef smi_bond_t *b
@@ -2860,18 +2910,17 @@ cdef inline uint8_t smi_planar_wedge(smi_parse_t *p, uint32_t narrow, uint32_t w
     b = p.bonds + bi
     if b.wedge == SMI_WEDGE_NONE or (b.v == narrow) != b.wedge_v:
         return SMI_WEDGE_NONE
-    used[0] += 1
+    b.wedge_used = 1
     return b.wedge
 
 
 cdef bint smi_axis_wedges(smi_parse_t *p, Structure structure, dict parse_of, object log) except -1:
     """Apply the tail's wedges to the atropisomer axes, helices and planar units, by
-    `_smiles_write.pxi`'s AXIAL WEDGES tables read backwards.  True when a parity was stored; every
-    wedge no unit takes is logged."""
+    `_smiles_write.pxi`'s AXIAL WEDGES tables read backwards. True when a parity was stored."""
     cdef uint32_t count = structure_stereo_unit_count(structure)
     cdef stereo_unit_t *units = structure_stereo_units(structure)
     cdef stereo_unit_t *u
-    cdef uint32_t k, partner, e, base, end, q0, q1, used = 0
+    cdef uint32_t k, partner, e, base, end, q0, q1
     cdef uint32_t ends[2]
     cdef uint8_t say[2]
     cdef uint32_t want[4]
@@ -2883,12 +2932,12 @@ cdef bint smi_axis_wedges(smi_parse_t *p, Structure structure, dict parse_of, ob
         u = &units[k]
         if u.kind == SU_PLANAR and u.n_refs == 4:
             smw_planar_bond(structure, u, &ends[0], &ends[1])
-            say[0] = smi_planar_wedge(p, <uint32_t> parse_of[ends[0]], <uint32_t> parse_of[ends[1]], &used)
+            say[0] = smi_planar_wedge(p, <uint32_t> parse_of[ends[0]], <uint32_t> parse_of[ends[1]])
             if u.spare & SU_TWISTED:
                 # either terminal's ring bond: which terminal anchors the unit follows the atom order
                 partner = _shift_partner(csr_ptr(structure), csr_edges(structure), u.anchor)
-                say[1] = smi_planar_wedge(p, <uint32_t> parse_of[partner], <uint32_t> parse_of[u.refs[2]],
-                                          &used) if partner != SU_NO_REF else SMI_WEDGE_NONE
+                say[1] = (smi_planar_wedge(p, <uint32_t> parse_of[partner], <uint32_t> parse_of[u.refs[2]])
+                          if partner != SU_NO_REF else SMI_WEDGE_NONE)
                 if say[0] == SMI_WEDGE_NONE:
                     say[0] = say[1]
                 elif say[1] != SMI_WEDGE_NONE and say[1] != say[0]:
@@ -2896,7 +2945,7 @@ cdef bint smi_axis_wedges(smi_parse_t *p, Structure structure, dict parse_of, ob
             if say[0] == SMI_WEDGE_NONE:
                 continue
             if say[0] == SMI_WEDGE_BOTH:
-                log.append(mc_record('smiles:cx-wedge-contradictory', (),
+                log.append(mc_record('smiles:cx-wedge-contradictory', (parse_of[u.anchor] + 1,),
                                      'the CXSMILES wedge on the planar unit at atom %d states both '
                                      'configurations; none is stored' % (parse_of[u.anchor] + 1), mc_lost()))
                 continue
@@ -2919,7 +2968,7 @@ cdef bint smi_axis_wedges(smi_parse_t *p, Structure structure, dict parse_of, ob
             q0 = <uint32_t> parse_of[u.refs[base]]
             q1 = <uint32_t> parse_of[u.refs[base + 1]]
             if u.kind == SU_HELICAL:
-                say[end] = smi_helix_wedge(p, ends[end], q0, q0 < q1, &used)
+                say[end] = smi_helix_wedge(p, ends[end], q0, q0 < q1)
             if q0 < q1:
                 want[base] = u.refs[base]
                 want[base + 1] = u.refs[base + 1]
@@ -2928,7 +2977,7 @@ cdef bint smi_axis_wedges(smi_parse_t *p, Structure structure, dict parse_of, ob
                 want[base + 1] = u.refs[base]
                 q0, q1 = q1, q0
             if u.kind == SU_ATROPISOMER:
-                say[end] = smi_pivot_wedge(p, ends[end], q0, q1, &used)
+                say[end] = smi_pivot_wedge(p, ends[end], q0, q1)
         if say[0] == SMI_WEDGE_NONE and say[1] == SMI_WEDGE_NONE:
             continue
         # the pivot written first is the one with the lower index
@@ -2942,7 +2991,7 @@ cdef bint smi_axis_wedges(smi_parse_t *p, Structure structure, dict parse_of, ob
             elif ccw != (1 if say[1 - e] == SMI_WEDGE_DOWN else 0):
                 ccw = -2
         if say[0] == SMI_WEDGE_BOTH or say[1] == SMI_WEDGE_BOTH or ccw < 0:
-            log.append(mc_record('smiles:cx-wedge-contradictory', (),
+            log.append(mc_record('smiles:cx-wedge-contradictory', (ends[0] + 1, ends[1] + 1),
                                  'the CXSMILES wedges on the %s between atoms %d and %d state both '
                                  'configurations; none is stored'
                                  % ('axis' if u.kind == SU_ATROPISOMER else 'helix', ends[0] + 1, ends[1] + 1),
@@ -2951,11 +3000,25 @@ cdef bint smi_axis_wedges(smi_parse_t *p, Structure structure, dict parse_of, ob
         smi_pair_perm_of(u, want, perm)
         structure_set_parity(structure, u.anchor, translate_parity(1 if ccw else 2, perm))
         wrote = True
-    if used < p.wedge_marks:
-        log.append(mc_record('smiles:cx-wedge-not-applied', (),
-                             '%d CXSMILES wedge(s) name no atropisomer axis, helix or planar unit; a wedge is '
-                             'applied to those only, and these were dropped' % (p.wedge_marks - used), mc_lost()))
     return wrote
+
+
+cdef int smi_unused_wedges(smi_parse_t *p, object log) except -1:
+    """Name the narrow end of each unread wedge so it can explain a missing configuration."""
+    cdef uint32_t bi, n
+    cdef smi_bond_t *b
+    cdef str reason
+    if p.wedges_need_coords:
+        reason = 'requires the coordinates in the CXSMILES tail, which this reader does not use'
+    else:
+        reason = 'names no atropisomer axis, helix or planar unit'
+    for bi in range(p.n_bonds):
+        b = p.bonds + bi
+        if b.wedge != SMI_WEDGE_NONE and not b.wedge_used:
+            n = p.atoms[b.v if b.wedge_v else b.u].sid
+            log.append(mc_record('smiles:cx-wedge-not-applied', (n,),
+                                 'the CXSMILES wedge at atom %d on bond index %d %s' % (n, bi, reason), mc_lost()))
+    return 0
 
 
 cdef bint smi_brace_axes(smi_parse_t *p, Structure structure, dict index_of, dict parse_of, list brace,
@@ -2976,6 +3039,7 @@ cdef bint smi_brace_axes(smi_parse_t *p, Structure structure, dict index_of, dic
     cdef uint32_t perm[4]
     cdef bint wrote = False, found
     cdef tuple f
+    cdef dict signs = {}
     for f in brace:
         if f[0] != 'C':
             continue
@@ -2989,6 +3053,14 @@ cdef bint smi_brace_axes(smi_parse_t *p, Structure structure, dict index_of, dic
             partner = stereo_unit_partner(structure, u)
             if not ((u.anchor == si and partner == sj) or (u.anchor == sj and partner == si)):
                 continue
+            if u.anchor in signs:
+                if signs[u.anchor] != f[3]:
+                    log.append(mc_record('smiles:brace-axis-duplicate', (f[1] + 1, f[2] + 1),
+                                         'two configurations are stated on axis %d-%d. The first is kept'
+                                         % (f[1] + 1, f[2] + 1), mc_lost()))
+                found = True
+                break
+            signs[u.anchor] = f[3]
             for base in range(0, 4, 2):
                 if parse_of[u.refs[base]] < parse_of[u.refs[base + 1]]:
                     want[base] = u.refs[base]
@@ -3004,7 +3076,7 @@ cdef bint smi_brace_axes(smi_parse_t *p, Structure structure, dict index_of, dic
             wrote = found = True
             break
         if not found:
-            log.append(mc_record('smiles:brace-axis-not-a-unit', (),
+            log.append(mc_record('smiles:brace-axis-not-a-unit', (f[1] + 1, f[2] + 1),
                                  'the `{...}` field `C%d,%d=%s` configures the bond between atoms %d and %d, '
                                  'which is no atropisomer axis here; it was dropped'
                                  % (f[1], f[2], f[3], f[1] + 1, f[2] + 1), mc_lost()))
@@ -3181,13 +3253,15 @@ cdef MoleculeContainer smi_parse_build(smi_parse_t *p, bytes src, bytes tail, ob
                                '%d dative bond(s) were written as an arrow; order 8 is stored but which '
                                'atom donates is not' % p.dative_arrows, mc_lost()))
     if restored is None:
-        if p.chiral_count:
+        if p.chiral_count or p.unknown_marks:
             smi_axial_marks(p, mol._structure, mylog)
         if p.sg_marks or p.cip_marks or smi_brace_has(brace, 'B'):
             smi_marks(p, mol, mylog, brace)
-        if p.chiral_count or p.dir_count or p.wedge_marks or p.brace_axes:
+        if p.chiral_count or p.dir_count or p.wedge_marks or p.brace_axes or p.unknown_marks:
             # after the groups, which edit, because this writes into the arena the edit leaves
             smi_stereo(p, mol, mylog, brace)
+    if p.wedges_need_coords or (p.wedge_marks and restored is None):
+        smi_unused_wedges(p, mylog)
     smi_labels(p, src, tail, mol)
     return mol
 

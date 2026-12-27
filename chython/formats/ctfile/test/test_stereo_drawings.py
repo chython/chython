@@ -28,7 +28,8 @@ import math
 
 from pytest import mark
 
-from ....core import read_smiles
+from ....chemistry import audit_stereo
+from ....core import STEREO_ABS, read_smiles
 from .._sdf import sniff_version
 from .._v2000 import emit_v2000, parse_v2000
 from .._v3000 import V3000_STAMP, emit_v3000, parse_v3000
@@ -173,6 +174,14 @@ def test_an_either_bond_wins_over_the_parity_field():
     atoms, bonds = _centre([(210, 0), (330, 0), (90, 0)])
     mol, log = _read(_v2000(atoms, bonds, parities={1: 1}))
     assert mol.parity_of(1), 'a plain drawing leaves the field in charge'
+
+
+def test_an_either_bond_needs_no_coordinates_to_override_the_parity_field():
+    atoms, bonds = _centre([(210, 0), (330, 0), (90, W)])
+    flat = [(element, 0, 0) for element, *_ in atoms]
+    mol, _, log = parse_v2000(_v2000(flat, bonds, parities={1: 1}), []).build()
+    assert not mol.parity_of(1)
+    assert [r.rule for r in log] == ['wedge:either-bond', 'wedge:drawing-field-disagree']
 
 
 # --- 3. both substituents of one end on the same side ---------------------------------------------
@@ -356,6 +365,14 @@ def test_an_atom_in_two_collections_keeps_the_first():
     assert mol.stereo_group_of(2) == (2, 1), 'the first collection naming the atom wins'
 
 
+def test_removing_a_collection_member_before_build_also_removes_it_from_file_order():
+    lines = _v3000(_CHLOROBUTANOL, _BONDS_CB, collections=['MDLV30/STERAC1 ATOMS=(2 2 3)'])
+    table = parse_v3000(lines, [])
+    del table.groups[2]
+    mol, _, _ = table.build()
+    assert mol.stereo_groups() == {(3, 1): [2]}
+
+
 # --- 9. the chiral flag ---------------------------------------------------------------------------
 
 @mark.parametrize('version', ['v2000', 'v3000'])
@@ -377,8 +394,12 @@ def test_the_chiral_flag_without_a_configuration_is_silent():
 @mark.parametrize('tag', ['STERAC1', 'STEREL1'])
 def test_a_chiral_flag_contradicting_a_collection_is_reported(tag):
     lines = _v3000(_CHLOROBUTANOL, _BONDS_CB, chiral=1, collections=[f'MDLV30/{tag} ATOMS=(1 2)'])
-    _, log = _read(lines)
+    mol, log = _read(lines)
     assert 'v3000:chiral-flag-contradicts-collection' in log, log
+    [flag] = [f for f in audit_stereo(mol, registration=True).questions if 'chiral-flag' in f.code]
+    assert 'chiral flag' in flag.question and len(flag.evidence) == 1
+    mol.set_stereo_group(2, STEREO_ABS)
+    assert not [f for f in audit_stereo(mol, registration=True).questions if 'chiral-flag' in f.code]
     lines = _v3000(_CHLOROBUTANOL, _BONDS_CB, chiral=1, collections=['MDLV30/STEABS ATOMS=(1 2)'])
     _, log = _read(lines)
     assert 'v3000:chiral-flag-contradicts-collection' not in log, log
@@ -428,3 +449,17 @@ def test_a_double_bond_collection_keeps_the_bond_spelling():
         mol.set_bond_stereo_group(pair[0], pair[1], 3, 1)
     lines, _ = emit_v3000(mol)
     assert any('MDLV30/STEBRAC1 BONDS=' in x for x in lines), lines
+
+
+@mark.parametrize('bond_first', [False, True])
+def test_atom_and_bond_collections_for_one_axis_keep_file_order(bond_first):
+    atoms = [('C', 0, 1), ('C', 1, 0), ('C', 2, 0), ('C', 3, -1)]
+    bonds = [(1, 2, 1, 0), (2, 3, 2, 0), (3, 4, 1, 0)]
+    collections = ['MDLV30/STEREL1 ATOMS=(1 3)', 'MDLV30/STEBRAC2 BONDS=(1 2)']
+    if bond_first:
+        collections.reverse()
+    mol, rules = _read(_v3000(atoms, bonds, collections=collections))
+    assert mol.stereo_groups() == {((3, 2) if bond_first else (2, 1)): [(2, 3)]}
+    assert rules.count('v3000:collection-duplicate-member') == 1
+    [record] = [r for r in mol.log if r.rule == 'v3000:collection-duplicate-member']
+    assert record.atoms == (mol.stereo_group_anchor_of((2, 3)),)

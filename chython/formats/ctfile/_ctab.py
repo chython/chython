@@ -34,7 +34,7 @@ from ...core.wedge import assign_parities
 __all__ = ['Ctab', 'CtabAtom', 'CtabBond', 'WEDGE_FROM_V2000', 'WEDGE_FROM_V3000',
            'WEDGE_TO_V2000', 'WEDGE_TO_V3000', 'STEREO_FROM_COLLECTION', 'STEREO_TO_COLLECTION',
            'STEREO_TO_BOND_COLLECTION', 'STORABLE_ORDERS', 'QUERY_BOND_TYPES', 'LABEL_ELEMENT',
-           'order_from_bond_type', 'axis_spelling']
+           'order_from_bond_type', 'axis_spelling', 'v2000_bond_stereo']
 
 
 # What an atom becomes when the file's symbol field holds free text -- a drawn label like `Me`, a
@@ -75,6 +75,13 @@ STORABLE_ORDERS = frozenset((1, 2, 3, 4, 8))
 # has nowhere to go in a structure container.  A record containing one is refused by name -- a refusal
 # at the answer boundary -- so the caller can reach for a query reader instead of guessing why.
 QUERY_BOND_TYPES = {5: 'single or double', 6: 'single or aromatic', 7: 'double or aromatic'}
+
+
+def v2000_bond_stereo(order, wedge):
+    """MDL uses 3 for unknown double-bond geometry and 4 for an either wedge."""
+    if order == 2 and wedge == WEDGE_EITHER:
+        return 3
+    return WEDGE_TO_V2000.get(wedge, 0)
 
 
 def axis_spelling(mol, a, b):
@@ -246,7 +253,7 @@ class Ctab:
     """A parsed connection table, version- and surface-independent."""
     __slots__ = ('title', 'program', 'comment', 'dimensionality', 'chiral', 'atoms', 'bonds',
                  'sgroups', 'groups', 'bond_groups', 'aliases', 'log', 'meta', 'unknown_hydrogens',
-                 'channels', 'version')
+                 'channels', 'version', 'group_order')
 
     def __init__(self):
         self.title = ''
@@ -268,6 +275,7 @@ class Ctab:
         # same namespace as `groups`, whose ids the reader renumbers off the atom half, so a file using
         # group 1 for both `STERAC1` and `STEBRAC1` still lands as two collections.
         self.bond_groups = {}
+        self.group_order = []  # order across ATOMS and BONDS in a V3000 COLLECTION block
         self.aliases = {}
         self.log = []
         #: Record metadata the dialect that filled this table collected -- an SDF's data fields, a CML
@@ -431,7 +439,7 @@ class Ctab:
                     try:
                         mol.set_wedge(sids[b.a], sids[b.b], b.wedge)
                     except (KeyError, ValueError) as e:
-                        log.append(LogRecord('ctab:wedge-dropped', (),
+                        log.append(LogRecord('ctab:wedge-dropped', (sids[b.a], sids[b.b]),
                                              f'wedge on bond {i + 1} dropped: {e}', LOST))
 
         # Nothing is logged for an aromatic bond: it is stored as the file drew it, and
@@ -453,34 +461,8 @@ class Ctab:
         # (`mol.unknown_h_count`), and this slot answers "which ones", which is what a repair needs.
         self.unknown_hydrogens = hydrogens.unknown
 
-        # Enhanced stereo groups.  Written before parities because a group is a statement about a
-        # centre that exists whether or not its configuration is known.
-        if self.groups:
-            with mol.edit():
-                for pos, (kind, group) in self.groups.items():
-                    if pos >= len(sids):
-                        log.append(LogRecord('ctab:stereo-out-of-range', (),
-                                             f'stereo collection references atom {pos + 1}, out of range'))
-                        continue
-                    try:
-                        mol.set_stereo_group(sids[pos], kind, group)
-                    except ValueError as e:
-                        log.append(LogRecord('ctab:stereo-group-dropped', (),
-                                             f'stereo group on atom {pos + 1} dropped: {e}', LOST))
-
-        # The axis half of the same namespace, translated from Ctab positions into stable ids the same
-        # way.  The bond a collection names need not be the pair the axis is owned by -- a longer
-        # cumulated chain is named on a middle bond -- and the pair goes to the setter as it stands:
-        # `set_bond_stereo_group` resolves any chain bond to the axis owners itself.  A bond no unit
-        # owns becomes a label on one of its atoms, which the seal logs.
-        if self.bond_groups:
-            with mol.edit():
-                for (pa, pb), (kind, group) in self.bond_groups.items():
-                    try:
-                        mol.set_bond_stereo_group(sids[pa], sids[pb], kind, group)
-                    except (KeyError, ValueError) as e:
-                        log.append(LogRecord('ctab:stereo-group-dropped', (),
-                                             f'bond stereo group on bond {pa + 1}-{pb + 1} dropped: {e}', LOST))
+        if self.groups or self.bond_groups:
+            self._apply_collections(mol, sids, log)
 
         if not ignore_stereo:
             # The atom parity field is measured in the file's own atom-block order, so the positions
@@ -497,7 +479,7 @@ class Ctab:
                     continue
                 letter, refs = b.configuration
                 if any(not 0 <= r < count for r in refs):
-                    log.append(LogRecord('ctab:configuration-out-of-range', (),
+                    log.append(LogRecord('ctab:configuration-out-of-range', (sids[b.a], sids[b.b]),
                                          f'bond {i + 1}: stated configuration {letter} references an atom '
                                          f'outside the atom block, dropped', LOST))
                     continue
@@ -560,6 +542,48 @@ class Ctab:
             mol.log.absorb('read', log)
 
         return mol, store, log
+
+    def _apply_collections(self, mol, sids, log):
+        """Resolve an atom, axis owner or chain bond to its one storage slot before opening the edit.
+
+        A collection can refer to an axis with different names. The first declaration in file order
+        wins, including across V3000 ATOMS and BONDS. A pair with no unit retains the seal's fallback.
+        """
+        stated = {**self.groups, **self.bond_groups}
+        seen = {}
+        for ref in dict.fromkeys((*self.group_order, *stated)):
+            if ref not in stated:  # removed from the parsed table before build()
+                continue
+            positions = ref if isinstance(ref, tuple) else (ref,)
+            invalid = next((pos for pos in positions if not 0 <= pos < len(sids)), None)
+            if invalid is not None:
+                log.append(LogRecord('ctab:stereo-out-of-range', (),
+                                     f'stereo collection references atom {invalid + 1}, out of range', LOST))
+                continue
+            atoms = tuple(sids[pos] for pos in positions)
+            member = atoms if isinstance(ref, tuple) else atoms[0]
+            try:
+                anchor = mol.stereo_group_anchor_of(member) or min(atoms)
+            except (KeyError, ValueError) as exc:
+                log.append(LogRecord('ctab:stereo-group-dropped', atoms,
+                                     f'stereo group on {member} dropped: {exc}', LOST))
+                continue
+            if anchor in seen:
+                if stated[ref] != seen[anchor][1]:
+                    rule = ('v3000:collection-duplicate-member' if self.version == 'v3000'
+                            else 'ctab:stereo-group-dropped')
+                    log.append(LogRecord(rule, (anchor,),
+                                         f'the unit at atom {anchor} is in two collections. The first is kept', LOST))
+            else:
+                seen[anchor] = member, stated[ref]
+        with mol.edit():
+            for member, (kind, group) in seen.values():
+                try:
+                    mol.set_stereo_group(member, kind, group)
+                except (KeyError, ValueError, OverflowError) as exc:
+                    atoms = member if isinstance(member, tuple) else (member,)
+                    log.append(LogRecord('ctab:stereo-group-dropped', atoms,
+                                         f'stereo group {kind}:{group} on {member} dropped: {exc}', LOST))
 
     def _report_flag_and_collections(self, mol, log):
         """Log what the chiral flag and the collections leave unstated, against the read parities."""

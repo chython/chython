@@ -16,9 +16,14 @@
 #  You should have received a copy of the GNU Lesser General Public License
 #  along with this program; if not, see <https://www.gnu.org/licenses/>.
 #
+from pathlib import Path
+from re import DOTALL, MULTILINE, findall, search
+
+from pytest import mark
+
 from chython.chemistry import audit_stereo
-from chython.chemistry._stereo_audit import _PASS_THROUGH, _apply_fix, _audit
-from chython.chemistry._tables import read_table, stereo_audit_codes
+from chython.chemistry._stereo_audit import _HISTORY, _PASS_THROUGH, _apply_fix, _audit
+from chython.chemistry._tables import stereo_audit_codes
 from chython.core import MoleculeContainer, read_smiles
 
 
@@ -28,9 +33,6 @@ def canonical(m):
     m = (read_smiles(m) if isinstance(m, str) else m).copy()
     m.canonicalize_stereo_groups()
     return m
-from pathlib import Path
-from pytest import mark
-from re import DOTALL, MULTILINE, findall, search
 
 
 def codes(text):
@@ -43,7 +45,8 @@ def test_the_table_names_every_spec_code():
         'dead-restating-group', 'and-single-member-racemate', 'and-split', 'and-absorbed',
         'bridgehead-unrealisable', 'fused-strained', 'bridgehead-implied', 'bridgehead-redundant-label',
         'bridgehead-half-labelled', 'bridgehead-merged-groups', 'meso-absolute', 'identity-approximate',
-        'truncated'}
+        'truncated', 'or-split', 'or-absorbed', 'sign-not-stereogenic', 'cip-unconfigured', 'cip-disagreement',
+        'cip-unverified'}
 
 
 def test_empty_and_achiral_molecules_are_clean():
@@ -156,12 +159,17 @@ def test_a_non_stereo_read_record_does_not_pass_through():
     assert report.findings == () and report.clean
 
 
-def test_the_pass_through_list_is_the_read_rows_of_the_docs_index():
+def test_audit_rules_are_documented_once_and_pass_through_only_on_read():
     text = Path(__file__).parents[3].joinpath('docs', 'stereo.rst').read_text(encoding='utf-8')
-    section = search(r'\nIndex of stereo log rules\n-+\n(.*?)\n\nFive families', text, DOTALL).group(1)
+    section = text.split('\nIndex of stereo log rules\n', 1)[1]
     rows = findall(r'^``([a-z0-9:-]+)``\s+[A-Z]+(?: or [A-Z]+)?\s+(\S+)\s', section, MULTILINE)
-    assert len(rows) > 100
+    assert len(rows) == len(dict(rows))
     assert _PASS_THROUGH == {rule for rule, stage in rows if stage == 'read'}
+    history = {rule for rule, stage in rows if stage not in ('read', 'write', 'export', 'depict', 'inchi')}
+    routine = {'stereo-groups:relabelled', 'stereo-groups:phase', 'cip:assigned',
+               'enrich:parity-borrowed', 'enrich:group-borrowed', 'enrich:layout-borrowed'}
+    pach_output = {'pach:cip-lost', 'pach:stereo-lost', 'pach:stereo-groups-lost', 'pach:wedge-lost'}
+    assert _HISTORY == history - routine - pach_output
     assert not [rule for rule in _PASS_THROUGH if rule.startswith('stereo:')]   # the audit computes these
 
 
@@ -550,8 +558,9 @@ def test_the_audit_survives_a_round_trip(text):
 def test_the_docs_table_names_every_code_and_severity():
     text = Path(__file__).parents[3].joinpath('docs', 'stereo.rst').read_text(encoding='utf-8')
     section = search(r'\nAuditing labels\n-+\n(.*?)\n[^\n]+\n-+\n', text, DOTALL).group(1)
-    rows = dict(findall(r'^``stereo-audit:([a-z-]+)``\s+(error|warning|info)\s', section, MULTILINE))
-    assert rows == {code: row.severity for code, row in stereo_audit_codes().items()}
+    rows = findall(r'^``stereo-audit:([a-z-]+)``\s+(error|warning|info)\s', section, MULTILINE)
+    assert len(rows) == len(dict(rows))
+    assert dict(rows) == {code: row.severity for code, row in stereo_audit_codes().items()}
 
 
 def test_an_unsigned_bridgehead_pair_is_one_unknown_unit():

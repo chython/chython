@@ -25,14 +25,14 @@ and ``M  ISO`` supersedes ``dd``, per the spec -- so it is applied after the ato
 """
 
 from ._ctab import (Ctab, CtabAtom, CtabBond, order_from_bond_type, LABEL_ELEMENT,
-                    WEDGE_FROM_V2000, WEDGE_TO_V2000)
+                    WEDGE_FROM_V2000, v2000_bond_stereo)
 from ._errors import MalformedCtfile, UnsupportedCtfile
 from ._hydrogens import (MRV_IMPLICIT_H, ZERO_VALENCE, apply_mrv_implicit_h, implicit_h_records,
                          valence_for_write)
 from ._sgroup import (NO_INDEX, SGroup, SGroupStore, checked_index, format_fielddisp,
                       groups_for_write, merge_log, normalize_indices, parse_fielddisp, resolve_output)
 from ...core.wedge import wedge_in_file_order, wedges_for_write
-from ...core import INFO, LogRecord, LOST, R_INDEX_MAX, REPAIRED, WEDGE_EITHER, WEDGE_NONE
+from ...core import INFO, LogRecord, LOST, R_INDEX_MAX, REPAIRED, WEDGE_EITHER
 from ...core._core import element_symbols
 
 
@@ -321,7 +321,7 @@ def _parse_atom(line, number, log):
                              f'minimum, not a count',
                              LOST))
     if _int(_field(line, _ATOM_STEREO_CARE)):
-        log.append(LogRecord('v2000:stereo-care', (),
+        log.append(LogRecord('v2000:stereo-care', (number,),
                              f'unsupported: atom line {number}: stereo care box is a query field, ignored',
                              LOST))
     return atom
@@ -351,10 +351,10 @@ def _parse_bond(line, number, atom_count, log):
         # "up or down, either" on a single bond; the core has one code for both.
         bond.wedge = WEDGE_EITHER
         if order != 2:
-            log.append(LogRecord('v2000:cis-or-trans-on-non-double', (),
+            log.append(LogRecord('v2000:cis-or-trans-on-non-double', (a, b),
                                  f'bond line {number}: stereo 3 (cis or trans) on a bond of type {order}'))
     else:
-        log.append(LogRecord('v2000:bad-bond-stereo', (),
+        log.append(LogRecord('v2000:bad-bond-stereo', (a, b),
                              f'bond line {number}: bond stereo {stereo} is not 0, 1, 3, 4 or 6, ignored',
                              LOST))
 
@@ -786,9 +786,7 @@ def emit_v2000(mol, sgroups=None, *, title=None, program='', comment='', log=Non
         # are the same four numbers for 1, 2, 3 and 4.  A molecule of mixed representation therefore
         # writes a block of mixed types rather than one type chosen for the whole record.
         a, b, code = wedge_in_file_order(wedge_of, bond.n, bond.m)
-        stereo = WEDGE_TO_V2000.get(code or WEDGE_NONE, 0)
-        if code == WEDGE_EITHER and bond.order == 2:
-            stereo = 3  # "cis or trans" rather than "up or down"
+        stereo = v2000_bond_stereo(bond.order, code)
         lines.append(f'{position[a]:3d}{position[b]:3d}{bond.order:3d}{stereo:3d}  0  0  0')
         bond_position[(bond.n, bond.m)] = i
         bond_position[(bond.m, bond.n)] = i

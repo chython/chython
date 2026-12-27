@@ -64,10 +64,10 @@ def _order_tables():
     return _ORDERS
 
 
-def _note(log, line, severity=INFO):
+def _note(log, line, severity=INFO, *, rule='rdkit:note', atoms=()):
     """Append one record to the caller's list on export or the import's own list on the way in."""
     if log is not None:
-        log.append(LogRecord('rdkit:note', (), line, severity))
+        log.append(LogRecord(rule, atoms, line, severity))
 
 
 def _bump(counts, name):
@@ -466,40 +466,46 @@ def _import_stereo(data, mol, number, log):
             tags[number[ra.GetIdx()]] = ([number[x.GetIdx()] for x in ra.GetNeighbors()],
                                          2 if tag == ChiralType.CHI_TETRAHEDRAL_CCW else 1)
         elif tag != ChiralType.CHI_UNSPECIFIED:
-            _note(log, f'atom {ra.GetIdx()} chiral tag {tag} is not tetrahedral and was dropped', LOST)
+            _note(log, f'atom {ra.GetIdx()} chiral tag {tag} is not tetrahedral and was dropped', LOST,
+                  rule='rdkit:chiral-tag-unsupported', atoms=(number[ra.GetIdx()],))
 
     cis = {BondStereo.STEREOZ, BondStereo.STEREOCIS}
     trans = {BondStereo.STEREOE, BondStereo.STEREOTRANS}
     signs = []
     for rb in data.GetBonds():
         s = rb.GetStereo()
+        if s == BondStereo.STEREONONE:
+            continue
+        owners = number[rb.GetBeginAtomIdx()], number[rb.GetEndAtomIdx()]
         if s in cis or s in trans:
             refs = rb.GetStereoAtoms()
             if len(refs) != 2:
-                _note(log, f'bond {rb.GetIdx()} has no pair of stereo reference atoms, geometry dropped', LOST)
+                _note(log, f'bond {rb.GetIdx()} has no pair of stereo reference atoms, geometry dropped', LOST,
+                      rule='rdkit:stereo-refs-missing', atoms=owners)
                 continue
             a, b = refs
-            signs.append((number[rb.GetBeginAtomIdx()], number[rb.GetEndAtomIdx()],
-                          number[a], number[b], 2 if s in cis else 1))
+            signs.append((*owners, number[a], number[b], 2 if s in cis else 1))
         elif s == BondStereo.STEREOANY:
             _note(log, f'bond {rb.GetBeginAtomIdx()}-{rb.GetEndAtomIdx()} is marked as unknown '
-                       f'geometry; chython has no "either" double bond and it was dropped', LOST)
-        elif s != BondStereo.STEREONONE:
-            _note(log, f'bond {rb.GetIdx()} stereo tag {s} is unsupported by the converter and was dropped', LOST)
+                       f'geometry. The "either" double bond mark was dropped', LOST,
+                  rule='rdkit:cis-trans-unknown', atoms=owners)
+        else:
+            _note(log, f'bond {rb.GetIdx()} stereo tag {s} is unsupported by the converter and was dropped', LOST,
+                  rule='rdkit:bond-stereo-unsupported', atoms=owners)
 
     if not tags and not signs:
         return
 
     units = {u['anchor']: u for u in mol.stereo_units()}
-    dropped = 0
+    dropped = []
     for n, (env, want) in tags.items():
         u = units.get(n)
         if u is None or u['kind'] != SU_TETRA:
-            dropped += 1
+            dropped.append((n,))
             continue
         order = tuple(env + [None] * (4 - len(env)))
         if not set_parity_by_probe(mol, n, order, want):
-            dropped += 1
+            dropped.append((n,))
     for n, m, a, b, want in signs:
         for anchor, near, far in ((n, a, b), (m, b, a)):
             u = units.get(anchor)
@@ -509,10 +515,10 @@ def _import_stereo(data, mol, number, log):
             if order is not None and set_parity_by_probe(mol, anchor, order, want):
                 break
         else:
-            dropped += 1
-    if dropped:
-        _note(log, f'{dropped} configuration(s) from RDKit could not be placed on a chython stereo '
-                   f'unit and were dropped', LOST)
+            dropped.append((n, m))
+    for atoms in dropped:
+        _note(log, f'configuration from RDKit at {atoms} could not be placed on a chython stereo unit', LOST,
+              rule='rdkit:stereo-not-placeable', atoms=atoms)
 
 
 def _bond_order_for(refs, near, far):
@@ -546,12 +552,12 @@ def _import_stereo_groups(data, mol, number, StereoGroupType, log):
     marked = {}                         # a group can name one unit through an atom or through a bond
     taken = {STEREO_AND: set(), STEREO_OR: set()}
     reserved = {kind: {g.GetReadId() for g in groups if kinds.get(g.GetGroupType()) == kind} for kind in taken}
-    renumbered = overflow = duplicate = unresolved = 0
+    renumbered = overflow = 0
     for sg in groups:
         kind = kinds.get(sg.GetGroupType())
         if kind is None:  # pragma: no cover -- RDKit has exactly these three today
             _note(log, f'stereo group of type {sg.GetGroupType()} dropped: chython stores '
-                       f'absolute, AND and OR only', LOST)
+                       f'absolute, AND and OR only', LOST, rule='rdkit:stereo-group-unsupported')
             continue
         gid = 0
         if kind != STEREO_ABS:
@@ -570,24 +576,25 @@ def _import_stereo_groups(data, mol, number, StereoGroupType, log):
             anchor = mol.stereo_group_anchor_of(member)
             if anchor is None:
                 if isinstance(member, tuple):
-                    unresolved += 1
+                    _note(log, f'bond stereo group member {member} dropped because the bond names no stereo unit',
+                          LOST, rule='rdkit:stereo-group-unresolved', atoms=member)
                     continue
                 anchor = member
             if anchor in marked:
-                duplicate += 1
+                if marked[anchor][1:] != (kind, gid):
+                    _note(log, f'duplicate stereo group membership at atom {anchor}, first membership kept',
+                          LOST, rule='rdkit:stereo-group-duplicate', atoms=(anchor,))
                 continue
             marked[anchor] = member, kind, gid
     with mol.edit():
         for member, kind, gid in marked.values():
             mol.set_stereo_group(member, kind, gid)
     if renumbered:
-        _note(log, f'{renumbered} stereo group id(s) renumbered: chython stores 1..63 per kind')
+        _note(log, f'{renumbered} stereo group id(s) renumbered: chython stores 1..63 per kind',
+              rule='rdkit:stereo-group-renumbered')
     if overflow:
-        _note(log, f'{overflow} stereo group(s) dropped: chython stores at most 63 per kind', LOST)
-    if duplicate:
-        _note(log, f'{duplicate} duplicate stereo group membership(s) dropped, first membership kept', LOST)
-    if unresolved:
-        _note(log, f'{unresolved} bond stereo group member(s) dropped because the bond names no stereo unit', LOST)
+        _note(log, f'{overflow} stereo group(s) dropped: chython stores at most 63 per kind', LOST,
+              rule='rdkit:stereo-group-overflow')
 
 
 def _import_conformers(data, mol, number, log):

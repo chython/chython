@@ -25,8 +25,9 @@ children, both isotope spellings, 2D and 3D) and its log must be empty but for t
 
 from xml.etree.ElementTree import tostring
 
-from pytest import raises
+from pytest import mark, raises
 
+from chython.chemistry import audit_stereo
 from chython.core import read_smiles, write_smiles
 
 from .._cml import CML, CML_NS, parse_cml, read_cml, record_from_molecule, write_cml
@@ -702,7 +703,7 @@ def test_the_marvin_fixture_reads_to_the_expected_structures(data):
     log = []
     molecules = read_cml(data('cml_marvin.cml'), log=log)
     assert [write_smiles(m) for m in molecules] == ['O=C(/C=C/c1ccccc1)O', 'c1(C([O-])=O)ccccc1',
-                                                    'C(/C)=C\\C', 'C(C(C)N)(=O)O']
+                                                    'C(C)=CC', 'C(C(C)N)(=O)O']
 
 
 def test_a_bare_bond_stereo_letter_is_silent(data):
@@ -719,12 +720,11 @@ def test_a_bare_bond_stereo_letter_is_silent(data):
 
 def test_the_mdl_convention_carries_a_wedge_code(data):
     """``convention="MDL" conventionValue="4"`` is how Marvin writes a molfile wedge column through CML.
-    ``3`` on a double bond is "cis or trans, unknown which", which chython does not model; ``4`` on a
-    single bond is "either", a configuration deliberately left unset."""
+    Both ``3`` on a double bond and ``4`` on a single bond explicitly leave a configuration unset."""
     log = []
-    read_cml(data('cml_marvin.cml'), log=log)
-    assert any('cis or trans, unknown which' in x and str(x).startswith('unsupported: ') for x in log), log
-    assert any('drawn as either' in x for x in log), log
+    _, _, alkene, alanine = read_cml(data('cml_marvin.cml'), log=log)
+    assert not alkene.parity_of(2) and not alanine.parity_of(1)
+    assert [(r.rule, r.atoms) for r in log] == [('wedge:either-bond', (2, 3)), ('wedge:either-bond', (1, 2))]
 
 
 def test_an_unrecognised_bond_stereo_letter_is_declined_with_the_prefix():
@@ -1164,6 +1164,60 @@ PARITY_ONLY = (_atoms('id="a1" elementType="C" hydrogenCount="1">'
                       'id="a4" elementType="Cl"')
                + '<bondArray><bond atomRefs2="a1 a2"/><bond atomRefs2="a1 a3"/>'
                  '<bond atomRefs2="a1 a4"/></bondArray>')
+
+
+@mark.parametrize('value, refs, expected', [
+    ('0.25', 'a2 a3 a4 a1', 1), ('-0.25', 'a2 a3 a4 a1', 2),
+    ('-0.25', 'a3 a2 a4 a1', 1), ('0', 'a2 a3 a4 a1', 0),
+])
+def test_atom_parity_depends_on_the_sign_and_the_order_of_the_ligands(value, refs, expected):
+    body = PARITY_ONLY.replace('a2 a3 a4 a1', refs).replace('>1</atomParity>', f'>{value}</atomParity>')
+    mol, = read_cml(_wrap(body))
+    assert mol.parity_of(1) == expected and not mol.log
+
+
+def _check_rejected_parity(body, rule):
+    mol, = read_cml(_wrap(body))
+    assert not mol.parity_of(1)
+    [record] = mol.log
+    assert record.rule == rule and record.atoms == (1,)
+    [finding] = audit_stereo(mol, registration=True).questions
+    assert finding.code == 'stereo-audit:unknown-unit' and finding.atoms == (1,)
+    assert finding.evidence == (record,)
+
+
+@mark.parametrize('value', ['NaN', 'INF', '1e500', 'invalid'])
+def test_atom_parity_requires_a_finite_number(value):
+    body = PARITY_ONLY.replace('>1</atomParity>', f'>{value}</atomParity>')
+    _check_rejected_parity(body, 'cml:atom-parity-bad-value')
+
+
+@mark.parametrize('refs, reason', [
+    ('a2 a2 a4 a1', 'wrong-frame'), ('a2 a3 a5 a1', 'wrong-frame'),
+    ('a2 a3 a1 a1', 'phantom-twice'), ('a2 a3 a6 a1', 'unknown-atom'),
+])
+def test_atom_parity_must_name_the_actual_neighbours_and_the_implicit_direction_once(refs, reason):
+    body = PARITY_ONLY.replace('</atomArray>', '<atom id="a5" elementType="F"/></atomArray>')
+    _check_rejected_parity(body.replace('a2 a3 a4 a1', refs), f'cml:atom-parity-{reason}')
+
+
+def test_repeated_atom_parities_are_compared_in_the_same_ligand_order():
+    second = '<atomParity atomRefs4="a3 a2 a4 a1">{}</atomParity>'
+    body = PARITY_ONLY.replace('</atomParity>', '</atomParity>' + second)
+    same, = read_cml(_wrap(body.format(-1)))
+    assert same.parity_of(1) == 1 and not same.log
+    _check_rejected_parity(body.format(1), 'cml:atom-parity-conflict')
+
+
+def test_several_invalid_declarations_beside_a_valid_parity_need_one_source_check():
+    extra = ('<atomParity atomRefs4="a2 a3 a4 a1">NaN</atomParity>'
+             '<atomParity atomRefs4="a2 a2 a4 a1">-1</atomParity>')
+    mol, = read_cml(_wrap(PARITY_ONLY.replace('</atom>', extra + '</atom>')))
+    assert mol.parity_of(1) == 1
+    source, grouping = audit_stereo(mol, registration=True).questions
+    assert source.atoms == grouping.atoms == (1,)
+    assert [r.rule for r in source.evidence] == ['cml:atom-parity-bad-value', 'cml:atom-parity-wrong-frame']
+    assert grouping.code == 'stereo-audit:unlabelled-sign'
 
 
 def test_a_record_writes_its_atom_parity_back_and_the_configuration_survives():

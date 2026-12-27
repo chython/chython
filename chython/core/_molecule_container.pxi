@@ -1251,6 +1251,18 @@ cdef inline object mc_record(str rule, tuple atoms, str message, object severity
     return _MC_RECORD(rule, atoms, message, _MC_INFO if severity is None else severity)
 
 
+cdef tuple mc_log_member_atoms(list members):
+    """Flat stable ids for a record about a group containing atoms or axis pairs."""
+    cdef list ids = []
+    cdef object member
+    for member in members:
+        if isinstance(member, tuple):
+            ids.extend(member)
+        else:
+            ids.append(member)
+    return tuple(dict.fromkeys(ids))
+
+
 cdef class MoleculeContainer:
     cdef Structure _structure
     cdef journal_t *_journal
@@ -1609,7 +1621,7 @@ cdef class MoleculeContainer:
         cdef uint32_t alias_lost
         cdef uint32_t wcount = 0
         cdef uint32_t ccount = 0
-        cdef uint32_t n_dropped = 0
+        cdef list dropped_ids
         cdef bint cip_stale = False
         cdef set stated_cips = None
         cdef bint want_xy = structure_has(self._structure, SEG_XY)
@@ -1905,19 +1917,26 @@ cdef class MoleculeContainer:
             # throw that away, and clearing before the seed would leave the old values to be re-seeded.
             if cip_stale:
                 if ccount:
+                    dropped_ids = []
+                    for i in range(ccount):
+                        cg = cip + i
+                        dropped_ids.append(self._numbers[cg.src])
+                        dropped_ids.append(self._numbers[cg.dst])
                     self._log_event('container:cip-dropped', 'edit:cip',
                                     '%d bond CIP descriptor(s) dropped: the molecule changed' % ccount,
-                                    mc_lost())
+                                    mc_lost(), tuple(dict.fromkeys(dropped_ids)))
                     ccount = 0
-                n_dropped = 0
+                dropped_ids = None
                 for i in range(n_atoms_old):
                     if at_cip(&work[i]):
                         at_set_cip(&work[i], 0)
-                        n_dropped += 1
-                if n_dropped:
+                        if dropped_ids is None:
+                            dropped_ids = []
+                        dropped_ids.append(self._numbers[i])
+                if dropped_ids:
                     self._log_event('container:cip-dropped', 'edit:cip',
                                     '%d atom CIP descriptor(s) dropped: the molecule changed'
-                                    % n_dropped, mc_lost())
+                                    % len(dropped_ids), mc_lost(), tuple(dropped_ids))
 
             # replay in emission order, so a later record simply overwrites an earlier one
             for i in range(jn):
@@ -2258,7 +2277,7 @@ cdef class MoleculeContainer:
                                             'an atom that already states a collection, so the group on '
                                             'atom %d is kept as a label there'
                                             % (numbers[ni_src], numbers[ni_dst], numbers[ni]),
-                                            mc_lost())
+                                            mc_lost(), (numbers[ni_src], numbers[ni_dst], numbers[ni]))
                             continue
                         fsg[anchor] = fsg[ni]
                         fsg[ni] = 0
@@ -2296,7 +2315,8 @@ cdef class MoleculeContainer:
                         self._log_event('edit:stereo-group-not-an-axis', 'edit',
                                         'atoms %d and %d own no stereo unit in the sealed molecule, '
                                         'so the group stated on them is kept as a label on atom %d'
-                                        % (jr[i].a, jr[i].b, min(jr[i].a, jr[i].b)), mc_repaired())
+                                        % (jr[i].a, jr[i].b, min(jr[i].a, jr[i].b)),
+                                        mc_repaired(), (jr[i].a, jr[i].b))
                     structure_stereo_groups(fresh)[anchor] = sg_pack(<uint8_t> jr[i].v,
                                                                     <uint8_t> jr[i].w)
 
@@ -2583,8 +2603,8 @@ cdef class MoleculeContainer:
         """
         Relabel stable ids in place. `mapping` is {old id: new id}; ids absent from it keep theirs.
 
-        Atom order, bonds and every derived descriptor are untouched -- only the labels move, so
-        this costs one buffer copy and no re-perception. For a relabelled copy: mol.copy().remap().
+        Atom order, bonds and every derived descriptor are untouched. Structured atom ids in the
+        log follow the mapping. The original message text is retained.
         """
         self._require_clean()
         cdef uint32_t n_atoms = self._structure.header.atom_count
@@ -2620,6 +2640,8 @@ cdef class MoleculeContainer:
         self._structure = fresh
         self._numbers = numbers
         self._index_of = index_of
+        if self._log:
+            self._log._remap_atoms(mapping)
         if high >= self._next_id:
             self._next_id = high + 1
         self._first_pending = self._next_id
@@ -4902,13 +4924,13 @@ cdef class MoleculeContainer:
                     reason = str(exc)
                 if not code:
                     self._log_event('cip:undecided', 'cip', 'atom %d: %s' % (numbers[u.anchor], reason),
-                                    mc_refused())
+                                    mc_refused(), (numbers[u.anchor],))
                     continue
                 if stored and stored != code:
                     self._log_event('cip:disagreed', 'cip',
                                     'atom %d: stated %s, computed %s'
                                     % (numbers[u.anchor], ATOM_CIP_CODES[stored],
-                                       ATOM_CIP_CODES[code]), mc_repaired())
+                                       ATOM_CIP_CODES[code]), mc_repaired(), (numbers[u.anchor],))
                 if stored != code:
                     changed.append((u.anchor, code))
                 computed.add(u.anchor)
@@ -4919,7 +4941,7 @@ cdef class MoleculeContainer:
             if stored and stored <= CIP_CODE_PSEUDO_S:
                 changed.append((i, 0))
                 self._log_event('cip:dropped', 'cip', 'atom %d: dropped %s without a supported configuration'
-                                % (numbers[i], ATOM_CIP_CODES[stored]), mc_lost())
+                                % (numbers[i], ATOM_CIP_CODES[stored]), mc_lost(), (numbers[i],))
         if changed:
             # the nibble is outside the canonical form, the feature words and every derived segment, so
             # the clone needs no invalidation; the bump only over-invalidates the caches
@@ -5717,7 +5739,8 @@ cdef class MoleculeContainer:
         non-empty result.
 
         The report includes a sign with no unit and a sign on an unmarked unit that record identity
-        also ignores. A change of group phase or of an unlabelled neighbour can make a sign matter.
+        also ignores. Each such removal records `stereo:sign-cleared` at its anchor.
+        A change of group phase or of an unlabelled neighbour can make a sign matter.
         An edit drops a sign whose frame was destroyed and keeps one whose frame has yet to be
         built. Validation removes the latter on request.
 
@@ -5777,6 +5800,12 @@ cdef class MoleculeContainer:
             PyMem_Free(slots)
         # SLOT order out of the collector, STABLE ID order out of here: the two agree until somebody
         # remaps, and a caller comparing this list against ids of its own is entitled to one order.
+        # These signs state no configuration. Removing one repairs the drawing without
+        # losing a stereochemical fact, unlike clearing an impossible bridgehead pair.
+        for n in report:
+            self._log_event('stereo:sign-cleared', 'stereo',
+                            'atom %d: the stored sign has no supporting stereogenic unit and was cleared' % n,
+                            mc_repaired(), (n,))
         report.extend(cleared)
         report.sort()
         if not report:
@@ -5861,12 +5890,13 @@ cdef class MoleculeContainer:
         for x, a in todo:
             self._log_event('stereo:racemate-unsigned', 'stereo',
                             'unsigned unit %s given sign 1 in its own AND group, which specifies both configurations'
-                            % (x if isinstance(x, int) else '-'.join(map(str, x))), mc_repaired())
+                            % (x if isinstance(x, int) else '-'.join(map(str, x))), mc_repaired(),
+                            (x,) if isinstance(x, int) else x)
         for sset, names, gid in joint:
             self._log_event('stereo:racemate-unsigned', 'stereo',
                             'bridgeheads %s are unsigned, each alone in an AND group: one racemic element, given '
                             'a realisable signing in AND group %d' % ('-'.join(map(str, sorted(names))), gid),
-                            mc_repaired())
+                            mc_repaired(), tuple(sorted(names)))
         return 0
 
     cdef int _validate_bridgeheads(self, bint recover, list cleared) except -1:
@@ -5914,7 +5944,8 @@ cdef class MoleculeContainer:
                         self.set_stereo_group(self._numbers[<uint32_t> x], STEREO_AND, gid)
                     self._log_event('stereo:bridgehead-racemate', 'stereo',
                                     'bridgeheads %s: the bicycle realises no such pair of signs; read as the '
-                                    'racemate, AND group %d' % ('-'.join(map(str, numbers)), gid), mc_repaired())
+                                    'racemate, AND group %d' % ('-'.join(map(str, numbers)), gid),
+                                    mc_repaired(), tuple(numbers))
                 else:
                     for x in members:
                         self.set_parity(self._numbers[<uint32_t> x], 0)
@@ -5922,7 +5953,7 @@ cdef class MoleculeContainer:
                     cleared.extend(numbers)
                     self._log_event('stereo:bridgehead-unrealisable', 'stereo',
                                     'bridgeheads %s: the bicycle realises no such pair of signs; both cleared'
-                                    % '-'.join(map(str, numbers)), mc_lost())
+                                    % '-'.join(map(str, numbers)), mc_lost(), tuple(numbers))
         return 0
 
     def clean_stereo(self):
@@ -6115,16 +6146,18 @@ cdef class MoleculeContainer:
         cdef Structure stored, view
         cdef list records
         cdef list approximate = []
+        cdef tuple affected
         self._require_clean()
         stored = self._structure
         if stored.header.atom_count == 0 or not (structure_has(stored, SEG_STEREO_GROUPS) or _has_parity(stored)):
             return False
         self._live_view(True, None, approximate)        # cached: the meaning write below reads it
         if approximate:
+            affected = tuple(map(self._numbers.__getitem__, approximate))
             self._log_event('stereo:identity-approximate', 'stereo',
                             'atoms %s: over the labelling search limit, so two spellings of one enhanced-stereo '
                             'meaning can canonicalize to two labellings'
-                            % ', '.join([str(self._numbers[<uint32_t> i]) for i in approximate]), mc_info())
+                            % ', '.join(map(str, affected)), mc_info(), affected)
         view = _mc_canonical_group_arena(self)
         if view is None:
             return False
@@ -6340,11 +6373,13 @@ cdef class MoleculeContainer:
     cdef int _enrich_one(self, MoleculeContainer other, str stereo, str layout) except -1:
         """One source, consumed whole.  `enrich_from` is the loop and every ruling is stated there."""
         cdef dict mapping, inverse, base_refs, base_parity, proposed, orbits, sizes, unit, plane
-        cdef dict second, second_proposal
+        cdef dict second, second_proposal, existing
         cdef list clashes, second_clashes, borrowed, overridden, cleared, kept, groups
         cdef list members, drop_wedges, take_wedges
         cdef set refused, used
-        cdef bint take_layout, free
+        cdef bint take_layout
+        cdef tuple held
+        cdef str label
         cdef object n, m, x, key, value, member, element, kind, group, gid
 
         mapping = self.isomorphism(other)
@@ -6405,7 +6440,7 @@ cdef class MoleculeContainer:
                     'enrich:symmetry-unresolved', 'enrich',
                     'the source disagrees at the site anchored on atom %d and the symmetry leaves '
                     'which of its images the source meant open, so nothing was taken there' % n,
-                    mc_refused())
+                    mc_refused(), (n,))
 
         inverse = {}
         for key, value in mapping.items():
@@ -6431,10 +6466,8 @@ cdef class MoleculeContainer:
 
         # The collections, mapped and renumbered.  Read before the session opens: `stereo_groups()`
         # needs a clean arena on both sides, and a fresh id is counted against what is here now.
-        used = set()
-        for key in self.stereo_groups():
-            if key[1]:
-                used.add(key[1])
+        existing = self.stereo_groups()
+        used = set(existing)
         groups = []
         for key, value in sorted(other.stereo_groups().items()):
             kind = key[0]
@@ -6444,32 +6477,39 @@ cdef class MoleculeContainer:
                     members.append(tuple(sorted((inverse[member[0]], inverse[member[1]]))))
                 else:
                     members.append(inverse[member])
-            free = True
             for element in members:
-                if self.stereo_group_of(element)[0] != STEREO_UNSPECIFIED:
-                    free = False
+                held = self.stereo_group_of(element)
+                if held[0] != STEREO_UNSPECIFIED:
                     break
-            if not free:
+            else:
+                held = None
+            if held is not None:
+                # Group numbers are file-local. ABS makes an independent claim on each site.
+                if (held[0] == kind and (kind == STEREO_ABS or len(members) == len(existing[held]))
+                        and set(members).issubset(existing[held])):
+                    continue
+                label = 'ABS' if kind == STEREO_ABS else 'AND' if kind == STEREO_AND else 'OR'
                 self._log_event(
                     'enrich:group-not-taken', 'enrich',
-                    'the source states a collection on %r, one of which already carries one here, '
-                    'so the collection was not taken' % (members,), mc_info())
+                    'the source states %s on %r. The existing collection differs and was kept'
+                    % (label, members), mc_info(), mc_log_member_atoms(members))
                 continue
             if kind == STEREO_ABS:
                 groups.append((members, kind, 0))
                 continue
             gid = None
             for group in range(1, STEREO_GROUP_MAX + 1):
-                if group not in used:
+                if (kind, group) not in used:
                     gid = group
                     break
             if gid is None:
                 self._log_event(
                     'enrich:group-not-taken', 'enrich',
-                    'this molecule already holds %d collections, the most one record can, so the '
-                    'source collection on %r was not taken' % (STEREO_GROUP_MAX, members), mc_lost())
+                    'this molecule already holds %d collections of this kind, so the '
+                    'source collection on %r was not taken' % (STEREO_GROUP_MAX, members),
+                    mc_lost(), mc_log_member_atoms(members))
                 continue
-            used.add(gid)
+            used.add((kind, gid))
             groups.append((members, kind, gid))
 
         # The plane, and the wedges that mean nothing except against it.
@@ -6483,7 +6523,7 @@ cdef class MoleculeContainer:
         if kept:
             self._log_event('enrich:parity-conflict', 'enrich',
                             'this molecule won %d disagreed site(s): %r' % (len(kept), kept),
-                            mc_info())
+                            mc_info(), tuple(kept))
         if not (borrowed or overridden or cleared or groups or take_layout):
             return 0
         with self.edit():
@@ -6507,18 +6547,19 @@ cdef class MoleculeContainer:
         if borrowed:
             self._log_event('enrich:parity-borrowed', 'enrich',
                             'borrowed parity at %d site(s): %r' % (len(borrowed), borrowed),
-                            mc_repaired())
+                            mc_repaired(), tuple(borrowed))
         if overridden:
             self._log_event('enrich:parity-overridden', 'enrich',
                             'the source won %d disagreed site(s): %r'
-                            % (len(overridden), overridden), mc_repaired())
+                            % (len(overridden), overridden), mc_repaired(), tuple(overridden))
         if cleared:
             self._log_event('enrich:parity-cleared', 'enrich',
                             'the two records disagree at %d site(s), so neither configuration is '
-                            'stated there any more: %r' % (len(cleared), cleared), mc_lost())
+                            'stated there any more: %r' % (len(cleared), cleared), mc_lost(), tuple(cleared))
         for members, kind, group in groups:
             self._log_event('enrich:group-borrowed', 'enrich',
-                            'borrowed group %d %d on %r' % (kind, group, members), mc_repaired())
+                            'borrowed group %d %d on %r' % (kind, group, members),
+                            mc_repaired(), mc_log_member_atoms(members))
         if take_layout:
             self._log_event('enrich:layout-borrowed', 'enrich',
                             'borrowed layout for %d atom(s)%s'
@@ -6566,7 +6607,7 @@ cdef class MoleculeContainer:
                 self._log_event(
                     'enrich:no-unit-here', 'enrich',
                     'the source states a configuration at the site anchored on its atom %d, which '
-                    'anchors no unit here, so it was not taken' % unit['anchor'], mc_lost())
+                    'anchors no unit here, so it was not taken' % unit['anchor'], mc_lost(), (anchor,))
                 continue
             try:
                 out[anchor] = self._parity_in_order(
@@ -6577,7 +6618,7 @@ cdef class MoleculeContainer:
                     'enrich:frame-mismatch', 'enrich',
                     'the source states a configuration at the site anchored on atom %d in a '
                     'direction order this molecule cannot hold, so it was not taken' % anchor,
-                    mc_lost())
+                    mc_lost(), (anchor,))
         return out
 
     cdef list _enrich_clashes(self, dict proposed, dict base_parity):
@@ -6959,12 +7000,12 @@ cdef class MoleculeContainer:
             self._meta = {}
         return self._meta
 
-    cdef inline int _log_event(self, str rule, str stage, str message, str severity) except -1:
+    cdef inline int _log_event(self, str rule, str stage, str message, str severity, tuple atoms=()) except -1:
         """The extension's only door into `log`.  `stage` is what the filtered views select on."""
         mc_lazy_log_imports()
         if self._log is None:
             self._log = _MC_LOG()
-        self._log.append(_MC_RECORD(rule, (), message, severity, stage, ''))
+        self._log.append(_MC_RECORD(rule, atoms, message, severity, stage, ''))
         return 0
 
     @property
@@ -8498,17 +8539,19 @@ cdef class MoleculeContainer:
 
         Identity, SMILES and InChI all read such a pair as unknown, so each of them calls this.
         """
-        cdef list pairs = []
-        cdef tuple pair
+        cdef list pairs = [], members = []
+        cdef tuple pair, sites
         cdef str msg
         for pair in structure_bridgehead_conflicts(self._structure):
-            pairs.append('%d-%d' % (self._numbers[<uint32_t> pair[0]], self._numbers[<uint32_t> pair[1]]))
+            sites = self._numbers[<uint32_t> pair[0]], self._numbers[<uint32_t> pair[1]]
+            members.extend(sites)
+            pairs.append('%d-%d' % sites)
         if not pairs:
             return 0
         msg = 'bridgeheads %s: the bicycle realises no such pair of signs, so both read as unknown' % ', '.join(pairs)
         if self._log is None or not [r for r in self._log if r.rule == 'stereo:bridgehead-unrealisable'
                                      and r.message == msg]:
-            self._log_event('stereo:bridgehead-unrealisable', 'stereo', msg, mc_lost())
+            self._log_event('stereo:bridgehead-unrealisable', 'stereo', msg, mc_lost(), tuple(sorted(set(members))))
         return 0
 
     cdef Structure _live_view(self, bint phases, list dead=None, list approximate=None):

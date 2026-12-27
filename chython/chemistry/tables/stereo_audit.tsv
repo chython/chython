@@ -1,21 +1,27 @@
 # stereo_audit.tsv -- the codes audit_stereo reports, qualified as stereo-audit:<code>.
 # severity: error = impossible, warning = a label says nothing or is ambiguous, info = completeness or a limit.
-code	severity	template	explain
-unknown-unit	info	unit at {atoms} has no sign	the molecule has two configurations here and the drawing states neither
-unlabelled-sign	warning	sign at {atoms} carries no group while others do	the sign is drawn but its reliability is unspecified
-dead-unconfigured	warning	label {group} on {atoms} has no sign to qualify	a group member without a sign states nothing
-dead-not-stereogenic	warning	label {group} on {atoms} is on a unit with one configuration	no AND phase makes this unit stereogenic
-dead-waits-for	warning	sign at {atoms} counts only once {because} is signed	the unit is stereogenic only relative to an unsigned unit
-dead-restating-group	warning	group {group} restates the molecule when inverted	inverting every member gives the same molecule, so the group states nothing
-and-single-member-racemate	info	{group} on {atoms} states a racemate	one AND member specifies both enantiomers at the component's sole chiral unit
-and-split	warning	component has AND groups {group}	separate AND groups state every relative configuration; keeping that needs no fix, merge-groups states one
-and-absorbed	info	{group} on {atoms} reads as absolute	another group already fixes this group's phase
-meso-absolute	info	{group} on {atoms} reads as absolute	the drawn configuration is its own mirror image, so the group states the diastereomer as ABS does; unlabelled would leave it unknown
-bridgehead-unrealisable	error	bridgeheads {atoms} are signed impossibly	no out,out bicycle realises this pair of signs
-fused-strained	warning	the trans fusion at {atoms} is strained	a trans-fused 3/6 or 4/5 bicycle is made but strained; check the drawing
-bridgehead-implied	info	bridgehead {atoms} takes its sign from {because}	the bicycle allows one sign here once the partner is signed
-bridgehead-redundant-label	warning	label {group} on bridgehead {atoms} differs from {because}	a coupled set takes the strongest label of its signed members: AND, OR, ABS, none
-bridgehead-half-labelled	warning	bridgehead {atoms} carries no label beside {because}	a coupled set is one element and is labelled on every member
-bridgehead-merged-groups	warning	group {group} on bridgehead {atoms} joins the group of {because}	a coupled set inverts with each of its groups, so they are one group
-identity-approximate	info	identity is approximate	a block of groups exceeds the labelling search limit
-truncated	info	stereogenicity is over-approximated	a symmetry search hit its budget
+code	severity	template	explain	question
+unknown-unit	info	unit at {atoms} has no sign	the molecule has two configurations here and the drawing states neither	Which configuration is known at {atoms}, or should it remain unspecified?
+unlabelled-sign	warning	the configuration at {atoms} has no explicit group	the sign is drawn but its reliability is unspecified	How should the configurations at {atoms} be grouped as absolute (ABS), relative (OR), or a mixture (AND)?
+dead-unconfigured	warning	label {group} on {atoms} has no sign to qualify	the label needs a configuration or confirmation of a mixture	Should {group} at {atoms} be supported by a drawn configuration or removed?
+dead-not-stereogenic	warning	label {group} on {atoms} is on a unit with one configuration	no AND phase makes this unit stereogenic	Is the structure correct at {atoms}, or should the ineffective configuration and label be removed?
+dead-waits-for	warning	sign at {atoms} counts only once {because} is signed	the unit is stereogenic only relative to an unsigned unit	Which configuration at {because} completes the drawing at {atoms}, or should it remain unspecified?
+dead-restating-group	warning	group {group} restates the molecule when inverted	inverting every member gives the same molecule, so the group states nothing	Is the group {group} intended to specify a different configuration?
+and-single-member-racemate	info	{group} on {atoms} states a racemate	one AND member specifies both enantiomers at the component's sole chiral unit	-
+and-split	warning	component has AND groups {group}	independent mixtures allow combinations that one shared group excludes	Should the mixtures in {group} vary independently, or should these groups invert together?
+and-absorbed	info	{group} on {atoms} reads as absolute	another group already fixes this group's phase	-
+meso-absolute	info	{group} on {atoms} reads as absolute	the drawn configuration is its own mirror image, so the group states the diastereomer as ABS does; unlabelled would leave it unknown	-
+bridgehead-unrealisable	error	bridgeheads {atoms} are signed impossibly	no out,out bicycle realises this pair of signs	Which bridgehead configuration was intended at {atoms}? The drawn combination is impossible.
+fused-strained	warning	the trans fusion at {atoms} is strained	a trans-fused 3/6 or 4/5 bicycle is made but strained; check the drawing	Is the strained trans fusion at {atoms} intentional?
+bridgehead-implied	info	bridgehead {atoms} takes its sign from {because}	the bicycle allows one sign here once the partner is signed	-
+bridgehead-redundant-label	warning	label {group} on bridgehead {atoms} differs from {because}	a coupled set takes the strongest label of its signed members: AND, OR, ABS, none	Which label should the coupled bridgeheads at {atoms} and {because} share?
+bridgehead-half-labelled	warning	bridgehead {atoms} carries no label beside {because}	a coupled set is one element and is labelled on every member	Should {atoms} carry the same label as its coupled bridgehead at {because}?
+bridgehead-merged-groups	warning	group {group} on bridgehead {atoms} joins the group of {because}	a coupled set inverts with each of its groups, so they are one group	Should the groups at {atoms} and {because} be recorded as one coupled group?
+identity-approximate	info	identity is approximate	the enhanced stereo search could not prove a unique canonical labelling	-
+truncated	info	stereogenicity is over-approximated	a symmetry search hit its budget	-
+sign-not-stereogenic	warning	the sign at {atoms} has no supported stereogenic unit	the stored sign fails stereo validation	Is the structure correct at {atoms}, or should the ineffective configuration be removed?
+or-split	warning	component has OR groups {group}	separate OR groups leave the relative configuration between groups unspecified	Are the relative configurations in {group} independent, or should these groups invert together?
+or-absorbed	info	{group} on {atoms} reads as absolute	another group already fixes this group's phase	-
+cip-disagreement	warning	stated CIP descriptor {stated} at {atoms} disagrees with the computed {computed}	the drawing and the stated descriptor give different answers	At {atoms}, should the drawn configuration or the stated CIP descriptor be corrected?
+cip-unconfigured	warning	CIP descriptor {stated} at {atoms} has no signed configuration	a descriptor alone does not set a configuration	What configuration supports the CIP descriptor at {atoms}, or should the descriptor be withdrawn?
+cip-unverified	warning	CIP descriptor {stated} at {atoms} could not be verified	the assignment does not resolve this descriptor	Can the CIP descriptor at {atoms} be verified against the source?

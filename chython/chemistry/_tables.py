@@ -1142,12 +1142,14 @@ class AuditCode(NamedTuple):
 
     `code` is the bare code; the qualified form is `stereo-audit:<code>`.  `severity` is one of
     `error`, `warning`, `info`.  `template` is a `str.format` template with fields `{atoms}`,
-    `{because}`, `{group}`.  `explain` is a one-sentence explanation.
+    `{because}`, `{group}` and, for CIP, `{stated}` and `{computed}`.  `explain` is a one-sentence explanation.
+    `question` is a registration prompt or `-` for an observation requiring no answer.
     """
     code: str
     severity: str
     template: str
     explain: str
+    question: str
 
 
 _AUDIT_CACHE: dict[str, dict[str, AuditCode]] = {}

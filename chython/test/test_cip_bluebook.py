@@ -25,12 +25,17 @@ case, in the original drawing, its reflection, the aromatic graph and several SM
 from collections import Counter
 from random import Random
 
+from chython.chemistry import audit_stereo
 from chython.core import SU_CIS_TRANS, read_smiles, write_smiles
 from chython.formats import SDFRead
 from .test_stereo_bluebook import SDF
 
 
 REFLECT = {'R': 'S', 'S': 'R', 'r': 'r', 's': 's'}
+
+
+def _tetrahedral_claims(meta):
+    return {int(s[:-1]): s[-1] for s in meta.get('CIP_LABELS', '').split() if s[-1] in REFLECT}
 
 
 def _mirror(mol):
@@ -51,8 +56,7 @@ def test_tetrahedral_descriptors_from_the_published_wedges(monkeypatch):
         for mol in records:
             key = records.meta['STRUCTURE_ID']
             cases.add(key)
-            labels = records.meta.get('CIP_LABELS', '').split()
-            expected = {int(s[:-1]): s[-1] for s in labels if s[-1] in REFLECT}
+            expected = _tetrahedral_claims(records.meta)
             assert mol.atom_cips() == {}, key
             if key == 'VS069':
                 # The reader ignores both fixed bridgehead wedges of norbornene.
@@ -83,3 +87,35 @@ def test_tetrahedral_descriptors_from_the_published_wedges(monkeypatch):
             assert mirror.atom_cips() == {n: REFLECT[code] for n, code in expected.items()}, key
     assert len(cases) == 300
     assert counts == {'R': 399, 'S': 390, 'r': 96, 's': 92}
+
+
+def test_registration_checks_each_published_claim_and_groups_the_drawn_sites():
+    """Present the reference letters as input claims, keeping the original wedges and reader evidence."""
+    total, unresolved = 0, []
+    with SDFRead(str(SDF)) as records:
+        for mol in records:
+            key = records.meta['STRUCTURE_ID']
+            claims = _tetrahedral_claims(records.meta)
+            total += len(claims)
+            if claims:
+                with mol.edit() as edit:
+                    for atom, letter in claims.items():
+                        edit.set_atom_cip(atom, letter)
+            before = mol.to_bytes(), tuple(mol.log)
+            questions = audit_stereo(mol, registration=True).questions
+            assert (mol.to_bytes(), tuple(mol.log)) == before, key
+            assert len({(f.atoms, f.question) for f in questions}) == len(questions), key
+            unresolved.extend((key, f.code, f.atoms) for f in questions if f.code.startswith('stereo-audit:cip-'))
+            grouped = [f.atoms for f in questions if f.code == 'stereo-audit:unlabelled-sign']
+            if key == 'VS226':
+                assert grouped == [tuple(range(25, 35))]
+            seen = set()
+            component = {n: i for i, atoms in enumerate(mol.connected_components) for n in atoms}
+            for sites in grouped:
+                parts = {component[x[0] if isinstance(x, tuple) else x] for x in sites}
+                assert len(parts) == 1 and not parts & seen, key
+                seen.update(parts)
+    assert total == 980
+    assert unresolved == [('VS069', 'stereo-audit:cip-unconfigured', (6,)),
+                          ('VS069', 'stereo-audit:cip-unconfigured', (7,)),
+                          ('VS170', 'stereo-audit:cip-unverified', (1,))]

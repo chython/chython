@@ -20,44 +20,30 @@
 
 A reader: the molecule is not changed and nothing is logged.  Codes and messages are `tables/stereo_audit.tsv`.
 """
+from collections import namedtuple
 from collections.abc import Sequence
 from typing import NamedTuple
 from ._tables import stereo_audit_codes
-from ..core import SU_CIS_TRANS, STEREO_ABS, STEREO_AND, STEREO_OR, STEREO_UNSPECIFIED, identity_memo
+from ..core import (SU_ALLENE, SU_CIS_TRANS, SU_TETRA, STEREO_ABS, STEREO_AND, STEREO_OR, STEREO_UNSPECIFIED,
+                    WEDGE_EITHER, identity_memo)
 
 
-__all__ = ['Fix', 'Finding', 'StereoAudit', 'audit_stereo']
+__all__ = ['Fix', 'Finding', 'RegistrationFinding', 'StereoAudit', 'audit_stereo']
 
 _SEVERITY_ORDER = {'error': 0, 'warning': 1, 'info': 2}
-# Read-time log rules passed through as findings: the `read` rows of `docs/stereo.rst`, Index of stereo log rules.
-_PASS_THROUGH = frozenset((
+# Configuration evidence can explain a missing sign. Other events (for example a competing
+# group assignment on the same atom) are separate decisions. Each rule belongs to one set.
+_READ_CONFIGURATION = frozenset((
     'smiles:stereo-unknown', 'smiles:chiral-class-unsupported', 'smiles:stereo-no-unit',
     'smiles:stereo-unit-incomplete', 'smiles:stereo-too-many-dirs', 'smiles:stereo-ambiguous-h',
     'smiles:stereo-unsupported-unit', 'smiles:stereo-allene-bad-bonds', 'smiles:stereo-allene-overfilled',
-    'smiles:stereo-allene-recentred', 'smiles:stereo-allene-conflict',
-    'smiles:stereo-one-sided', 'smiles:stereo-same-side', 'smiles:stereo-unused-dirs',
-    'smiles:doubled-bond-direction', 'smiles:ring-bond-dir-conflict', 'smiles:cx-wavy-bond',
-    'smiles:cx-wavy-bad-index', 'smiles:cx-cis-trans-unknown', 'smiles:cx-ctu-bad-index',
-    'smiles:cx-wedge-not-applied', 'smiles:cx-wedge-bad-index', 'smiles:cx-wedge-contradictory',
-    'smiles:cx-relative-flag-redundant', 'smiles:cx-relative-flag-unbacked', 'smiles:stereo-group-malformed',
-    'smiles:stereo-group-empty', 'smiles:stereo-group-bad-index', 'smiles:stereo-group-duplicate',
-    'smiles:stereo-group-renumbered', 'smiles:stereo-group-refused', 'smiles:cip-field-malformed',
-    'smiles:cip-field-bad-descriptor', 'smiles:cip-undetermined', 'smiles:cip-bad-index', 'smiles:cip-duplicate',
-    'smiles:cip-refused', 'smiles:brace-axis-not-a-unit', 'smiles:brace-bond-not-a-bond', 'smiles:brace-bad-index',
-    'smarts:unresolved-stereo-dropped',
-    'ctab:wedge-dropped', 'ctab:configuration-out-of-range', 'ctab:stereo-out-of-range',
-    'ctab:stereo-group-dropped', 'ctab:chiral-flag-ignored', 'ctab:dimensionality-mismatch',
-    'v2000:bad-bond-stereo', 'v2000:cis-or-trans-on-non-double', 'v2000:stereo-care',
-    'v2000:chiral-flag-contradicts-collection',
-    'v3000:chiral-flag-contradicts-collection', 'v3000:bond-bad-cfg', 'v3000:collection-unknown',
-    'v3000:collection-no-group', 'v3000:collection-wrong-object', 'v3000:collection-atom-ref',
-    'v3000:collection-bond-ref', 'v3000:collection-group-renumbered', 'v3000:collection-group-dropped',
-    'v3000:collection-namespaces-merged', 'v3000:collection-duplicate-member',
-    'v3000:collection-member-unconfigured',
-    'sgroup:stereo-label-promoted', 'sgroup:stereo-label-not-promoted',
-    'wedge:either-bond', 'wedge:drawing-field-disagree', 'wedge:reanchored', 'wedge:3d-wedge-overridden',
-    'wedge:no-coords-read', 'wedge:hash-between-centres', 'wedge:non-stereogenic', 'wedge:on-double-bond',
-    'wedge:undrawn-directions', 'wedge:ambiguous-drawing', 'wedge:ambiguous-parity-frame',
+    'smiles:stereo-allene-conflict', 'smiles:stereo-one-sided', 'smiles:stereo-same-side', 'smiles:cx-wavy-bond',
+    'smiles:stereo-unused-dirs', 'smiles:cx-wavy-bad-index', 'smiles:cx-wedge-bad-index', 'smiles:cx-wedge-not-applied',
+    'smiles:cx-cis-trans-unknown', 'smiles:cx-wedge-contradictory', 'smiles:cip-undetermined', 'ctab:wedge-dropped',
+    'ctab:configuration-out-of-range', 'v2000:bad-bond-stereo', 'v3000:bond-bad-cfg',
+    'v3000:collection-member-unconfigured', 'wedge:either-bond', 'wedge:drawing-field-disagree', 'wedge:reanchored',
+    'wedge:3d-wedge-overridden', 'wedge:no-coords-read', 'wedge:hash-between-centres', 'wedge:non-stereogenic',
+    'wedge:on-double-bond', 'wedge:undrawn-directions', 'wedge:ambiguous-drawing', 'wedge:ambiguous-parity-frame',
     'wedge:degenerate-geometry', 'wedge:collinear', 'wedge:same-side-substituents', 'wedge:no-partner-terminal',
     'wedge:bad-letter', 'wedge:ambiguous-bare-letter', 'wedge:wrong-ref-count', 'wedge:wrong-bond',
     'wedge:wrong-substituent', 'wedge:allene-chain-ends', 'wedge:allene-terminals', 'wedge:allene-one-direction',
@@ -65,13 +51,70 @@ _PASS_THROUGH = frozenset((
     'wedge:atropisomer-both-pivots', 'wedge:atropisomer-same-direction', 'wedge:atropisomer-unsupported-mark',
     'wedge:helix-contradictory', 'wedge:hapto-not-bonded', 'wedge:unsupported-kind', 'wedge:unsettled',
     'cml:atom-parity-bad-value', 'cml:atom-parity-wrong-ref-count', 'cml:atom-parity-unknown-atom',
+    'cml:atom-parity-wrong-frame', 'cml:atom-parity-conflict',
     'cml:atom-parity-phantom-twice', 'cml:bond-stereo-empty', 'cml:bond-stereo-unknown-letter',
     'cml:bond-stereo-unknown-convention', 'cml:bond-stereo-convention-value-bad',
     'cml:bond-stereo-cis-or-trans-unknown', 'cml:bond-stereo-wrong-ref-count', 'cml:bond-stereo-unknown-atom',
     'mrv:bond-stereo-empty', 'mrv:bond-stereo-bad-letter', 'mrv:bond-stereo-bad-value', 'mrv:bond-stereo-bad-code',
     'mrv:bond-stereo-foreign-dict', 'mrv:bond-stereo-cis-trans-unknown',
-    'mmcif:chem-comp-stereo',
 ))
+
+# All read rows of the log rule index in docs/stereo.rst are available in ordinary audits.
+_PASS_THROUGH = _READ_CONFIGURATION | frozenset((
+    'smiles:stereo-field-malformed', 'smiles:stored-stereo-invalid', 'smiles:stereo-allene-recentred',
+    'smiles:doubled-bond-direction', 'smiles:ring-bond-dir-conflict', 'smiles:cx-ctu-bad-index',
+    'smiles:cx-ctu-not-applied', 'smiles:cx-relative-flag-redundant',
+    'smiles:cx-relative-flag-unbacked',
+    'smiles:stereo-group-malformed', 'smiles:stereo-group-empty', 'smiles:stereo-group-bad-index',
+    'smiles:stereo-group-duplicate', 'smiles:stereo-group-renumbered', 'smiles:stereo-group-refused',
+    'smiles:cip-field-malformed', 'smiles:cip-field-bad-descriptor', 'smiles:cip-bad-index', 'smiles:cip-duplicate',
+    'smiles:cip-refused', 'smiles:brace-axis-not-a-unit', 'smiles:brace-bond-not-a-bond', 'smiles:brace-bad-index',
+    'smiles:brace-axis-duplicate', 'smarts:unresolved-stereo-dropped',
+    'ctab:stereo-out-of-range', 'ctab:stereo-group-dropped', 'mrv:stereo-group-malformed',
+    'ctab:chiral-flag-ignored', 'ctab:dimensionality-mismatch', 'v2000:cis-or-trans-on-non-double',
+    'v2000:stereo-care', 'v2000:chiral-flag-contradicts-collection', 'v3000:chiral-flag-contradicts-collection',
+    'v3000:collection-unknown', 'v3000:collection-no-group', 'v3000:collection-wrong-object',
+    'v3000:collection-atom-ref', 'v3000:collection-bond-ref', 'v3000:collection-group-renumbered',
+    'v3000:collection-group-dropped', 'v3000:collection-namespaces-merged', 'v3000:collection-duplicate-member',
+    'sgroup:stereo-label-promoted', 'sgroup:stereo-label-not-promoted', 'sgroup:stereo-label-conflict',
+    'mmcif:chem-comp-stereo',
+    'cdx:stereo-groups-exhausted', 'container:bond-group-bits-dropped',
+))
+
+# Registration also includes stereo statements lost on import, edit or validation.
+_HISTORY_CONFIGURATION = frozenset((
+    'enrich:no-unit-here', 'enrich:frame-mismatch', 'enrich:parity-cleared', 'stereo:sign-cleared',
+    'stereo-groups:dead', 'stereo-groups:not-stereogenic', 'stereo-groups:cip-dropped', 'stereo-groups:wedge-dropped',
+    'pach:stereo-unit-gone', 'rdkit:chiral-tag-unsupported', 'rdkit:stereo-refs-missing', 'rdkit:cis-trans-unknown',
+    'rdkit:bond-stereo-unsupported', 'rdkit:stereo-not-placeable', 'cdk:tetrahedral-not-placeable',
+    'cdk:cis-trans-not-placeable', 'cdk:allene-not-placeable', 'indigo:tetrahedral-unit-not-found',
+    'indigo:tetrahedral-pyramid-invalid', 'openbabel:tetrahedral-not-placeable', 'openbabel:cis-trans-not-placeable',
+))
+_HISTORY = _HISTORY_CONFIGURATION | frozenset((
+    'edit:stereo-group-not-an-axis', 'edit:stereo-group-anchor-taken', 'container:cip-dropped',
+    'pach:bond-group-unit-gone', 'cip:undecided', 'cip:disagreed', 'cip:dropped', 'stereo:racemate-unsigned',
+    'stereo:bridgehead-racemate', 'rdkit:stereo-group-unsupported', 'rdkit:stereo-group-renumbered',
+    'rdkit:stereo-group-overflow', 'rdkit:stereo-group-duplicate', 'rdkit:stereo-group-unresolved',
+    'cdk:stereo-element-no-equivalent', 'cdk:stereo-element-read-error', 'indigo:stereo-group-converted-as-abs',
+    'indigo:cis-trans-not-importable', 'clean2d:cis-trans-inverted', 'isomers:amidine-ez',
+    'enrich:symmetry-unresolved', 'enrich:parity-conflict', 'enrich:parity-overridden', 'enrich:group-not-taken',
+    'stereo:identity-approximate', 'stereo:bridgehead-unrealisable',
+))
+_CONFIGURATION_RECORDS = _READ_CONFIGURATION | _HISTORY_CONFIGURATION
+_RESOLVED_BY_SIGN = frozenset((
+    'smiles:stereo-unknown', 'smiles:stereo-one-sided', 'smiles:cx-wavy-bond', 'smiles:cx-cis-trans-unknown',
+    'v3000:collection-member-unconfigured', 'wedge:either-bond', 'rdkit:cis-trans-unknown', 'enrich:parity-cleared',
+    'stereo:sign-cleared',
+))
+_MISSING = ('stereo-audit:unknown-unit', 'stereo-audit:dead-waits-for',
+            'stereo-audit:dead-unconfigured', 'stereo-audit:cip-unconfigured')
+_RECOVERED = ('stereo:racemate-unsigned', 'stereo:bridgehead-racemate')
+_GROUP_CONFLICT = ('smiles:stereo-group-duplicate', 'v3000:collection-duplicate-member',
+                   'rdkit:stereo-group-duplicate', 'enrich:group-not-taken')
+_FLAG_CONFLICT = ('v2000:chiral-flag-contradicts-collection', 'v3000:chiral-flag-contradicts-collection')
+_SIGN_CONFLICT = ('enrich:parity-conflict', 'enrich:parity-overridden', 'enrich:symmetry-unresolved')
+_CIP_RECORDS = ('cip:undecided', 'cip:disagreed', 'cip:dropped', 'smiles:cip-duplicate', 'smiles:cip-refused',
+                'smiles:cip-field-malformed', 'smiles:cip-field-bad-descriptor', 'smiles:cip-bad-index')
 # Map core log severity strings to the audit severity vocabulary.
 _LOG_SEVERITY = {'lost': 'warning', 'refused': 'error', 'repaired': 'info', 'info': 'info'}
 # String name to core kind int, for the `args` of `set-group` and `merge-groups`.
@@ -89,11 +132,12 @@ _SET_LABEL = ('stereo-audit:bridgehead-redundant-label', 'stereo-audit:bridgehea
 class Fix(NamedTuple):
     """One actionable suggestion: what to change, on which atoms, and what it costs.
 
-    `action` is one of `'drop-label'`, `'set-sign'`, `'merge-groups'`, `'set-group'`, `'clear-sign'`.
+    `action` is one of `'drop-label'`, `'set-sign'`, `'merge-groups'`, `'set-group'`, `'clear-sign'`, `'clear-stereo'`.
     `atoms` keeps the owner pair for an axis; `_apply_fix` resolves it to the unit's anchor before
     calling `set_parity`.  `args` carries the action's parameters: `('AND', 1)` for `set-group`;
     `(1,)` or `(2,)` for `set-sign`; `()` otherwise.  `preserves_meaning` is True only when the
-    fixed copy compares `==` and `str()` equal to the original.  `result` is `str()` of the fixed copy.
+    canonical copies agree and both searches are exact. It says nothing about the drawer's intent.
+    `result` is `str()` of the canonical fixed copy.
     """
     action: str
     atoms: tuple
@@ -118,6 +162,11 @@ class Finding(NamedTuple):
     because: tuple
     message: str
     fixes: tuple
+
+
+# Keep the original seven-item Finding tuple for callers that unpack it.
+RegistrationFinding = namedtuple('RegistrationFinding', (*Finding._fields, 'question', 'evidence'))
+RegistrationFinding.__doc__ = """A Finding with an optional question and the original LogRecords behind it."""
 
 
 class Fixes(Sequence):
@@ -171,6 +220,25 @@ class StereoAudit(NamedTuple):
         """No error or warning findings."""
         return all(f.severity == 'info' for f in self.findings)
 
+    @property
+    def questions(self):
+        """Registration findings that need a chemist's answer, including unsigned units at info severity."""
+        return tuple(f for f in self.findings if isinstance(f, RegistrationFinding) and f.question)
+
+    def as_dict(self, *, include_fixes=True):
+        """JSON-compatible fields. Pass include_fixes=False to omit previews and leave deferred fixes unbuilt."""
+        findings = []
+        for f in self.findings:
+            row = f._asdict()
+            if include_fixes:
+                row['fixes'] = [fix._asdict() for fix in f.fixes]
+            else:
+                del row['fixes']
+            if isinstance(f, RegistrationFinding):
+                row['evidence'] = [record._asdict() for record in f.evidence]
+            findings.append(row)
+        return {'clean': self.clean, 'findings': findings}
+
 
 def _first(atoms):
     """Sort key: the first atom number, or 0 for a molecule-level finding."""
@@ -191,10 +259,11 @@ def _group_text(group):
     return ', '.join(_LABEL[k] if k == STEREO_ABS else f'{_LABEL[k]}{g}' for k, g in keys)
 
 
-def _finding(code, atoms, group=None, because=(), fixes=()):
+def _finding(code, atoms, group=None, because=(), fixes=(), **details):
     """Build one Finding from the table row for `code`.  `fixes` holds `Fix`es or `_Context.later` thunks."""
     row = stereo_audit_codes()[code]
-    message = row.template.format(atoms=_units_text(atoms), because=_units_text(because), group=_group_text(group))
+    message = row.template.format(atoms=_units_text(atoms), because=_units_text(because),
+                                  group=_group_text(group), **details)
     return Finding(f'stereo-audit:{code}', row.severity, tuple(atoms), group,
                    tuple(because), message, Fixes(fixes))
 
@@ -218,26 +287,29 @@ def _apply_fix(molecule, action, atoms, args, anchors=None):
             owner = atoms[0]
             target = owners_to_anchor[owner] if isinstance(owner, tuple) else owner
             e.set_parity(target, args[0])
-        elif action == 'clear-sign':
+        elif action in ('clear-sign', 'clear-stereo'):
             for a in atoms:
                 target = owners_to_anchor[a] if isinstance(a, tuple) else a
                 e.set_parity(target, 0)
+                if action == 'clear-stereo':
+                    e.set_stereo_group(a, STEREO_UNSPECIFIED)
         elif action == 'drop-label':
             for a in atoms:
                 # STEREO_UNSPECIFIED (0) clears the group membership entirely -- the spelling
                 # `clean_stereo_groups` uses by zeroing the group byte at each slot.
                 e.set_stereo_group(a, STEREO_UNSPECIFIED)
-        elif action == 'set-group':
+        elif action in ('set-group', 'merge-groups'):
             kind = _KIND[args[0]]
             gid = args[1] if len(args) > 1 else 0
             for a in atoms:
                 e.set_stereo_group(a, kind, gid)
-        elif action == 'merge-groups':
-            kind = _KIND[args[0]]
-            gid = args[1]
-            for a in atoms:
-                e.set_stereo_group(a, kind, gid)
+        else:
+            raise ValueError(f'unknown stereo fix {action!r}')
     return m
+
+
+def _exact(molecule):
+    return not molecule.identity_approximate and not molecule.stereo_truncated
 
 
 class _Context:
@@ -246,7 +318,8 @@ class _Context:
     The audit compares MEANINGS: `==` and `str()` follow the stored labels, so two molecules are compared, and
     a fix's `result` written, after `canonicalize_stereo_groups()` on a copy (`canonical`).
     """
-    __slots__ = ('molecule', 'baseline', 'canonical_baseline', 'baseline_str', 'units', 'anchors', '_canon')
+    __slots__ = ('molecule', 'baseline', 'canonical_baseline', 'baseline_str', 'units', 'anchors', '_canon',
+                 'exact', 'stored', 'stored_of', 'component_of', 'by_anchor', 'unsigned')
 
     def __init__(self, molecule):
         # a snapshot, since fixes deferred by `later` run after the call returns and the caller may edit
@@ -256,8 +329,18 @@ class _Context:
         self._canon = {}
         self.canonical_baseline = self.canonical(self.baseline)
         self.baseline_str = str(self.canonical_baseline)
-        self.units = molecule.stereo_units()
+        self.exact = _exact(self.molecule) and _exact(self.canonical_baseline)
+        self.units = self.molecule.stereo_units()
+        self.unsigned = {u['owners'] for u in self.units
+                         if u['stereogenic'] and not u['parity'] and not u['coupled_implied']}
         self.anchors = _anchors(self.units)
+        self.by_anchor = {u['anchor']: u for u in self.units}
+        self.stored = self.molecule.stereo_groups()
+        self.stored_of = {x: key for key, members in self.stored.items() for x in members}
+        self.component_of = {a: c for c, atoms in enumerate(self.molecule.connected_components) for a in atoms}
+
+    def component(self, x):
+        return self.component_of[x if isinstance(x, int) else x[0]]
 
     def canonical(self, molecule):
         """`molecule` canonicalized, on a copy, memoised for the molecules this audit made."""
@@ -280,10 +363,14 @@ class _Context:
     def fix(self, action, atoms, args=()):
         """One Fix: the canonical `str()` of the fixed copy, and whether its meaning is the baseline's --
         `==`, `hash` and `str()` of the two canonicalized."""
-        fixed = self.canonical(self.apply(action, atoms, args))
+        # This edit already owns its copy. Reuse the exactness check's cached view for the rewrite.
+        fixed = self.apply(action, atoms, args)
+        exact = self.exact and _exact(fixed)
+        fixed.canonicalize_stereo_groups()
         fixed_str = str(fixed)
         base = self.canonical_baseline
-        same = fixed == base and hash(fixed) == hash(base) and fixed_str == self.baseline_str
+        same = (exact and _exact(fixed) and fixed == base and hash(fixed) == hash(base)
+                and fixed_str == self.baseline_str)
         return Fix(action, tuple(atoms), tuple(args), same, fixed_str)
 
     def later(self, action, atoms, args=()):
@@ -328,24 +415,28 @@ def _joint_unknown(ctx, silent):
     return out
 
 
-def _units(ctx):
+def _units(ctx, registration):
     """Per-unit findings: unknown signs and dead labels."""
     out = []
     molecule = ctx.molecule
-    units_by_anchor = {u['anchor']: u for u in ctx.units}
+    units_by_anchor = ctx.by_anchor
     units_by_owners = {u['owners']: u for u in ctx.units if isinstance(u['owners'], tuple)}
 
     # unsigned stereogenic units; a unit the labels already state, signing it keeps the meaning.
-    # An unsigned coupled bridgehead set is one choice: one finding on its lowest member, the rest `because`.
+    # One choice per coupled set. In registration, prefer a labelled member so the proposed
+    # sign supports its label even if its unlabelled partner has a lower id.
     stereogenic = [u for u in ctx.units if u['stereogenic']]
-    unsigned = {u['anchor'] for u in stereogenic if u['parity'] == 0 and not u['coupled_implied']}
+    unsigned = {u['anchor'] for u in stereogenic if u['owners'] in ctx.unsigned}
     silent = []                         # unsigned units one sign alone does not state: `_joint_unknown`
     for u in stereogenic:
         if u['anchor'] not in unsigned:
             continue
         partners = tuple(sorted(c for c in u['coupled'] if c in unsigned))
-        if partners and partners[0] < u['anchor']:
-            continue                    # named by the lowest member of its coupled set
+        if partners:
+            representative = min((*partners, u['anchor']),
+                                 key=lambda n: (_label_strength(ctx.stored_of.get(n)) if registration else 0, n))
+            if representative != u['anchor']:
+                continue
         atoms = (u['owners'],)
         fixes = tuple(ctx.fix('set-sign', atoms, (p,)) for p in (1, 2))
         if not all(x.preserves_meaning for x in fixes):
@@ -363,7 +454,7 @@ def _units(ctx):
                 u = units_by_owners.get(x)
             else:
                 u = units_by_anchor.get(x)
-            parity = u['parity'] if u is not None else 0
+            parity = u['parity'] if u is not None else molecule.parity_of(x)
             code = 'dead-unconfigured' if parity == 0 else 'dead-not-stereogenic'
             f = _dead(ctx, code, (x,), (kind, gid))
             if f is not None:
@@ -397,19 +488,115 @@ def _restates(ctx, members):
     return ctx.same(inverted(members), fixed) and all(not ctx.same(inverted((x,)), fixed) for x in members)
 
 
-def _groups(ctx):
-    """Group findings: restating, racemate, split, absorbed groups and unlabelled signs.
+def _unlabelled(ctx, live, dead, registration, excluded):
+    """Ordinary audits check one site beside a relative label. Registration asks once per component."""
+    relative = {}
+    for key, members in ctx.stored.items():
+        if key[0] != STEREO_ABS:
+            for x in members:
+                if x not in dead:
+                    relative.setdefault(ctx.component(x), set()).add(key)
+    if not registration and not relative:
+        return []
 
-    `live_stereo_groups()` keys are canonical ids; every member is mapped back to its stored key.
-    """
+    choices = [('ABS',)]
+    for kind in (STEREO_AND, STEREO_OR):
+        for gid in range(1, _MAX_STEREO_GROUP + 1):
+            if (kind, gid) not in ctx.stored:
+                choices.append((_KIND_NAME[kind], gid))
+                break
+
+    pending = {}
+    targets = {}
+    # With no group phases or open sites, the stored view already answers which signs
+    # state a configuration. Clearing each one would introduce a new symmetry search.
+    complete = registration and ctx.exact and not ctx.stored and not ctx.unsigned
+    for u in ctx.units:
+        x = u['owners']
+        if not u['parity'] or x in ctx.stored_of or x in excluded:
+            continue
+        c = ctx.component(x)
+        if not registration and c not in relative:
+            continue
+        if complete or (registration and u['coupled']):
+            # Clearing a single signed bridgehead can leave the entire configuration implied.
+            # Ask about the signed sites and label the whole coupled set in each proposal.
+            if any(y in ctx.stored_of for y in u['coupled']) or not ctx.molecule.stereo_is_live(x):
+                continue
+        elif ctx.same(ctx.apply('clear-sign', (x,)), ctx.baseline):
+            continue
+        key = c if registration else x
+        pending.setdefault(key, []).append(x)
+        targets.setdefault(key, set()).add(x)
+        if registration:
+            targets[key].update(u['coupled'])
+
+    active = {x: kind for (kind, _), members in live.items() for x in members}
+    out = []
+    for key, sites in pending.items():
+        atoms = tuple(sorted(sites, key=_member_key))
+        affected = tuple(sorted(targets[key], key=_member_key))
+        options = list(choices)
+        if registration:
+            for kind, gid in sorted(relative.get(key, ())):
+                # A canonical id need not be the stored id. Never join an absorbed or remote group.
+                if any(ctx.component(x) == key and active.get(x) == kind for x in ctx.stored[kind, gid]):
+                    options.append((_KIND_NAME[kind], gid))
+        fixes = (ctx.later('set-group', affected, args) for args in options)
+        out.append(_finding('unlabelled-sign', atoms, fixes=fixes))
+    return out
+
+
+def _relative_groups(ctx, live):
+    """Independent inversions within one connected component, in either relative namespace."""
+    by_component = {}
+    for (kind, _), members in live.items():
+        if kind == STEREO_ABS:
+            continue
+        split = {}
+        for x in members:
+            split.setdefault(ctx.component(x), []).append(x)
+        for c, part in split.items():
+            by_component.setdefault((kind, c), []).append((part, len(members)))
+
+    relevant = {}
+    for u in ctx.units:
+        if u['stereogenic'] or (u['parity'] and ctx.molecule.stereo_is_live(u['owners'])):
+            relevant.setdefault(ctx.component(u['owners']), []).append(u)
+    out = []
+    seen = set()
+    for (kind, c), parts in by_component.items():
+        if len(parts) == 1:
+            [(part, size)] = parts
+            units = relevant.get(c, ())
+            if kind == STEREO_AND and size == len(units) == 1:
+                [u] = units
+                if u['owners'] == part[0] and u['parity'] and u['stereogenic'] and u['kind'] != SU_CIS_TRANS:
+                    out.append(_finding('and-single-member-racemate', tuple(part), group=ctx.stored_of.get(part[0])))
+            continue
+
+        # Only suggest a merge if each independent part maps to a different stored group.
+        # Include every member, even those in other fragments. A partial merge would split
+        # a correlation the chemist already drew.
+        keys = tuple(sorted({ctx.stored_of[x] for part, _ in parts for x in part
+                             if x in ctx.stored_of and ctx.stored_of[x][0] == kind}))
+        if len(keys) < 2 or keys in seen:
+            continue
+        seen.add(keys)
+        atoms = tuple(sorted((x for key in keys for x in ctx.stored[key]), key=_member_key))
+        fixes = ()
+        if len(keys) == len(parts) and all(len({ctx.stored_of.get(x) for x in part}) == 1 for part, _ in parts):
+            fixes = (ctx.later('merge-groups', atoms, (_KIND_NAME[kind], keys[0][1])),)
+        out.append(_finding('and-split' if kind == STEREO_AND else 'or-split', atoms, group=keys, fixes=fixes))
+    return out
+
+
+def _groups(ctx, registration, excluded):
+    """Group findings use stored keys for every label and every proposed edit."""
     out = []
     molecule = ctx.molecule
-    stored = molecule.stereo_groups()
-    stored_of = {x: key for key, members in stored.items() for x in members}
-    component_of = {a: c for c, atoms in enumerate(molecule.connected_components) for a in atoms}
-
-    def component(x):
-        return component_of[x if isinstance(x, int) else x[0]]
+    stored = ctx.stored
+    component = ctx.component
 
     # a dead group whose members are each live: inverting it restates the molecule
     dead_groups = molecule.dead_stereo_groups()
@@ -423,34 +610,7 @@ def _groups(ctx):
                 out.append(f)
 
     live = molecule.live_stereo_groups()
-    # live AND groups per component, each as its members in that component
-    ands = {}
-    for (kind, _), members in live.items():
-        if kind == STEREO_AND:
-            split = {}
-            for x in members:
-                split.setdefault(component(x), []).append(x)
-            for c, part in split.items():
-                ands.setdefault(c, []).append((part, len(members)))
-    # A racemate needs a pair of enantiomers. An unresolved second unit leaves that relationship open.
-    relevant = {}
-    for u in ctx.units:
-        if u['stereogenic'] or (u['parity'] and molecule.stereo_is_live(u['owners'])):
-            relevant.setdefault(component(u['owners']), []).append(u)
-    for c, parts in ands.items():
-        if len(parts) == 1:
-            [(part, size)] = parts
-            units = relevant.get(c, ())
-            if size == len(units) == 1:
-                [u] = units
-                if u['owners'] == part[0] and u['parity'] and u['stereogenic'] and u['kind'] != SU_CIS_TRANS:
-                    out.append(_finding('and-single-member-racemate', tuple(part), group=stored_of.get(part[0])))
-        else:
-            atoms = tuple(sorted((x for part, _ in parts for x in part), key=_member_key))
-            keys = tuple(sorted({stored_of[x] for x in atoms if x in stored_of}))
-            gid = min((g for _, g in keys), default=1)
-            fix = ctx.later('merge-groups', atoms, ('AND', gid))
-            out.append(_finding('and-split', atoms, group=keys, fixes=(fix,)))
+    out.extend(_relative_groups(ctx, live))
 
     # a stored AND or OR member read as ABS: another group fixes its phase, or with no other group in its
     # component the configuration is its own mirror image, which a group states as ABS does
@@ -469,28 +629,12 @@ def _groups(ctx):
                                key=_member_key))
         if not because or _restates(ctx, absorbed):
             out.append(_finding('meso-absolute', absorbed, group=key, fixes=(fix,)))
-        elif key[0] == STEREO_AND:
-            out.append(_finding('and-absorbed', absorbed, group=key, because=because, fixes=(fix,)))
+        else:
+            code = 'and-absorbed' if key[0] == STEREO_AND else 'or-absorbed'
+            out.append(_finding(code, absorbed, group=key, because=because, fixes=(fix,)))
 
-    # a sign without a group in a component where another unit carries a live AND or OR label
     dead = {x for ms in dead_groups.values() for x in ms}
-    relative = {component(x) for (kind, _), ms in stored.items() if kind in (STEREO_AND, STEREO_OR)
-                for x in ms if x not in dead}
-    if relative:
-        choices = [('ABS',)]
-        for kind in (STEREO_AND, STEREO_OR):
-            for gid in range(1, _MAX_STEREO_GROUP + 1):
-                if (kind, gid) not in stored:
-                    choices.append((_KIND_NAME[kind], gid))
-                    break
-        for u in ctx.units:
-            x = u['owners']
-            if not u['parity'] or x in stored_of or component(x) not in relative:
-                continue
-            if ctx.same(ctx.apply('clear-sign', (x,)), ctx.baseline):
-                continue                # the sign states nothing
-            fixes = (ctx.later('set-group', (x,), args) for args in choices)
-            out.append(_finding('unlabelled-sign', (x,), fixes=fixes))
+    out.extend(_unlabelled(ctx, live, dead, registration, excluded))
     return out
 
 
@@ -520,7 +664,7 @@ def _unit_atoms(u):
     return {u['anchor'], *x} if isinstance(x, tuple) else {u['anchor'], x}
 
 
-def _waits_for(ctx):
+def _waits_for(ctx, registration):
     """`dead-waits-for`: a sign that states nothing until an unsigned unit of its ring system is signed.
 
     Unit `u` is a candidate when clearing its sign leaves the copy `==` the baseline.  It waits for an
@@ -532,7 +676,7 @@ def _waits_for(ctx):
     system = _ring_systems(ctx.molecule)
     if not system:
         return out
-    stored_of = {x: key for key, members in ctx.molecule.stereo_groups().items() for x in members}
+    stored_of = ctx.stored_of
 
     def systems(u):
         return {system[a] for a in _unit_atoms(u) if a in system}
@@ -542,6 +686,7 @@ def _waits_for(ctx):
     unsigned = [(y, s) for y, s in unsigned if s]
     signed_copy = {}
     sign_fixes = {}
+    dependants = {}
     for u in ctx.units:
         if not u['parity'] or not unsigned:
             continue
@@ -560,10 +705,18 @@ def _waits_for(ctx):
                 continue
             if y not in sign_fixes:
                 sign_fixes[y] = tuple(ctx.later('set-sign', (y,), (p,)) for p in (1, 2))
-            because.append(y)
-            fixes.extend(sign_fixes[y])
+            if registration:
+                dependants.setdefault(y, []).append(x)
+            else:
+                because.append(y)
+                fixes.extend(sign_fixes[y])
         if because:
             out.append(_finding('dead-waits-for', (x,), group=stored_of.get(x), because=because, fixes=fixes))
+    for y, xs in dependants.items():
+        keys = sorted({stored_of[x] for x in xs if x in stored_of})
+        group = keys[0] if len(keys) == 1 else tuple(keys) or None
+        atoms = tuple(sorted(xs, key=_member_key))
+        out.append(_finding('dead-waits-for', atoms, group=group, because=(y,), fixes=sign_fixes[y]))
     return out
 
 
@@ -599,9 +752,9 @@ def _bridgeheads(ctx):
     flip realises gets `clear-sign` over the set.  Every fix's `result` is the whole molecule fixed.
     """
     out = []
-    units = {u['anchor']: u for u in ctx.units}
+    units = ctx.by_anchor
     order = {u['anchor']: i for i, u in enumerate(ctx.units)}
-    stored_of = {x: key for key, members in ctx.molecule.stereo_groups().items() for x in members}
+    stored_of = ctx.stored_of
     sets, seen = [], set()
     for u in ctx.units:
         a = u['anchor']
@@ -646,7 +799,7 @@ def _bridgeheads(ctx):
             if other is None:
                 code, fixes = 'bridgehead-half-labelled', (ctx.fix('set-group', (x,), args),)
             elif key is not None and key[0] != STEREO_ABS and other[0] == key[0]:
-                rest = tuple(sorted(y for y, k in stored_of.items() if k == other))
+                rest = tuple(sorted(ctx.stored[other], key=_member_key))
                 code, fixes = 'bridgehead-merged-groups', (ctx.fix('merge-groups', rest, (_KIND_NAME[key[0]], key[1])),)
             else:
                 code = 'bridgehead-redundant-label'
@@ -709,6 +862,49 @@ def _fused_strained(ctx):
     return out
 
 
+def _rejected(ctx, covered):
+    """A stored sign may survive parsing on an inert site, even one with no perceived unit."""
+    if not any(ctx.molecule.parity_of(n) for n in ctx.molecule.atom_numbers):
+        return []
+    out = []
+    rejected = ctx.molecule.copy().validate_stereo()
+    for n in rejected:
+        # A realisable symmetric cage can carry redundant but correct fusion signs.
+        # Coupled sets are checked together in _bridgeheads.
+        if n in ctx.by_anchor and ctx.by_anchor[n]['coupled']:
+            continue
+        x = ctx.by_anchor[n]['owners'] if n in ctx.by_anchor else n
+        if x not in covered:
+            out.append(_finding('sign-not-stereogenic', (x,), fixes=(ctx.later('clear-sign', (x,)),)))
+    return out
+
+
+def _descriptors(ctx):
+    """Compare input claims on a private copy. An unchanged nibble is no proof of assignment."""
+    molecule = ctx.molecule
+    atoms, bonds = molecule.atom_cips(), molecule.bond_cips()
+    if not atoms and not bonds:
+        return []
+    assigned = {}
+    if atoms:
+        probe = molecule.copy()
+        probe.assign_cip()
+        assigned = probe.atom_cips()
+    out = []
+    for element, stated in (*atoms.items(), *bonds.items()):
+        anchor = molecule.stereo_group_anchor_of(element)
+        u = ctx.by_anchor.get(anchor)
+        x = u['owners'] if u else element
+        if u is None or not (u['parity'] or u['coupled_implied']):
+            out.append(_finding('cip-unconfigured', (x,), stated=stated))
+        elif (u['kind'] != SU_TETRA or element != anchor or element not in assigned
+              or not u['stereogenic'] or not u['parity'] or assigned[element] not in ('R', 'S', 'r', 's')):
+            out.append(_finding('cip-unverified', (x,), stated=stated))
+        elif stated != assigned[element]:
+            out.append(_finding('cip-disagreement', (x,), stated=stated, computed=assigned[element]))
+    return out
+
+
 def _limits(molecule):
     """Molecule-level limit findings: identity-approximate and truncated."""
     out = []
@@ -724,12 +920,324 @@ def _pass_through(molecule):
     out = []
     for record in molecule.log:
         if record.rule in _PASS_THROUGH:
-            out.append(Finding(record.rule, _LOG_SEVERITY[record.severity], record.atoms, None, (),
-                               record.message, ()))
+            out.append(_source_finding(record, record.atoms))
     return out
 
 
-def audit_stereo(molecule):
+def _configuration_sites(finding):
+    """Sites decided by an answer, including partners fixed by the same sign."""
+    if finding.code == 'stereo-audit:dead-waits-for':
+        return finding.because
+    if finding.code in _MISSING:
+        return finding.atoms + finding.because
+    return finding.atoms
+
+
+def _combine_configurations(ctx, findings):
+    """Attach memberships and CIP claims to the missing configuration they qualify."""
+    out, notes = [], {}
+    for f in findings:
+        if f.code in ('stereo-audit:dead-unconfigured', 'stereo-audit:cip-unconfigured'):
+            notes.setdefault(f.atoms[0], []).append(f)
+        else:
+            if f.code == 'stereo-audit:dead-not-stereogenic':
+                # Dropping just the label would leave the rejected sign for the next audit.
+                f = f._replace(fixes=Fixes((ctx.later('clear-stereo', f.atoms),)))
+            out.append(f)
+    for i, f in enumerate(out):
+        if f.code in _MISSING:
+            more = [note for site in _configuration_sites(f) for note in notes.pop(site, ())]
+            if more:
+                out[i] = _with_claims(ctx, f, more)
+    # Unsupported sites may carry claims even though no configuration can be proposed.
+    for first, *more in notes.values():
+        out.append(_with_claims(ctx, first, more) if more else first)
+    return out
+
+
+def _with_claims(ctx, f, more):
+    """A shared decision has a single proposal to withdraw all affected memberships."""
+    claims = [f, *more]
+    labels = [x for x in claims if x.code == 'stereo-audit:dead-unconfigured']
+    groups = tuple(sorted({x.group for x in labels}))
+    group = groups[0] if len(groups) == 1 else groups or f.group
+    fixes = f.fixes
+    if labels:
+        targets = tuple(sorted((x.atoms[0] for x in labels), key=_member_key))
+        signs = (x for x in f.fixes if x.action == 'set-sign')
+        fixes = Fixes((*signs, ctx.later('drop-label', targets)))
+    code = f.code
+    if code == 'stereo-audit:unknown-unit' and len(f.atoms) == 1:
+        # The narrower rule already says that the sign is missing.
+        claims = more
+        code = (labels or more)[0].code
+    message = '. '.join(x.message for x in claims)
+    severity = min((x.severity for x in claims), key=_SEVERITY_ORDER.get)
+    return f._replace(code=code, group=group, message=message, severity=severity, fixes=fixes)
+
+
+def _at_anchor(ctx, n):
+    """Use the same site for an axis named by its anchor or by its two owners."""
+    if n in ctx.by_anchor:
+        return ctx.by_anchor[n]['owners']
+    if n in ctx.component_of:
+        anchor = ctx.molecule.stereo_group_anchor_of(n)
+        if anchor in ctx.by_anchor:
+            return ctx.by_anchor[anchor]['owners']
+    return n
+
+
+def _record_sites(ctx, record):
+    """A log can name an axis, several anchors, or one anchor followed by drawing references."""
+    atoms = record.atoms
+    if not atoms:
+        return ()
+    if record.rule == 'smiles:stereo-unused-dirs':
+        # The reader lists all unused bond endpoints together. Associate them with an
+        # allene only if one frame accounts for every endpoint, including a terminal.
+        ends = set(atoms)
+        axes = [u['owners'] for u in ctx.units if u['kind'] == SU_ALLENE and ends.intersection(u['owners'])
+                and ends.issubset((*u['owners'], *u['refs']))]
+        return tuple(axes) if len(axes) == 1 else ()
+    if record.rule in (*_SIGN_CONFLICT, 'enrich:parity-cleared', 'clean2d:cis-trans-inverted',
+                       'sgroup:stereo-label-not-promoted', 'enrich:group-not-taken'):
+        return tuple(dict.fromkeys(_at_anchor(ctx, n) for n in atoms))
+    if len(atoms) == 2:
+        pair = tuple(sorted(atoms))
+        if pair in ctx.anchors:
+            return (pair,)
+        if pair[0] != pair[1] and all(n in ctx.component_of for n in pair):
+            anchor = ctx.molecule.stereo_group_anchor_of(pair)
+            if anchor in ctx.by_anchor:
+                return (ctx.by_anchor[anchor]['owners'],)
+        if record.rule in _CIP_RECORDS:
+            return (pair,)  # a bond descriptor, even if no unit survived
+    if record.rule in (*_RECOVERED, _UNREALISABLE):
+        return atoms
+    if record.rule in ('edit:stereo-group-not-an-axis', 'pach:bond-group-unit-gone'):
+        return (min(atoms),)
+    return (_at_anchor(ctx, atoms[0]),)
+
+
+def _group_field(rule):
+    return 'stereo-group' in rule or rule.startswith('v3000:collection-') or rule == 'ctab:stereo-out-of-range'
+
+
+def _source_decision(record, sites):
+    """Identify a source check by its subject and stable sites, independent of message wording.
+
+    Bad indices may name no atom at all. Check the source once for those fields of each kind
+    without guessing which site the author meant. Keep every distinct record as evidence.
+    """
+    rule, atoms = record.rule, record.atoms
+    if rule in _CIP_RECORDS:
+        return 'cip', sites
+    if rule in ('sgroup:stereo-label-conflict', 'sgroup:stereo-label-not-promoted'):
+        return 'data-label', atoms
+    if rule in ('wedge:either-bond', 'wedge:drawing-field-disagree'):
+        return 'drawing', sites
+    if rule in _CONFIGURATION_RECORDS:
+        return 'configuration', sites or atoms
+    if rule in _SIGN_CONFLICT:
+        return 'source-conflict', sites
+    if rule in _GROUP_CONFLICT:
+        return 'group', sites
+    if rule == 'clean2d:cis-trans-inverted':
+        return rule, sites
+    if rule in _FLAG_CONFLICT:
+        return 'chiral-flag', atoms
+    if _LOG_SEVERITY[record.severity] != 'info':
+        if _group_field(rule):
+            return 'group-field', atoms
+        if not atoms and rule != 'smiles:cx-relative-flag-unbacked':
+            return 'configuration', ()
+    return rule, atoms
+
+
+def _question(ctx, f, evidence):
+    """Format the decision independently of the diagnostic text and its severity."""
+    sites = _units_text(f.atoms)
+    if any(r.rule in _RECOVERED for r in evidence):
+        return f'Was a mixture of both configurations intended at {sites}?'
+    if not f.code.startswith('stereo-audit:'):
+        where = f' at {sites}' if sites else ''
+        if f.code in _GROUP_CONFLICT:
+            return f'Which enhanced stereo group should apply{where}?'
+        if f.code == 'smiles:cx-relative-flag-unbacked':
+            return 'Which sites, if any, should carry the relative stereo label?'
+        if f.code in _FLAG_CONFLICT:
+            if any(kind != STEREO_ABS for kind, _ in ctx.stored):
+                return 'Should the chiral flag be cleared, or should the AND or OR groups be corrected?'
+            return None
+        if any(r.rule == 'sgroup:stereo-label-conflict' for r in evidence):
+            return f'Which of the conflicting stereo labels is correct{where}?'
+        if f.code == 'sgroup:stereo-label-not-promoted':
+            return f'How should the data label be reconciled with the drawn stereochemistry{where}?'
+        if f.code in _SIGN_CONFLICT:
+            return f'The sources disagree{where}. Which configuration is correct?'
+        if f.code in _CIP_RECORDS:
+            if not sites:
+                return 'Which CIP descriptors and sites can be confirmed from the source?'
+            return f'Which CIP descriptor, if any, can be confirmed{where}?'
+        if f.code == 'clean2d:cis-trans-inverted':
+            return f'Should the drawing or the recorded double bond configuration{where} be corrected?'
+        if any(r.rule == 'stereo:sign-cleared' for r in evidence):
+            return f'Was the structure drawn correctly{where} before validation cleared the sign?'
+        if f.code == 'wedge:either-bond' and any(r.rule == 'wedge:drawing-field-disagree' for r in evidence):
+            return f'The drawing marks the configuration unknown{where}. Is the stated configuration correct?'
+        if f.code == 'wedge:drawing-field-disagree':
+            return f'Which configuration should be recorded{where} given the conflicting drawing and stereo field?'
+        if f.code == 'wedge:either-bond' and f.atoms and f.atoms[0] in ctx.stored_of:
+            return f'Should the drawing still mark the configuration unknown{where}?'
+        if f.severity == 'info':
+            return None
+        if _group_field(f.code):
+            return f'Which enhanced stereo groups and members does the source specify{where}?'
+        return f'What stereochemistry does the source specify{where}?'
+    template = stereo_audit_codes()[f.code.split(':')[1]].question
+    if template == '-':
+        return None
+    if f.code == 'stereo-audit:unknown-unit' and len(f.atoms) > 1:
+        template = 'Which relative configuration, if any, is known for sites {atoms} together?'
+    if f.code in _MISSING and f.code != 'stereo-audit:dead-waits-for' and f.because:
+        sites = _units_text(sorted(_configuration_sites(f), key=_member_key))
+        if f.code == 'stereo-audit:unknown-unit':
+            template = 'Which configuration is known for the coupled bridgeheads at {atoms}, if any?'
+    if f.code == 'stereo-audit:dead-unconfigured':
+        keys = f.group if isinstance(f.group[0], tuple) else (f.group,)
+        targets = set(_configuration_sites(f))
+        if not targets & ctx.unsigned:
+            template = 'Is the structure correct at {atoms}, or should the unsupported label {group} be removed?'
+        elif all(key[0] == STEREO_AND and targets.issuperset(ctx.stored[key]) for key in keys):
+            if len(targets) > 1:
+                template = 'Is one mixture intended for the coupled bridgeheads at {atoms} labelled {group}?'
+            else:
+                template = ('Does {group} at {atoms} mean a mixture of both configurations, '
+                            'or should the drawing or group be corrected?')
+        elif len(keys) > 1:
+            template = 'Which configuration and group should the coupled bridgeheads at {atoms} share?'
+    return template.format(atoms=sites, because=_units_text(f.because), group=_group_text(f.group))
+
+
+def _source_finding(record, atoms):
+    return Finding(record.rule, _LOG_SEVERITY[record.severity], atoms, None, (), record.message, ())
+
+
+def _recoveries(ctx, decisions, records, configurations, racemates):
+    """Only a validation repair needs confirmation. A chemist's signed AND group is already explicit."""
+    recovered = {}
+    for record, sites in records:
+        if record.rule not in _RECOVERED or not sites:
+            continue
+        x = sites[0]
+        group = ctx.stored_of.get(x)
+        if (not group or group[0] != STEREO_AND or set(ctx.stored[group]) != set(sites)
+                or x in recovered or any(s in configurations for s in sites)):
+            continue
+        i = racemates.get(x)
+        if i is None:
+            i = len(decisions)
+            decisions.append(_source_finding(record, sites)._replace(group=group))
+        recovered.update(dict.fromkeys(sites, i))
+    return recovered
+
+
+def _registration(ctx, findings):
+    """Attach source evidence to its decision. Preserve unrelated records even at one site."""
+    decisions = _combine_configurations(ctx, findings)
+    configurations, labels, descriptors, racemates = {}, {}, {}, {}
+    approximate = None
+    for i, f in enumerate(decisions):
+        if f.code == 'stereo-audit:unlabelled-sign':
+            labels.update(dict.fromkeys(f.atoms, i))
+        elif f.code.startswith('stereo-audit:cip-'):
+            descriptors.update(dict.fromkeys(f.atoms, i))
+        elif f.code == 'stereo-audit:and-single-member-racemate':
+            racemates.update(dict.fromkeys(f.atoms, i))
+        elif f.code == 'stereo-audit:identity-approximate':
+            approximate = i
+        if f.code in (*_MISSING, 'stereo-audit:sign-not-stereogenic', 'stereo-audit:dead-not-stereogenic',
+                      'stereo-audit:bridgehead-unrealisable'):
+            configurations.update(dict.fromkeys(_configuration_sites(f), i))
+
+    relevant = (r for r in ctx.molecule.log if r.rule in _PASS_THROUGH or r.rule in _HISTORY)
+    records = [(r, _record_sites(ctx, r)) for r in dict.fromkeys(relevant)]
+    # Validation can supply a sign for a mixture. An earlier wavy bond then belongs to
+    # the confirmation of that repair, even if the source record precedes it in the log.
+    recovered = _recoveries(ctx, decisions, records, configurations, racemates)
+
+    evidence, standalone = {}, {}
+    signed = {u['owners'] for u in ctx.units if u['parity'] or u['coupled_implied']}
+    wavy = {frozenset((n, m)) for n, m, code in ctx.molecule.wedges() if code == WEDGE_EITHER}
+    for record, sites in records:
+        rule = record.rule
+        x = sites[0] if sites else None
+        slots = set()
+        if rule in ('smiles:cx-relative-flag-unbacked', 'ctab:chiral-flag-ignored'):
+            slots.update(labels.values())
+            if not signed:
+                slots.update(i for i in configurations.values() if decisions[i].code in _MISSING)
+            if not slots and signed and ctx.stored:
+                continue
+        elif rule in _RECOVERED:
+            if x not in recovered:
+                continue
+            slots.add(recovered[x])
+        elif rule == _UNREALISABLE:
+            # A previous write may have logged a pair that has since been corrected.
+            slots.update(configurations[s] for s in sites if s in configurations)
+            slots.update(recovered[s] for s in sites if s in recovered)
+            if not slots:
+                continue
+        elif rule == 'stereo:identity-approximate':
+            if approximate is None:
+                continue
+            slots.add(approximate)
+        elif rule in _CONFIGURATION_RECORDS:
+            slots.update(configurations[s] for s in sites if s in configurations)
+            slots.update(recovered[s] for s in sites if s in recovered)
+            if not slots and rule == 'stereo:sign-cleared' and x in ctx.by_anchor and ctx.by_anchor[x]['coupled']:
+                continue  # a redundant cage fusion
+            # An actual either mark still contradicts the new sign. A historical source mark
+            # without a surviving drawing needs no further answer once the sign has a group.
+            still_wavy = rule == 'wedge:either-bond' and frozenset(record.atoms[-2:]) in wavy
+            if not slots and sites and signed.issuperset(sites) and rule in _RESOLVED_BY_SIGN and not still_wavy:
+                slots.update(labels[s] for s in sites if s in labels)
+                if not slots:
+                    continue
+        elif rule in ('indigo:stereo-group-converted-as-abs', 'smiles:stereo-group-refused',
+                      'ctab:stereo-group-dropped', 'mrv:stereo-group-malformed', 'sgroup:stereo-label-not-promoted',
+                      'edit:stereo-group-not-an-axis', 'pach:bond-group-unit-gone', 'enrich:group-not-taken'):
+            slots.update(labels[s] for s in sites if s in labels)
+            slots.update(configurations[s] for s in sites if s in configurations)
+        elif rule in _CIP_RECORDS:
+            if x in descriptors:
+                slots.add(descriptors[x])
+            elif x in configurations:
+                slots.add(configurations[x])
+
+        if not slots:
+            key = _source_decision(record, sites)
+            if key not in standalone:
+                standalone[key] = len(decisions)
+                decisions.append(_source_finding(record, key[1]))
+            if rule == 'stereo:sign-cleared':
+                configurations.update(dict.fromkeys(sites, standalone[key]))
+            slots.add(standalone[key])
+        severity = _LOG_SEVERITY[record.severity]
+        for i in slots:
+            if _SEVERITY_ORDER[severity] < _SEVERITY_ORDER[decisions[i].severity]:
+                decisions[i] = decisions[i]._replace(severity=severity)
+            evidence.setdefault(i, []).append(record)
+
+    out = []
+    for i, f in enumerate(decisions):
+        records = tuple(evidence.get(i, ()))
+        out.append(RegistrationFinding(*f, _question(ctx, f, records), records))
+    return out
+
+
+def audit_stereo(molecule, *, registration=False):
     """One report of what `molecule`'s stereo labels state; see `docs/stereo.rst`, Auditing labels.
 
     A reader: the molecule is not changed and `molecule.log` is not written.  `str()` and `==` are
@@ -737,35 +1245,44 @@ def audit_stereo(molecule):
     Every finding carries the code it describes and a tuple of `Fix` suggestions.  `StereoAudit.clean`
     is True when no finding is above `'info'` severity.
 
+    With `registration=True`, ask once per component about unlabelled drawn configurations.
+    Group dependent signs by the missing decision, attach contributing log records as evidence,
+    and include existing groups as alternatives. `report.questions` selects the findings to ask.
+
     Every fix and comparison is a copy of one constitution, so the whole audit runs in one
     `identity_memo()` scope: each phase combination's identity is computed once across all of them.
     """
     with identity_memo():
-        return _audit(molecule)
+        return _audit(molecule, registration)
 
 
-def _audit(molecule):
+def _audit(molecule, registration=False):
     ctx = _Context(molecule)
     bridgeheads = _bridgeheads(ctx)
     # `bridgehead-unrealisable` alone names the members of an impossible pair
     impossible = {x for f in bridgeheads if f.code == 'stereo-audit:bridgehead-unrealisable' for x in f.atoms}
     # `bridgehead-redundant-label` names the label of its whole set
     relabelled = {x for f in bridgeheads if f.code in _SET_LABEL for x in (*f.atoms, *f.because)}
-    waits = [f for f in _waits_for(ctx) if not impossible.intersection(f.atoms)]
-    waiting = {f.atoms[0] for f in waits}
+    waits = [f for f in _waits_for(ctx, registration) if not impossible.intersection(f.atoms)]
+    waiting = {x for f in waits for x in f.atoms}
     awaited = {(c,) for f in waits for c in f.because}
     out = waits + bridgeheads + _fused_strained(ctx)
-    for f in _units(ctx) + _groups(ctx):
+    excluded = impossible | waiting | relabelled
+    for f in _units(ctx, registration) + _groups(ctx, registration, excluded):
         if impossible.intersection(f.atoms):
             continue
         if f.code in _DEAD and waiting.issuperset(f.atoms):
             continue                    # replaced by `dead-waits-for`
         if f.code == 'stereo-audit:unknown-unit' and f.atoms in awaited:
             continue                    # `dead-waits-for` names it and carries its set-sign fixes
-        if f.code == 'stereo-audit:unlabelled-sign' and relabelled.intersection(f.atoms):
-            continue                    # the set's label is already reported
         out.append(f)
-    out.extend(_limits(molecule))
-    out.extend(_pass_through(molecule))
+    covered = {x for f in out if f.code == 'stereo-audit:dead-not-stereogenic' for x in f.atoms}
+    out.extend(_rejected(ctx, covered | impossible | waiting))
+    out.extend(f for f in _descriptors(ctx) if not impossible.intersection(f.atoms))
+    out.extend(_limits(ctx.molecule))
+    if registration:
+        out = _registration(ctx, out)
+    else:
+        out.extend(_pass_through(ctx.molecule))
     out.sort(key=lambda f: (_SEVERITY_ORDER[f.severity], _first(f.atoms), f.code))
     return StereoAudit(tuple(out))

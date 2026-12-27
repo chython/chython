@@ -2065,19 +2065,20 @@ Auditing labels
 ---------------
 
 ``chython.chemistry.audit_stereo(molecule)`` reports what each sign and each stereo group of a drawing
-states, as a ``StereoAudit`` of ``Finding`` records.  It is a reader: the molecule is not changed and
-``molecule.log`` is not written.  ``StereoAudit.clean`` is True when no finding is above ``info``.
+states, as a ``StereoAudit`` of ``Finding`` records. The audit leaves the molecule and its log unchanged.
+``StereoAudit.clean`` is True when no finding is above ``info``. See `Registration questions`_ for the
+optional mode that groups findings into decisions for a chemist.
 
 ========  ==============================================================================================
 Field     Content
 ========  ==============================================================================================
 code      ``stereo-audit:<code>``, or the rule of a ``read`` row of `Index of stereo log rules`_
 severity  ``error``, ``warning`` or ``info``
-atoms     the units the finding is about; an axis is its owner pair
-group     ``(kind, id)`` of the stored group concerned, a tuple of them for ``and-split``, or None
-because   the units that motivate it: a bridgehead's partners, the unit a sign waits for
+atoms     stable atom ids of the affected units, with each axis given as its owner pair
+group     ``(kind, id)`` of the stored group concerned, a tuple of groups, or None
+because   units that motivate the finding, such as the centre a sign waits for
 message   the code's template sentence, formatted
-fixes     ``Fix(action, atoms, args, preserves_meaning, result)``; ``result`` is ``str()`` of the fixed copy
+fixes     proposals of the form ``Fix(action, atoms, args, preserves_meaning, result)``
 ========  ==============================================================================================
 
 ===========================================  ========  ===============================================================
@@ -2087,7 +2088,9 @@ Code                                         Severity  Condition
                                                        units that state a configuration only together (a spiro
                                                        atom and its ring centres, an exocyclic C=C and its ring
                                                        centre) are one finding naming every member
-``stereo-audit:unlabelled-sign``             warning   a sign has no group beside AND or OR groups in its component
+``stereo-audit:unlabelled-sign``             warning   a sign has no group beside AND or OR in its component, or
+                                                       any live unlabelled sign in registration mode
+``stereo-audit:sign-not-stereogenic``        warning   a stored sign fails validation without a group label
 ``stereo-audit:dead-unconfigured``           warning   a group member has no sign
 ``stereo-audit:dead-not-stereogenic``        warning   a signed group member has one configuration
 ``stereo-audit:dead-waits-for``              warning   a sign counts only once an unsigned unit of its rings is signed
@@ -2095,7 +2098,9 @@ Code                                         Severity  Condition
 ``stereo-audit:and-single-member-racemate``  info      a single AND member states both enantiomers at the component's
                                                        sole stereogenic unit
 ``stereo-audit:and-split``                   warning   one component carries two or more AND groups
-``stereo-audit:and-absorbed``                info      another group fixes an AND group's phase; it reads as ABS
+``stereo-audit:or-split``                    warning   one component carries two or more independent OR groups
+``stereo-audit:and-absorbed``                info      another group fixes an AND group's phase so it reads as ABS
+``stereo-audit:or-absorbed``                 info      another group fixes an OR group's phase so it reads as ABS
 ``stereo-audit:meso-absolute``               info      an AND or OR group on a meso configuration; it reads as ABS
 ``stereo-audit:bridgehead-unrealisable``     error     no out,out bicycle realises the signed bridgehead pair
 ``stereo-audit:fused-strained``              warning   a trans-fused 3/6 or 4/5 bicycle: made, but strained
@@ -2103,16 +2108,21 @@ Code                                         Severity  Condition
 ``stereo-audit:bridgehead-redundant-label``  warning   a bridgehead's label is weaker than its set's: AND > OR > ABS
 ``stereo-audit:bridgehead-half-labelled``    warning   a bridgehead without the label its set carries elsewhere
 ``stereo-audit:bridgehead-merged-groups``    warning   a bridgehead's group is another of its set's kind; they merge
-``stereo-audit:identity-approximate``        info      a block of groups exceeds the labelling search limit
+``stereo-audit:cip-disagreement``            warning   a stored descriptor disagrees with the signed tetrahedron
+``stereo-audit:cip-unconfigured``            warning   a stored CIP descriptor has no configured site
+``stereo-audit:cip-unverified``              warning   the descriptor is unsupported or ranking is unresolved
+``stereo-audit:identity-approximate``        info      enhanced stereo labelling could not be proved exact
 ``stereo-audit:truncated``                   info      search budget hit; stereogenicity is over-approximated
 ===========================================  ========  ===============================================================
 
 The audit evaluates a proposed fix on a copy. A fix with ``preserves_meaning=True`` leaves ``==``,
-``hash`` and ``str()`` unchanged after ``canonicalize_stereo_groups()`` on both copies. The audit
-itself applies no fix to the input. For an unlabelled sign it offers ABS and the lowest free
-id in each of AND and OR. A kind with all 63 ids occupied has no new group available.
+``hash`` and ``str()`` unchanged after ``canonicalize_stereo_groups()`` on both copies. This requires
+exact searches before and after editing. It establishes equivalence under Chython's identity
+rules. Only the chemist can confirm the intended registration. For an unlabelled sign the ordinary
+audit offers ABS and the lowest free id in each of AND and OR. A kind with all 63 ids occupied
+has no new group available.
 
-One fact is named by one finding:
+The audit avoids reporting the same constraint twice.
 
 =========================================  ===================================================================
 Finding                                    Suppresses on the same units
@@ -2127,9 +2137,9 @@ bridgehead set
 =========================================  ===================================================================
 
 A read-time record in ``molecule.log`` passes through, without fixes, when its rule is a ``read`` row of
-`Index of stereo log rules`_; any other record, such as ``smiles:cx-label-bad-index``, does not.
+`Index of stereo log rules`_. Other records, such as ``smiles:cx-label-bad-index``, are excluded.
 ``stereo:bridgehead-unrealisable`` is the audit's own ``bridgehead-unrealisable``.  Records passed through
-are never suppressed.
+are kept individually in the ordinary audit.
 
 2,6-Dimethylspiro[3.3]heptane (CID 21304360) with signed terminals and an unsigned centre: each terminal
 sign counts only once the centre is signed.  Signing it is the fix.
@@ -2155,184 +2165,210 @@ sign counts only once the centre is signed.  Signing it is the fix.
     clean
 
 
+Registration questions
+~~~~~~~~~~~~~~~~~~~~~~
+
+Use ``audit_stereo(molecule, registration=True)`` on the original drawing, before
+``validate_stereo()``, ``assign_cip()`` or ``canonicalize_stereo_groups()`` can change it.
+The audit leaves both the molecule and its log alone. Each ``RegistrationFinding``
+has the seven fields above and two more.
+
+* ``question`` gives the chemist a decision to make. It is ``None`` for observations
+  that need no answer.
+* ``evidence`` holds the original ``LogRecord`` objects that explain this decision.
+  Their ``atoms`` follow a call to ``remap()`` on the molecule. Their text quotes
+  the original input. A report is a snapshot taken at the time of the audit.
+
+Show ``report.questions`` to the chemist with the affected sites highlighted.
+This selects findings that have a question. A missing configuration can have
+``info`` severity, so ``report.clean`` alone cannot establish that registration is
+complete. Check the search limits in ``report.findings`` even when there are no
+questions. ``identity-approximate`` concerns the canonical enhanced stereo labels.
+``truncated`` concerns perception of stereogenic units. Either calls for review
+before relying on a proposed equivalence.
+
+A component with drawn, unlabelled configurations gets **one question**, even
+if it has no other labels or has only ABS labels. An axis is one site. The
+example contains two such components and a sodium ion.
+
+.. testcode::
+
+    from chython.chemistry import audit_stereo
+
+    drawing = smiles('C[C@H](O)C/C=C/C.C[C@@H](F)CC.[Na+]')
+    print(audit_stereo(drawing).findings)
+    report = audit_stereo(drawing, registration=True)
+    print([f.atoms for f in report.questions])
+    print(report.questions[0].question)
+
+.. testoutput::
+
+    ()
+    [(2, (5, 6)), (9,)]
+    How should the configurations at 2, 5-6 be grouped as absolute (ABS), relative (OR), or a mixture (AND)?
+
+Ask which sites belong together. ABS fixes a configuration. OR describes one
+member of a set with a known relative configuration. AND describes a mixture.
+Members of a group invert together. Separate groups can vary independently.
+A split across two groups can be intentional. Merging them changes which
+combinations are possible, including for members on other fragments.
+
+A proposal to set a group applies to the listed sites together. It can use
+an existing live group on this component or the lowest free id of the requested
+kind. Even an inactive label reserves its id. If the chemist identifies different
+subsets, label each subset as specified. Re-audit after an edit before choosing
+another group id. Two independent proposals can name the same free id.
+For an unsigned set of coupled bridgeheads the registration audit offers the
+sign on a labelled member first. A sign on that member determines its partners.
+
+Here the chemist confirms that site 5 belongs to the existing mixture at site 2.
+
+.. testcode::
+
+    from chython.core import STEREO_AND
+
+    original = smiles('C[C@H](O)C[C@@H](N)C |&4:1|')
+    prompt, = audit_stereo(original, registration=True).questions
+    print([fix.args for fix in prompt.fixes])
+    edited = original.copy()
+    edited.set_stereo_group(5, STEREO_AND, 4)
+    print(edited.stereo_groups())
+    print(audit_stereo(edited, registration=True).questions)
+
+.. testoutput::
+
+    [('ABS',), ('AND', 1), ('OR', 1), ('AND', 4)]
+    {(3, 4): [2, 5]}
+    ()
+
+A missing configuration and its causes are one decision. For the spiro compound
+above both terminal signs depend on the same centre. On butan-2-ol the wavy
+bond, an unsigned centre and its AND label all concern one site. A single
+unsigned AND member can mean both configurations. Confirm the intent before
+removing it. Both signs give the same mixture, so only one encoding is listed.
+
+.. testcode::
+
+    waiting, = audit_stereo(spiro, registration=True).questions
+    print(waiting.atoms, waiting.because)
+    alcohol = smiles('CC(O)CC |w:1.0,&1:1|')
+    report = audit_stereo(alcohol, registration=True)
+    prompt, = report.questions
+    print(prompt.question)
+    print([r.rule for r in prompt.evidence])
+    print([fix.action for fix in prompt.fixes])
+    print(alcohol.parity_of(2))
+
+.. testoutput::
+
+    (2, 7) (4,)
+    Does &1 at 2 mean a mixture of both configurations, or should the drawing or group be corrected?
+    ['smiles:cx-wavy-bond']
+    ['set-sign', 'drop-label']
+    0
+
+The audit compares a stated tetrahedral CIP descriptor with a fresh assignment
+on a copy. Case matters. The centre of pentane-2,3,4-triol below has descriptor
+``s``. The input claims ``S``. The chemist must decide which statement to correct.
+A claim without a sign cannot determine that sign for the assistant. Bond
+descriptors and other unsupported assignments require manual verification.
+
+.. testcode::
+
+    from json import dumps
+
+    triol = smiles('C[C@H](O)[C@H](O)[C@H](O)C {A1=S;A3=S;A5=R}')
+    report = audit_stereo(triol, registration=True)
+    prompt, = report.questions
+    print(prompt.code, prompt.atoms)
+    print(prompt.message)
+    print(triol.atom_cips()[4])
+    payload = dumps(report.as_dict(include_fixes=False))
+
+.. testoutput::
+
+    stereo-audit:cip-disagreement (4,)
+    stated CIP descriptor S at 4 disagrees with the computed s
+    S
+
+Use ``report.as_dict(include_fixes=False)`` for a first pass in an assistant.
+It preserves the field names, questions and evidence in JSON and omits the
+``fixes`` field. Read ``prompt.fixes`` for the decision under discussion.
+``report.as_dict()`` includes previews for every finding, which can require
+additional canonicalization on highly symmetric structures.
+
+Use ``code``, ``atoms``, ``group``, ``because`` and the structured evidence to route a
+decision. The same site can have two independent problems, such as conflicting
+group assignments and a CIP disagreement. Several malformed configuration
+fields at one site require one check of the source. Each distinct record
+appears once in the evidence for that question, with the strongest severity
+on the finding. A discarded CXSMILES wedge identifies its narrow end, so
+wedges on separate centres explain separate questions. Invalid references
+with no identifiable site are collected by the decision they require. Check
+their evidence against the original drawing before assigning a target.
+
+Registration includes stereo losses and conflicts recorded during import,
+editing, enrichment and validation. Writer diagnostics belong to the
+particular export.
+
+Group numbers are local to a file. During enrichment two AND or OR declarations
+agree when they name the same kind and the same set of sites. A change from AND
+to OR needs confirmation, even when both sources draw the same configuration.
+
+.. testcode::
+
+    target = smiles('C[C@H](O)CC |&1:1|')
+    target.enrich_from(smiles('C[C@H](O)CC |&5:1|'))
+    print(audit_stereo(target, registration=True).questions)
+    target.enrich_from(smiles('C[C@H](O)CC |o4:1|'))
+    prompt, = audit_stereo(target, registration=True).questions
+    print(prompt.code, prompt.question)
+    print(target.stereo_groups())
+
+.. testoutput::
+
+    ()
+    enrich:group-not-taken Which enhanced stereo group should apply at 2?
+    {(3, 1): [2]}
+
+A ``set-sign`` argument is a parity in the molecule's reference frame. Never
+choose the first proposal on behalf of the chemist. Show the alternatives and
+allow an explicitly unknown configuration to remain unknown. The audit holds
+no conversation state. Store a chemist's confirmation of an unknown configuration
+with the registration record so the same drawing need not prompt again.
+Use ``fix.atoms`` for the edit. They name the missing centre of a spiro compound
+and every affected member of a group spanning multiple fragments.
+``clear-stereo`` clears a rejected sign and its label together. ``fix.result``
+is a canonical SMILES preview. Apply the confirmed change to a copy of the
+original to retain its atom ids, coordinates, descriptors and log.
+
+
 The names a caller sees in the log
 -----------------------------------
 
-Two destinations, and which one a record reaches follows from who produced it: a reader, a writer and
-``depict`` take a ``log=`` list and record into that, while a seal has no such argument and records into
-``molecule.log``.
+Read a record's ``rule`` and ``atoms`` to identify a problem. The message
+describes the input, including any repair. The ``stage`` field on the molecule
+identifies the operation that produced the record. See the
+`Index of stereo log rules`_ for the names and severities.
 
-On write, in the writer's ``log=`` list, what a format cannot spell and what is written instead:
+* A reader attaches its records to ``molecule.log`` and can also return them
+  through ``log=``. During registration read the molecule's log once. An
+  import from another toolkit uses the ``interop`` stage.
+* Editing and validation record changes on the molecule. When an edit moves
+  the anchor of an axis, the group follows its owners. If the new anchor
+  already has a group, the original label stays at its former atom.
+* A format writer, toolkit export or depiction reports to its own ``log=``.
+  InChI and pach record losses on the molecule. These describe a specific
+  output and do not request a change to the source drawing.
 
-=============================================  ==========================================================
-Rule                                           When
-=============================================  ==========================================================
-``v2000:enhanced-stereo-not-written``          V2000 write; the molecule carries any live group, ABS
-                                               included: the chiral flag is not an ABS label
-``sgroup:stereo-label-dead``                   V2000 or V3000 write; a ``STEREOLABEL`` data record none
-                                               of whose atoms or bonds is a configured stereogenic unit
-                                               is not written
-``v3000:collection-split``                     V3000 write (AND and OR only -- ABS never splits);
-                                               one collection holds both atom-spelled and bond-spelled
-                                               members, so its bond half is written under a free id;
-                                               when all 63 ids of the kind are taken both halves keep
-                                               the id and read back as one collection
-``v3000:collection-axis-unspelled``            V3000 write; no chain joins an axis member's owners,
-                                               so it is named by the lower one as an atom
-``smiles:stereo-group-axis-ambiguous``         CXSMILES write; both owners of an axis own a second
-                                               stereo element, so the one index written for it names
-                                               no single element; written on the lower owner anyway
-``v2000:unlabelled-sign-flag``                 V2000 write; chiral flag 1 is written for a configuration
-``v3000:unlabelled-sign-flag``                 in no collection, which other readers take as ABS; INFO
-=============================================  ==========================================================
+A ``STEREOLABEL`` data field may supply a collection on read. Explicit
+collections take precedence. Repeated declarations of the same membership
+need no confirmation. A conflict with a data label or a chiral flag still
+merits review. The normalized data label folds letter case and cannot verify
+a case-sensitive CIP descriptor. ``clean_stereo_groups()`` removes **all**
+memberships, including those promoted from labels, and keeps the parities.
 
-Two records come from an edit session, in ``molecule.log``, and neither drops a collection:
-
-=============================================  ==========================================================
-Rule                                           When
-=============================================  ==========================================================
-``edit:stereo-group-not-an-axis``              a group is stated on a pair no unit owns; the byte is
-                                               kept as a label on the lower atom
-``edit:stereo-group-anchor-taken``             the seal re-anchored a unit that carries a group onto an
-                                               atom already stating one; the byte keeps the atom it is
-                                               on as a label for the original collection, while the
-                                               axis is still spelled under the collection that was
-                                               already at the new anchor
-=============================================  ==========================================================
-
-A byte otherwise follows its unit through the seal: an edit that re-anchors an axis -- breaking the
-ring double bond at a biaryl pivot frees that pivot, and the axis moves to it -- moves the
-collection with it.  On this clean path the unit is identified by its owners, so an atom owning two
-units retains the right collection for each.
-
-Three records come from an answer rather than an edit, in ``molecule.log``:
-
-=============================================  ==========================================================
-Rule                                           When
-=============================================  ==========================================================
-``stereo:identity-approximate``                ``canonicalize_stereo_groups()`` needed a fallback
-                                               for a block. ``identity_approximate`` is True
-``stereo:bridgehead-unrealisable``             an identity, SMILES or InChI write (LOST), once;
-                                               two coupled bridgeheads
-                                               carry signs no out,out bicycle realises, so both read
-                                               as unknown; ``validate_stereo()`` clearing them
-``stereo:bridgehead-racemate``                 ``validate_stereo(recover_racemate=True)`` (REPAIRED);
-                                               such a pair read as the racemate
-``stereo:racemate-unsigned``                   ``validate_stereo()`` (REPAIRED); an unsigned unit alone
-                                               in an AND group given a sign
-``inchi:enhanced-stereo-not-stated``           an InChI write (LOST); an AND or OR member's sign is not
-                                               written, the rest come from the least labelling, so
-                                               equal molecules write one InChI
-``inchi:stereo-kind-not-represented``          an InChI write (LOST); a configured helix or planar unit
-                                               has no InChI layer and is omitted
-=============================================  ==========================================================
-
-On V3000 read, where the collection block is parsed:
-
-=============================================  ==========================================================
-Rule                                           When
-=============================================  ==========================================================
-``v3000:collection-unknown``                   a collection name that is not an ``MDLV30/STE*`` tag
-``v3000:collection-no-group``                  a numbered tag with no number, read as group 1
-``v3000:collection-wrong-object``              an atom collection carrying ``BONDS=``, or the reverse
-``v3000:collection-atom-ref``                  an atom index the CTAB does not have
-``v3000:collection-bond-ref``                  a bond index the CTAB does not have
-``v3000:collection-group-renumbered``          an id above 63, renumbered to the lowest free id
-``v3000:collection-group-dropped``             an id above 63 with all 63 ids of its kind taken
-``v3000:collection-namespaces-merged``         V3000 read; ``STERACn`` and ``STEBRACn`` share an id,
-                                               so the bond one is read under a free id; when all 63
-                                               ids of the kind are taken the two are read as one
-                                               collection
-``v3000:collection-duplicate-member``          an atom or bond in two collections; the first keeps it
-``v3000:collection-member-unconfigured``       a member the drawing leaves unconfigured; the membership
-                                               is kept; INFO
-``v3000:chiral-flag-contradicts-collection``   chiral flag 1 beside a ``STERAC`` or ``STEREL``
-                                               collection; the collections are kept; INFO
-``ctab:chiral-flag-ignored``                   V2000 or V3000 read; chiral flag 1 and a configuration in
-                                               no collection, which is stored without an ABS label; INFO
-``ctab:stereo-out-of-range``                   a collection references an atom position past the block
-``ctab:stereo-group-dropped``                  the setter refused the entry -- an invalid kind or
-                                               group id, or a bond group whose two atom ids are equal;
-                                               a pair no unit owns is **kept** as a label at the lower
-                                               atom, not dropped, and logged
-                                               ``edit:stereo-group-not-an-axis`` instead
-=============================================  ==========================================================
-
-On CXSMILES read, records the group field produces:
-
-=============================================  ==========================================================
-Rule                                           When
-=============================================  ==========================================================
-``smiles:stereo-group-malformed``              the group field cannot be parsed
-``smiles:stereo-group-empty``                  the group names no atom
-``smiles:stereo-group-bad-index``              the group names an out-of-range atom
-``smiles:stereo-group-duplicate``              the group assigns one atom twice
-``smiles:stereo-group-renumbered``             the id is outside 1..63, 0 included, renumbered to the
-                                               lowest free id
-``smiles:stereo-group-refused``                the setter refused the group or the axis already has
-                                               a different group at its midpoint
-=============================================  ==========================================================
-
-On read, a drawing or a string mark that states no configuration leaves the element unset.  Each is
-LOST unless marked:
-
-=============================================  ==========================================================
-Rule                                           When
-=============================================  ==========================================================
-``wedge:either-bond``                          an either (wavy) bond at a centre, on a double bond or at
-                                               its terminal; it wins over 3D coordinates and the atom
-                                               parity field
-``wedge:drawing-field-disagree``               the drawing and the atom parity field disagree, or an
-                                               either bond unsets a centre the field configures
-``wedge:same-side-substituents``               both substituents of a double-bond terminal drawn on one
-                                               side (IUPAC ST-4.1)
-``wedge:ambiguous-drawing``                    turning one drawn bond by 5 degrees inverts the sign
-``wedge:on-double-bond``                       an up or down wedge on a double bond that is neither at a
-                                               tetrahedral centre nor at an atropisomer pivot
-``wedge:hash-between-centres``                 a hashed bond joins two centres (IUPAC ST-0.5); read at
-                                               its narrow end; INFO
-``wedge:3d-wedge-overridden``                  in 3D, a wedge reads the opposite of the coordinates,
-                                               which win
-``wedge:atropisomer-unsupported-mark``         an axis wedge on the pivot bond or on an ortho
-                                               substituent, not on a ring bond at a pivot (IUPAC ST-1.7)
-``wedge:helix-contradictory``                  the wedges at the two ends of a helix state both senses
-``wedge:hapto-not-bonded``                     in 3D, an atom of another component sits over a
-                                               five-membered ring's face with no bond to state it
-``ctab:dimensionality-mismatch``               the header's ``2D``/``3D`` stamp disagrees with the z
-                                               coordinates; INFO
-``smiles:stereo-same-side``                    two ``/`` or ``\`` marks put both substituents of one
-                                               terminal on one side
-``smiles:cx-wavy-bond``                        a ``w:`` mark overrides a sign at the named atom or
-                                               on an axial cumulene containing it
-``smiles:cx-cis-trans-unknown``                a double bond named by ``ctu:``, or with a ``w:`` terminal
-``smiles:cx-wavy-bad-index``                   ``w:`` names an atom the string does not have
-``smiles:cx-ctu-bad-index``                    ``ctu:`` names a bond the string does not have
-``smiles:cx-wedge-not-applied``                a ``wU:``/``wD:`` wedge that names no atropisomer axis,
-                                               helix or planar unit, or any wedge in a tail that carries
-                                               coordinates
-``smiles:cx-wedge-bad-index``                  ``wU:``/``wD:`` names an atom or a bond the string does
-                                               not have
-``smiles:cx-wedge-contradictory``              the wedges on one axis or helix state both configurations
-=============================================  ==========================================================
-
-A ``STEREOLABEL`` promotion is a seal-time repair rather than a parse, so its two records land in
-``molecule.log``:
-
-=============================================  ==========================================================
-Rule                                           When
-=============================================  ==========================================================
-``sgroup:stereo-label-promoted``               a label named a collection and the record stated none, so
-                                               the collection was created from it
-``sgroup:stereo-label-not-promoted``           the label was read and left as data: the record already
-                                               states a collection, or the word names none (``E``, ``&``),
-                                               or the labelled atom carries no configuration for a
-                                               membership to be about
-=============================================  ==========================================================
-
-``clean_stereo_groups()`` drops every membership and keeps every parity, which is the call for a caller who
-wants the configurations a promotion found and not the partition it inferred.
-
-The MRV sample carries an axis through a format whose member list is atom-only:
+MRV names group members by atom. The axis below survives a round trip.
 
 .. testcode::
 
@@ -2352,13 +2388,19 @@ The MRV sample carries an axis through a format whose member list is atom-only:
 Index of stereo log rules
 -------------------------
 
-Every stereo record ``chython/`` emits.  A ``read`` record goes to the reader's ``log=`` list and to
-``molecule.log`` at stage ``read``; a ``write`` record goes only to the writer's ``log=``; a ``depict``
-record goes to depict's ``log=``; every other stage is a ``molecule.log`` stage.
+The ordinary audit includes the ``read`` rows. Registration also consults
+stereo losses, conflicts and repairs in the molecule's history. Successful
+transfers, routine relabelling and output diagnostics need no registration
+question. The ``write``, ``export`` and ``depict`` rows refer to the caller's
+output log.
 
 ==============================================  ================  =============  =======================================
 Rule                                            Severity          Stage          When
 ==============================================  ================  =============  =======================================
+``smiles:stereo-field-malformed``               LOST              read           an invalid wedge, unknown geometry or
+                                                                                 axial configuration field
+``smiles:stored-stereo-invalid``                LOST              read           an invalid or repeated
+                                                                                 ``chythonStereo`` property
 ``smiles:stereo-unknown``                       LOST              read           ``@?``: no state for a stated but
                                                                                  unresolved sign
 ``smiles:chiral-class-unsupported``             LOST              read           unsupported class, invalid index or
@@ -2386,14 +2428,15 @@ Rule                                            Severity          Stage         
                                                                                  as one
 ``smiles:ring-bond-dir-conflict``               REPAIRED          read           a ring closure with opposite
                                                                                  directions; the opening wins
-``smiles:cx-wavy-bond``                         LOST              read           ``w:`` overrides a sign at the named
-                                                                                 atom or on its cumulene axis
-``smiles:cx-wavy-bad-index``                    LOST              read           ``w:`` names an atom the string does
-                                                                                 not have
-``smiles:cx-cis-trans-unknown``                 LOST              read           a double bond named by ``ctu:`` or with
-                                                                                 a ``w:`` terminal
+``smiles:cx-wavy-bond``                         LOST              read           ``w:`` leaves an atom or cumulene axis
+                                                                                 explicitly unknown
+``smiles:cx-wavy-bad-index``                    LOST              read           ``w:`` names no bond of the given atom
+``smiles:cx-cis-trans-unknown``                 LOST              read           ``ctu:`` names a chain bond or ``w:``
+                                                                                 names a terminal
 ``smiles:cx-ctu-bad-index``                     LOST              read           ``ctu:`` names a bond the string does
                                                                                  not have
+``smiles:cx-ctu-not-applied``                   LOST              read           ``ctu:`` names a bond outside any
+                                                                                 cis/trans unit
 ``smiles:cx-wedge-not-applied``                 LOST              read           a ``wU:``/``wD:`` naming no axial-like
                                                                                  unit, or beside coordinates
 ``smiles:cx-wedge-bad-index``                   LOST              read           ``wU:``/``wD:`` names a missing atom or
@@ -2402,23 +2445,25 @@ Rule                                            Severity          Stage         
                                                                                  both senses
 ``smiles:cx-relative-flag-redundant``           INFO              read           an ``r`` flag beside a group that
                                                                                  already states it
-``smiles:cx-relative-flag-unbacked``            LOST              read           an ``r`` flag with no group; signs
-                                                                                 stored absolute
+``smiles:cx-relative-flag-unbacked``            LOST              read           an ``r`` flag without a relative group.
+                                                                                 No group is inferred
 ``smiles:stereo-group-malformed``               LOST              read           the group field cannot be parsed
 ``smiles:stereo-group-empty``                   INFO              read           a group naming no atom
 ``smiles:stereo-group-bad-index``               LOST              read           a group naming an out-of-range atom
-``smiles:stereo-group-duplicate``               LOST              read           one atom assigned twice
+``smiles:stereo-group-duplicate``               LOST              read           two groups name the same atom or axis.
+                                                                                 The first is kept
 ``smiles:stereo-group-renumbered``              REPAIRED          read           an id outside 1..63, renumbered
-``smiles:stereo-group-refused``                 LOST              read           setter refusal or conflicting groups
-                                                                                 on one axis
+``smiles:stereo-group-refused``                 LOST              read           the setter refused a group
 ``smiles:cip-field-malformed``                  LOST              read           a ``{...}`` CIP field that cannot be
                                                                                  parsed
 ``smiles:cip-field-bad-descriptor``             LOST              read           a CIP field naming no descriptor
 ``smiles:cip-undetermined``                     INFO              read           a CIP field stating no determination
 ``smiles:cip-bad-index``                        LOST              read           a CIP field naming a missing atom
-``smiles:cip-duplicate``                        LOST              read           two descriptors for one atom; the first
-                                                                                 is kept
-``smiles:cip-refused``                          LOST              read           a descriptor the atom cannot store
+``smiles:cip-duplicate``                        LOST              read           two descriptors for one atom or bond.
+                                                                                 The first is kept
+``smiles:cip-refused``                          LOST              read           a descriptor the site cannot store
+``smiles:brace-axis-duplicate``                 LOST              read           conflicting configurations on one axis.
+                                                                                 The first is kept
 ``smiles:brace-axis-not-a-unit``                LOST              read           a ``{...}`` ``C<i>,<j>=`` axis configuration on
                                                                                  a bond that is no atropisomer axis
 ``smiles:brace-bond-not-a-bond``                LOST              read           a ``{...}`` ``B<i>,<j>=`` descriptor on atoms
@@ -2430,36 +2475,74 @@ Rule                                            Severity          Stage         
                                                                                  planar sign
 ``smiles:stereo-not-stereogenic``               INFO              write          a parity on a unit that is not
                                                                                  stereogenic
-``smiles:stereo-group-axis-ambiguous``          LOST              write          an axis whose owners each own a second
-                                                                                 unit
+``smiles:stereo-group-dead``                    INFO              write          an ineffective membership omitted from
+                                                                                 CXSMILES
+``smiles:stereo-group-axis-ambiguous``          LOST              write          both owners also own another unit. The
+                                                                                 lower one names the axis
 ``inchi:stereo-kind-not-represented``           LOST              inchi          a configured helix or planar unit
 ``inchi:enhanced-stereo-not-stated``            LOST              inchi          an AND or OR member, whose sign is not
                                                                                  stated
-``stereo:bridgehead-unrealisable``              LOST              stereo         coupled bridgehead signs no bicycle
-                                                                                 realises; once
-``stereo:bridgehead-racemate``                  REPAIRED          stereo         such a pair read as the racemate
+``stereo:bridgehead-unrealisable``              LOST              stereo         incompatible signs read as unknown or
+                                                                                 cleared by validation
+``stereo:bridgehead-racemate``                  REPAIRED          stereo         validation recovered an impossible set
+                                                                                 as a racemate
 ``stereo:racemate-unsigned``                    REPAIRED          stereo         an unsigned AND singleton given a sign
-``stereo:identity-approximate``                 INFO              stereo         the rewrite: a group block past the search
+``stereo:sign-cleared``                         REPAIRED          stereo         validation cleared an unsupported sign
+``stereo:identity-approximate``                 INFO              stereo         a coupled block exceeded the exact
+                                                                                 labelling budget
 ``stereo-groups:dead``                          INFO              stereo-groups  a member stating no configuration,
                                                                                  dropped
 ``stereo-groups:not-stereogenic``               INFO              stereo-groups  a parity on a non-stereogenic unit,
                                                                                  dropped
 ``stereo-groups:relabelled``                    INFO              stereo-groups  a member moved to its least label
-``stereo-groups:phase``                         INFO              stereo-groups  an AND group inverted into its
-                                                                                 canonical phase
+``stereo-groups:phase``                         INFO              stereo-groups  a sign changed during canonicalization
 ``stereo-groups:wedge-dropped``                 INFO              stereo-groups  a wedge on an unconfigured unit
 ``stereo-groups:cip-dropped``                   INFO              stereo-groups  the new phase no longer supports the
                                                                                  descriptor
-``edit:stereo-group-not-an-axis``               REPAIRED          edit           a group on a pair no unit owns, kept as
-                                                                                 a label
-``edit:stereo-group-anchor-taken``              LOST              edit           a re-anchored unit lands on an atom
-                                                                                 with a group
+``edit:stereo-group-not-an-axis``               REPAIRED          edit           a pair owns no unit. Its group stays on
+                                                                                 the lower atom
+``edit:stereo-group-anchor-taken``              LOST              edit           an axis moved to an occupied anchor.
+                                                                                 Its old label stays in place
 ``container:cip-dropped``                       LOST              edit:cip       an edit invalidated stored descriptors
+``container:bond-group-bits-dropped``           LOST              read           obsolete bond flags ignored in a binary
+                                                                                 record
+``cip:assigned``                                INFO              cip            number of descriptors computed
+``cip:undecided``                               REFUSED           cip            ranking cannot resolve the site
+``cip:disagreed``                               REPAIRED          cip            a computed letter replaced a
+                                                                                 conflicting claim
+``cip:dropped``                                 LOST              cip            a claim lost its supporting
+                                                                                 configuration
+``isomers:amidine-ez``                          INFO              isomers        standardization dropped E/Z on a
+                                                                                 mobile amidine C=N bond
+``enrich:symmetry-unresolved``                  REFUSED           enrich         symmetry leaves more than one possible
+                                                                                 target for a transfer
+``enrich:no-unit-here``                         LOST              enrich         the source unit has no counterpart
+``enrich:frame-mismatch``                       LOST              enrich         source directions cannot be mapped
+``enrich:parity-conflict``                      INFO              enrich         the target kept its configuration
+                                                                                 despite disagreement
+``enrich:parity-overridden``                    REPAIRED          enrich         the source replaced a conflicting
+                                                                                 configuration
+``enrich:parity-cleared``                       LOST              enrich         a conflict cleared the configuration
+``enrich:group-not-taken``                      INFO or LOST      enrich         a membership conflicts or no group id
+                                                                                 is free
+``enrich:parity-borrowed``                      REPAIRED          enrich         a missing configuration copied from the
+                                                                                 source
+``enrich:group-borrowed``                       REPAIRED          enrich         a group copied from the source
+``enrich:layout-borrowed``                      REPAIRED          enrich         layout transferred, with the number of
+                                                                                 old wedges removed
+``pach:stereo-unit-gone``                       LOST              pach           a decoded sign has no matching unit
+``pach:bond-group-unit-gone``                   LOST              pach           a decoded axis group kept on the lower
+                                                                                 atom
+``pach:cip-lost``                               LOST              pach           output omitted a descriptor
+``pach:stereo-lost``                            LOST              pach           output omitted a configuration
+``pach:stereo-groups-lost``                     LOST              pach           output omitted enhanced stereo
+``pach:wedge-lost``                             LOST              pach           output omitted a wedge
 ``ctab:wedge-dropped``                          LOST              read           a wedge the setter refused
 ``ctab:configuration-out-of-range``             LOST              read           a stated configuration naming a missing
                                                                                  atom
-``ctab:stereo-out-of-range``                    INFO              read           a collection naming a missing atom
-``ctab:stereo-group-dropped``                   LOST              read           a collection entry the setter refused
+``ctab:stereo-out-of-range``                    LOST              read           a collection naming a missing atom
+``ctab:stereo-group-dropped``                   LOST              read           the setter refused an entry or a unit
+                                                                                 already has a conflicting group
 ``ctab:chiral-flag-ignored``                    INFO              read           chiral flag 1 with no collection; not
                                                                                  read as ABS
 ``ctab:dimensionality-mismatch``                INFO              read           the ``2D``/``3D`` stamp disagrees with
@@ -2482,34 +2565,42 @@ Rule                                            Severity          Stage         
 ``v3000:collection-bond-ref``                   LOST              read           a missing bond index
 ``v3000:collection-group-renumbered``           REPAIRED          read           an id above 63, renumbered
 ``v3000:collection-group-dropped``              LOST              read           an id above 63 with every id taken
-``v3000:collection-namespaces-merged``          REPAIRED or LOST  read           atom and bond collections sharing an
-                                                                                 id; LOST when no id is free
-``v3000:collection-duplicate-member``           LOST              read           a member of two collections
+``v3000:collection-namespaces-merged``          REPAIRED or LOST  read           an atom and a bond group share an id.
+                                                                                 The latter moves to a free id or the
+                                                                                 two groups coalesce
+``v3000:collection-duplicate-member``           LOST              read           two collections name one unit. The
+                                                                                 first is kept in file order
 ``v3000:collection-member-unconfigured``        INFO              read           a member the drawing leaves unset
 ``sgroup:stereo-label-promoted``                REPAIRED          read           a ``STEREOLABEL`` became a collection
-``sgroup:stereo-label-not-promoted``            INFO or LOST      read           a ``STEREOLABEL`` left as data; LOST
-                                                                                 when its word names nothing
-``v2000:enhanced-stereo-not-written``           LOST              write          V2000 cannot state a group
+``sgroup:stereo-label-conflict``                LOST              read           conflicting labels on the same site.
+                                                                                 The first is kept
+``sgroup:stereo-label-not-promoted``            INFO or LOST      read           an explicit group wins or the label
+                                                                                 cannot supply a membership
+``v2000:enhanced-stereo-not-written``           LOST              write          V2000 omits groups including ABS. The
+                                                                                 chiral flag cannot encode them
 ``v2000:unlabelled-sign-flag``                  INFO              write          chiral flag 1 for signs in no
                                                                                  collection
 ``v3000:unlabelled-sign-flag``                  INFO              write          chiral flag 1 for signs in no
                                                                                  collection
-``v3000:collection-split``                      LOST              write          one collection with atom and bond
-                                                                                 members
+``v3000:collection-split``                      LOST              write          mixed AND or OR collection. Bond
+                                                                                 members use a free id if available
 ``v3000:collection-axis-unspelled``             REPAIRED          write          an axis named by its lower owner as an
                                                                                  atom
 ``sgroup:stereo-label-dead``                    INFO              write          a ``STEREOLABEL`` on no configured unit
-``wedge:either-bond``                           LOST              read           an either (wavy) bond
-``wedge:drawing-field-disagree``                REFUSED           read           the drawing and a stated field disagree
+``wedge:either-bond``                           LOST              read           an either bond overrides geometry or a
+                                                                                 parity field
+``wedge:drawing-field-disagree``                REFUSED           read           a drawn sign or either mark conflicts
+                                                                                 with a stated field
 ``wedge:reanchored``                            REPAIRED          read           a wedge re-anchored at its wide end
 ``wedge:3d-wedge-overridden``                   LOST              read           in 3D a wedge contradicts the
                                                                                  coordinates
 ``wedge:no-coords-read``                        INFO              read           wedges and no coordinates; the parity
                                                                                  field is read
-``wedge:hash-between-centres``                  INFO              read           a hash joining two centres; read at its
-                                                                                 narrow end
+``wedge:hash-between-centres``                  INFO              read           a hash between two centres read at its
+                                                                                 narrow end (IUPAC ST-0.5)
 ``wedge:non-stereogenic``                       LOST              read           a wedge on a non-stereogenic centre
-``wedge:on-double-bond``                        LOST              read           a wedge on a double bond
+``wedge:on-double-bond``                        LOST              read           an up or down wedge away from a centre
+                                                                                 or atropisomer pivot
 ``wedge:undrawn-directions``                    LOST              read           a centre with too many undrawn
                                                                                  directions
 ``wedge:ambiguous-drawing``                     LOST              read           a 5 degree turn of one bond inverts the
@@ -2518,8 +2609,8 @@ Rule                                            Severity          Stage         
                                                                                  bonds leave open
 ``wedge:degenerate-geometry``                   LOST              read           a degenerate layout of any kind
 ``wedge:collinear``                             LOST              read           a collinear double-bond layout
-``wedge:same-side-substituents``                LOST              read           both substituents of a terminal on one
-                                                                                 side
+``wedge:same-side-substituents``                LOST              read           both substituents on one side of a
+                                                                                 terminal (IUPAC ST-4.1)
 ``wedge:no-partner-terminal``                   LOST              read           the double bond partner terminal not
                                                                                  found
 ``wedge:bad-letter``                            LOST              read           a stated configuration letter that is
@@ -2538,8 +2629,8 @@ Rule                                            Severity          Stage         
 ``wedge:atropisomer-both-pivots``               LOST              read           wedges on both pivots
 ``wedge:atropisomer-same-direction``            LOST              read           both ring bonds of one pivot wedged
                                                                                  alike
-``wedge:atropisomer-unsupported-mark``          LOST              read           an axis wedge not on a ring bond at a
-                                                                                 pivot
+``wedge:atropisomer-unsupported-mark``          LOST              read           a wedge outside the pivot's ring bonds
+                                                                                 (IUPAC ST-1.7)
 ``wedge:helix-contradictory``                   LOST              read           the helix-end wedges state both senses
 ``wedge:hapto-not-bonded``                      LOST              read           in 3D an unbonded atom over a five-ring
                                                                                  face
@@ -2554,29 +2645,74 @@ Rule                                            Severity          Stage         
 ``wedge:ring-bond-wedge``                       INFO              write          centres wedged only on a ring bond
 ``wedge:crowded``                               INFO              write          centres sharing an atom with another
                                                                                  wedge
-``cml:atom-parity-bad-value``                   LOST              read           ``atomParity`` not a number
+``cml:atom-parity-bad-value``                   LOST              read           nonnumeric or nonfinite ``atomParity``
 ``cml:atom-parity-wrong-ref-count``             LOST              read           ``atomRefs4`` not four atoms
 ``cml:atom-parity-unknown-atom``                LOST              read           ``atomParity`` naming a missing atom
 ``cml:atom-parity-phantom-twice``               LOST              read           the phantom direction named twice
+``cml:atom-parity-wrong-frame``                 LOST              read           repeated or incorrect ligand references
+``cml:atom-parity-conflict``                    LOST              read           opposite signs in the same frame
 ``cml:bond-stereo-empty``                       LOST              read           an empty ``bondStereo``
 ``cml:bond-stereo-unknown-letter``              LOST              read           a ``bondStereo`` letter not modelled
 ``cml:bond-stereo-unknown-convention``          LOST              read           a ``bondStereo`` dictionary not read
 ``cml:bond-stereo-convention-value-bad``        LOST              read           a convention value not 0, 1, 3, 4 or 6
-``cml:bond-stereo-cis-or-trans-unknown``        LOST              read           "cis or trans, unknown which"
+``cml:bond-stereo-cis-or-trans-unknown``        LOST              read           MDL code 3 on a non-double bond
 ``cml:bond-stereo-wrong-ref-count``             LOST              read           a cis/trans ``bondStereo`` not over
                                                                                  four atoms
 ``cml:bond-stereo-unknown-atom``                LOST              read           a cis/trans ``bondStereo`` naming a
                                                                                  missing atom
 ``cml:atom-parity-unwritable``                  LOST              write          a centre whose bonds name fewer than
                                                                                  four atoms
+``mrv:stereo-group-malformed``                  LOST              read           an invalid ``mrvStereoGroup`` token
 ``mrv:bond-stereo-empty``                       LOST              read           an empty ``bondStereo``
 ``mrv:bond-stereo-bad-letter``                  LOST              read           a letter not W, H, C or T
 ``mrv:bond-stereo-bad-value``                   LOST              read           a convention value not a number
 ``mrv:bond-stereo-bad-code``                    LOST              read           a convention value not 0, 1, 3, 4 or 6
 ``mrv:bond-stereo-foreign-dict``                LOST              read           a ``bondStereo`` dictionary not read
-``mrv:bond-stereo-cis-trans-unknown``           LOST              read           "cis or trans, unknown which"
+``mrv:bond-stereo-cis-trans-unknown``           LOST              read           MDL code 3 on a non-double bond
+``cdx:stereo-groups-exhausted``                 LOST              read           an extra group joined group 63
+``cdx:bond-stereo-group-unwritten``             LOST              write          no atom can name an axis membership
+``polymers:enhanced-stereo-not-written``        LOST              write          HELM omits enhanced stereo
 ``mmcif:chem-comp-stereo``                      LOST              read           ``_chem_comp_bond`` stereo rows, not
                                                                                  modelled
+``rdkit:chiral-tag-unsupported``                LOST              interop        a non-tetrahedral chiral tag
+``rdkit:stereo-refs-missing``                   LOST              interop        missing reference atoms for a bond
+``rdkit:cis-trans-unknown``                     LOST              interop        an explicitly unknown bond geometry
+``rdkit:bond-stereo-unsupported``               LOST              interop        an unsupported bond stereo tag
+``rdkit:stereo-not-placeable``                  LOST              interop        a configuration cannot be mapped to a
+                                                                                 unit
+``rdkit:stereo-group-unsupported``              LOST              interop        an unsupported group kind
+``rdkit:stereo-group-renumbered``               INFO              interop        a group id was reassigned
+``rdkit:stereo-group-overflow``                 LOST              interop        no id free for a group
+``rdkit:stereo-group-duplicate``                LOST              interop        a second group on the same unit
+``rdkit:stereo-group-unresolved``               LOST              interop        a bond group names no axis
+``cdk:stereo-element-no-equivalent``            LOST              interop        an unsupported stereo element
+``cdk:stereo-element-read-error``               LOST              interop        a stereo element could not be read
+``cdk:tetrahedral-not-placeable``               LOST              interop        a tetrahedral frame cannot be mapped
+``cdk:cis-trans-not-placeable``                 LOST              interop        a bond frame cannot be mapped
+``cdk:allene-not-placeable``                    LOST              interop        an allene frame cannot be mapped
+``indigo:tetrahedral-unit-not-found``           LOST              interop        no matching tetrahedral unit
+``indigo:tetrahedral-pyramid-invalid``          LOST              interop        the pyramid disagrees with the unit's
+                                                                                 references
+``indigo:stereo-group-converted-as-abs``        LOST              interop        the sign survives without its AND or OR
+                                                                                 group
+``indigo:cis-trans-not-importable``             LOST              interop        bond geometry cannot be imported
+``openbabel:tetrahedral-not-placeable``         LOST              interop        a tetrahedral frame cannot be mapped
+``openbabel:cis-trans-not-placeable``           LOST              interop        a bond frame cannot be mapped
+``cdk:stereo-kind-not-representable``           LOST              export         a unit has no CDK representation
+``cdk:cis-trans-frame-not-found``               LOST              export         a bond frame cannot be built
+``cdk:cis-trans-framing-bond-absent``           LOST              export         a framing bond is missing
+``cdk:cis-trans-config-not-readable``           LOST              export         parity cannot be read in CDK's frame
+``cdpkit:stereo-kind-not-representable``        LOST              export         a unit has no CDPKit representation
+``cdpkit:cis-trans-frame-not-found``            LOST              export         a bond frame cannot be built
+``cdpkit:cis-trans-bond-not-found``             LOST              export         the double bond is missing
+``cdpkit:cis-trans-config-not-readable``        LOST              export         parity cannot be read in CDPKit's frame
+``indigo:stereo-kind-not-representable``        LOST              export         a unit has no Indigo representation
+``indigo:cis-trans-requires-coordinates``       LOST              export         geometry requires a 2D layout
+``openbabel:stereo-kind-not-representable``     LOST              export         a unit has no Open Babel representation
+``openbabel:cis-trans-frame-not-found``         LOST              export         a bond frame cannot be built
+``openbabel:allene-not-representable``          LOST              export         an allene configuration omitted
+``clean2d:cis-trans-inverted``                  LOST              clean2d        the new layout depicts the opposite
+                                                                                 bond configuration
 ``depict:rewedged``                             INFO              depict         a stored wedge reads the other sign in
                                                                                  this layout
 ``depict:unwedged``                             INFO              depict         no wedge could be drawn for a centre
@@ -2586,7 +2722,7 @@ Rule                                            Severity          Stage         
                                                                                  drawn crossed
 ==============================================  ================  =============  =======================================
 
-Five families of log records are documented with the pass that emits them.
+Five families of records have further details on the pages for the corresponding operations.
 
 ==================================  ===============  ================
 Rules                               Stage            Page

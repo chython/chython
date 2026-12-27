@@ -1232,14 +1232,15 @@ def test_the_absolute_collection_a_descriptor_implies_is_written_and_is_identity
 def test_the_cx_relative_flag_is_a_loss_only_where_it_stands_alone():
     # `r` carries no atom list. Beside an `&`/`o` group it restates the group -- the output is
     # byte-identical to the same string without it -- and alone it is the only statement that the
-    # centres are relative, which this arena stores absolute.
+    # centres are relative. No enhanced stereo membership is inferred from it.
     log = []
     mol = read_smiles('C[C@H](O)[C@H](N)C |&1:1,3,r|', log)
     assert format(mol, '') == format(read_smiles('C[C@H](O)[C@H](N)C |&1:1,3|'), '')
     assert len(log) == 1 and log[0].rule == 'smiles:cx-relative-flag-redundant'
     assert log[0].severity == 'info'
     log = []
-    read_smiles('C[C@H](O)[C@H](N)C |r|', log)
+    mol = read_smiles('C[C@H](O)[C@H](N)C |r|', log)
+    assert not mol.stereo_groups()
     assert len(log) == 1 and log[0].rule == 'smiles:cx-relative-flag-unbacked'
     assert log[0].severity == 'lost'
 

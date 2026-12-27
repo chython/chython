@@ -956,12 +956,13 @@ cdef int _pach3_apply_stereo(MoleculeContainer mol, const unsigned char *data, P
                 mol._log_event('pach:stereo-unit-gone', 'pach',
                                'stereo record %d states a tetrahedral centre at atom %d, which anchors no '
                                'stereo unit of that kind in this molecule; the configuration was dropped'
-                               % (k, atoms[slot0].n), mc_lost())
+                               % (k, atoms[slot0].n), mc_lost(), (atoms[slot0].n,))
             else:
                 mol._log_event('pach:stereo-unit-gone', 'pach',
                                'stereo record %d states %s over atoms %d and %d, which anchor no stereo '
                                'unit of that kind in this molecule; the configuration was dropped'
-                               % (k, smi_kind_name(<uint8_t> kind), atoms[slot0].n, atoms[slot2].n), mc_lost())
+                               % (k, smi_kind_name(<uint8_t> kind), atoms[slot0].n, atoms[slot2].n),
+                               mc_lost(), (atoms[slot0].n, atoms[slot2].n))
             continue
         if u.n_refs != 4:
             # The encoder's twin, and unreachable for the same reason: `_stereo.pxi`'s "WHY N==4 IS THE
@@ -1313,7 +1314,8 @@ cdef tuple _pach3_decode(const unsigned char *data, Py_ssize_t length):
                 anchor = a1 if a1 < a2 else a2
                 mol._log_event('pach:bond-group-unit-gone', 'pach',
                                'bond-group entry %d names atoms %d and %d, which own no stereo unit in this '
-                               'record; it was kept as a group on atom %d' % (k, a1, a2, anchor), mc_lost())
+                               'record. It was kept as a group on atom %d' % (k, a1 + 1, a2 + 1, anchor + 1),
+                               mc_lost(), (a1 + 1, a2 + 1))
             elif structure_stereo_groups(mol._structure)[anchor]:
                 problems.append('bond-group entry %d repeats the unit at atom %d; the repeat was '
                                 'dropped' % (k, anchor))

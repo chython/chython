@@ -23,7 +23,7 @@ every one here sits beside one on the same construct's content.  And a round tri
 two halves agree, so every codec is also checked against MRV's literal attribute text.
 """
 
-from pytest import raises
+from pytest import mark, raises
 
 from .._dialect import dialect, read_xml, sniff
 from .._errors import MalformedXml, UnsupportedXml
@@ -31,6 +31,7 @@ from .._mrv import MRV_NS, parse_mrv, read_mrv, record_from_molecule, write_mrv
 from .._tree import parse_xml
 from ...ctfile import mol
 from ...ctfile._ctab import WEDGE_DOWN, WEDGE_UP
+from ....chemistry import audit_stereo
 from ....core import read_smiles, write_smiles
 from ....core.wedge import wedges_for_write
 
@@ -271,6 +272,37 @@ def test_a_modelled_atom_attribute_is_not_named_by_the_engine():
         '<atom id="a1" elementType="C" mrvStereoGroup="and1"/>')), log=log)
     assert mol.atom_count == 1
     assert log == [], log
+
+
+@mark.parametrize('column', [True, False])
+@mark.parametrize('token, rule', [
+    ('unknown', 'mrv:stereo-group-malformed'),
+    ('and-1', 'mrv:stereo-group-malformed'),
+    ('or0', 'ctab:stereo-group-dropped'),
+    ('and' + '7' * 100, 'ctab:stereo-group-dropped'),
+])
+def test_invalid_group_is_evidence_for_the_affected_site(column, token, rule):
+    if column:
+        atoms = (f'<atomArray atomID="a b c d" elementType="C C C C" '
+                 f'mrvStereoGroup="0 {token} - 0"/>')
+    else:
+        atoms = _atoms(*(f'<atom id="{name}" elementType="C" mrvStereoGroup="{group}"/>'
+                         for name, group in zip('abcd', ('', token, '-', '0'))))
+    bonds = ('<bondArray><bond atomRefs2="a b" order="1"/><bond atomRefs2="b c" order="2">'
+             '<bondStereo>T</bondStereo></bond><bond atomRefs2="c d" order="1"/></bondArray>')
+    mol, = read_mrv(_wrap(atoms + bonds))
+    assert mol.atom_count == 4 and mol.parity_of(2) and not mol.stereo_groups()
+    [record] = mol.log
+    assert (record.rule, record.atoms) == (rule, (2,))
+    [f] = audit_stereo(mol, registration=True).questions
+    assert f.code == 'stereo-audit:unlabelled-sign' and f.atoms == ((2, 3),) and f.evidence == (record,)
+
+
+def test_stereo_group_column_survives_writing_the_intermediate_record():
+    atoms = '<atomArray atomID="a b c d" elementType="C C C C" mrvStereoGroup="0 And1 - abs"/>'
+    record, = parse_mrv(_wrap(atoms))
+    again, = read_mrv(write_mrv(record))
+    assert again.stereo_groups() == {(3, 1): [2], (1, 0): [4]} and not again.log
 
 
 def test_the_gui_selection_flag_is_ignored_rather_than_reported():
@@ -778,9 +810,7 @@ def test_a_bond_stereo_in_a_dictionary_this_reader_has_not_read_applies_nothing(
 def test_a_malformed_bond_stereo_value_costs_the_descriptor_and_not_the_bond():
     """An unnumbered ``conventionValue``, a number outside MDL's set, and an empty element.
 
-    All three are the file being broken rather than a feature we lack, so all three are unprefixed and
-    the bond survives.  ``3`` is the one value in MDL's own set with no field here, so it is the armed
-    opposite: prefixed, because the construct is real.
+    All three leave the bond intact. MDL code 3 is defined only for a double bond.
     """
     for child in ('<bondStereo convention="MDL" conventionValue="x"/>',
                   '<bondStereo convention="MDL" conventionValue="7"/>',

@@ -145,9 +145,8 @@ def canonicalize(molecule: MoleculeContainer, *, fix_tautomers: bool = True,
     #    hides a bond order behind an aromatic one.  A cis/trans sign on a double bond an alternating
     #    cycle can move states which Kekule form was drawn, not the compound's geometry, and it enters
     #    `canonical_bytes` whether or not the unit is stereogenic -- so the two bond-shift drawings of
-    #    1,2-dimethylcyclooctatetraene keep two keys until it is gone.  The report is not recorded: the
-    #    parities it names are the reader's own input and `validate_stereo()` returns them to a caller
-    #    that wants them.  A coupled bridgehead set signed as no bicycle is built is cleared, or with
+    #    1,2-dimethylcyclooctatetraene keep two keys until it is gone. Validation records the cleared
+    #    sites in the molecule log. A coupled bridgehead set signed as no bicycle is built is cleared, or with
     #    `recover_racemate` read as the racemate its drawer most likely meant.
     molecule.validate_stereo(recover_racemate=recover_racemate)
 

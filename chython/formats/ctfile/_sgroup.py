@@ -624,16 +624,20 @@ def promote_stereo_labels(molecule, log=None):
     anything else          Logged, not promoted.  ``&`` occurs and is not a configuration
     ===================== ==========================================================================
 
-    :param log: a list to append reports to.  One line per label, promoted or not.
+    Repeated declarations are harmless. If two labels compete for a site, keep the
+    first and report the conflict. The original DAT records survive either way.
+
+    :param log: a list to append reports to, one per distinct declaration.
     """
     log = [] if log is None else log
     labels = stereo_labels(molecule)
     if not labels:
         return False
 
-    used = {group for _, group in molecule.stereo_groups() if group}
-    plan = []
-    for atoms, bonds, label, relative in labels:
+    existing = molecule.stereo_groups()
+    used = {group for kind, group in existing if kind == STEREO_AND}
+    plan, claimed = [], {}
+    for atoms, bonds, label, relative in dict.fromkeys(labels):
         word = ('*' if relative else '') + label
         if not atoms:
             log.append(LogRecord('sgroup:stereo-label-not-promoted', (),
@@ -646,13 +650,27 @@ def promote_stereo_labels(molecule, log=None):
                                  f'STEREOLABEL {word!r} is not a word that names a collection, so it is '
                                  f'kept as the data label it is and nothing was promoted', LOST))
             continue
+        configured = tuple(dict.fromkeys(n for n in atoms if molecule.parity_of(n)))
         stated = [n for n in atoms if molecule.stereo_group_of(n) != (STEREO_UNSPECIFIED, 0)]
+        # Check DAT claims against each other even when a collection already covers them.
+        statement = kind, label, frozenset(configured)
+        overlap = tuple(n for n in configured if n in claimed)
+        if overlap:
+            if any(claimed[n] != statement for n in overlap):
+                log.append(LogRecord('sgroup:stereo-label-conflict', configured,
+                                     f'STEREOLABEL {word!r} conflicts with an earlier label on atom(s) '
+                                     f'{list(overlap)}. The earlier label is kept', LOST))
+            continue
         if stated:
+            claimed.update(dict.fromkeys(configured, statement))
+            key = molecule.stereo_group_of(stated[0])
+            if (key[0] == kind and (kind == STEREO_ABS or len(configured) == len(existing[key]))
+                    and configured and set(configured).issubset(existing[key])):
+                continue
             log.append(LogRecord('sgroup:stereo-label-not-promoted', tuple(atoms),
                                  f'STEREOLABEL {word!r} not promoted: the record states a collection on '
                                  f'atom(s) {stated}, which is the partition', INFO))
             continue
-        configured = [n for n in atoms if molecule.parity_of(n)]
         if not configured:
             log.append(LogRecord('sgroup:stereo-label-not-promoted', tuple(atoms),
                                  f'STEREOLABEL {word!r} not promoted: no atom it references carries a '
@@ -660,11 +678,17 @@ def promote_stereo_labels(molecule, log=None):
                                  f'configuration that does not exist', LOST))
             continue
         if kind == STEREO_AND:
-            group = next(i for i in range(1, MAX_STEREO_GROUP + 1) if i not in used)
+            group = next((i for i in range(1, MAX_STEREO_GROUP + 1) if i not in used), None)
+            if group is None:
+                log.append(LogRecord('sgroup:stereo-label-not-promoted', configured,
+                                     f'STEREOLABEL {word!r} not promoted. All {MAX_STEREO_GROUP} AND '
+                                     f'group ids are in use', LOST))
+                continue
             used.add(group)
         else:
             group = 0
-        plan.append((tuple(configured), kind, group, word))
+        claimed.update(dict.fromkeys(configured, statement))
+        plan.append((configured, kind, group, word))
 
     if not plan:
         return False

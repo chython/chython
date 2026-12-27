@@ -181,6 +181,14 @@ class Log(list):
         for r in records:
             self.append(r)
 
+    def _remap_atoms(self, mapping):
+        """Keep structured targets on the relabelled molecule. Messages quote the original input."""
+        for i, record in enumerate(self):
+            if record.atoms:
+                atoms = tuple(mapping.get(n, n) for n in record.atoms)
+                if atoms != record.atoms:
+                    self[i] = record._replace(atoms=atoms)
+
     def record(self, message, atoms=(), *, severity=INFO, rule=''):
         """Emit one record in the current stage.  The shape a new pass should reach for."""
         self.append(LogRecord(rule or self._rule, tuple(atoms), message, severity,
