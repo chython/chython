@@ -1316,10 +1316,9 @@ exercises the intramolecular one.
 A mobile hydrogen is one row
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-A template is matched against every drawing of its inputs' mobile hydrogens -- ``mol.isomer_forms()``, the
-placements ``standardize_isomers()`` chooses between: the N-H of an azole, of a Kekule lactam system, and the
-C=N of an amidine or guanidine.  So the row on an azole N-H alkylates either nitrogen of 3-methylpyrazole,
-and no row exists for "the other nitrogen".  A product built from a re-drawn input gets its mobile hydrogens
+A template is matched against the hydrogen placements returned by ``mol.isomer_forms()`` for rings,
+amidines and guanidines. Up to 16 forms are offered with charges fixed. This lets one azole N-H
+alkylation row react at either nitrogen of 3-methylpyrazole. The product gets its mobile hydrogens
 back where ``canonicalize()`` puts them.
 
 .. testcode::
@@ -1861,9 +1860,9 @@ Loose relaxes the configuration and **nothing else**.  The hydrogen counts, the 
 every bond order are still what a component has to reproduce, so a constitutional mismatch comes back
 unexplained under either setting.
 
-**The tautomer walk is the last.**  A record draws whichever tautomer its author chose, and ``canonicalize()``
-does not settle every one -- a demethylation builds the 2-hydroxypyrimidine and the record draws the
-pyrimidinone.  The third walk compares components with the bond orders dropped and lets **one** hydrogen move
+**The tautomer walk comes last.** Demethylating dimedone methyl enol ether gives a stabilized enol,
+which ``canonicalize()`` preserves. The record can draw the diketone instead.
+The third walk compares components with the bond orders dropped and lets **one** hydrogen move
 2, 4 or 6 bonds onto or off an N, O or S, the 1,3-, 1,5- and 1,7-shifts; the heavy atoms, their bonds, the
 charges and the hydrogen total still have to agree.  Two hydrogens moved at once is a reaction at another
 site -- the imine reduced where the row reduced the ester -- and a carbon-to-carbon step is not a tautomer,
@@ -1872,9 +1871,9 @@ so both stay a mismatch.  The log says
 
 .. testcode::
 
-    rxn = smiles('COc1ncc2c(n1)CCCC2=O.Br>>O=C1NC2=C(C=N1)C(=O)CCC2')
+    rxn = smiles('COC1=CC(=O)CC(C)(C)C1>>O=C1CC(=O)CC(C)(C)C1')
 
-    assert rxn.reconstruct_mapping() == ('deprotect:phenol_methyl',)
+    assert rxn.reconstruct_mapping() == ('deprotect:enol_methyl',)
     assert [r.rule for r in rxn.log if r.rule == 'reconstruct:tautomer'] == ['reconstruct:tautomer']
 
 ``reconstruct:stereo-mismatch`` is one ``INFO`` line naming every site where the two sides disagree, in

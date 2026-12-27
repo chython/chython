@@ -16,42 +16,26 @@
 #  You should have received a copy of the GNU Lesser General Public License
 #  along with this program; if not, see <https://www.gnu.org/licenses/>.
 #
-"""Canonical placement of a mobile hydrogen or charge over a conjugated nitrogen system.
+"""Canonical placement of mobile hydrogens and charges in conjugated nitrogen systems.
 
-The shift `standardize()`'s local rules cannot see -- the two N-H forms of 4-methylimidazole are one
-compound, and both kekulise, so there is nothing to repair and only a choice to make the same way
-whichever form arrived.  Placements are ranked in a placement-stripped frame (`_ranks`), proved by the
-kekuliser rather than scored (`_admissible`), and decided per system (`_choose`).
+* Exocyclic imines share N-H donors with the conjugated rings and chains they connect.
+  `_choose_imines` finds the bond orders for each hydrogen distribution and favours aromatic rings.
+* Aromatic rings and conjugated rings stored in Kekule form use the same placement algorithm.
+  `_aromatized` spells lactams aromatic on a copy and `_ring_orders` recovers their bond orders.
+* Amidines and guanidines outside these rings include partially saturated cyclic amidines.
+  `_amidine_systems` joins units sharing a nitrogen, which can accept only one double bond.
 
-A charge is mobile on all three shapes and in both signs: which nitrogen of an imidazolium holds the `+`,
-or which one of a guanidide holds the `-`, is a fact about the spelling.  Hydrogen and charge are dealt
-SEPARATELY, since the two do not always travel together -- 1-methylimidazolium is `Cn1cc[nH+]c1` and
-`C[n+]1cc[nH]c1` for the one ion, its substituted nitrogen taking the charge and never the hydrogen.  Net
-charge is `neutralize()`'s and no placement here creates or destroys one.
-
-Three shapes carry a mobile hydrogen, and only the first is aromatic:
-
-* an **aromatic** ring system -- pyrazole, imidazole, the purines.  `_sites`.
-* a **kekule** ring system that is conjugated but stored with alternating orders, which is how a
-  lactam is stored: `thiele()` refuses to aromatise a pyridone, deliberately, so `4-methylpyrimidin-2-one`
-  arrives as `CC1=CC=NC(=O)N1` or `CC1=NC(=O)NC=C1` and no aromatic bond is anywhere in it.  Rather
-  than a second placement algorithm these systems are *spelled* aromatic on a working copy
-  (`_aromatized`), decided by the one above, and kekulised back -- so the same canonical order answers
-  both, which two algorithms could not promise.
-* an **amidine** or **guanidine**, where the hydrogen moves between the nitrogens of one sp2 carbon
-  and the C=N moves with it.  No ring, so no kekuliser: which nitrogen may take the double bond is a
-  closed-form question about its valence (`_amidines`).  Units sharing a nitrogen -- a biguanide's
-  bridge -- are one placement problem, since that nitrogen may accept one C=N and not two
-  (`_amidine_systems`).
-
-What is deliberately *not* here: moving a hydrogen from oxygen or sulfur onto nitrogen.  An enol and
-its ketone are not two valid spellings of one drawing, they are a drawing to repair, and the repair is
-a `tautomer` row in `standardize_groups.tsv` with a `why` -- which is why this module logs `INFO` and
-never `REPAIRED`.
+Ring and amidine placements use a common ranking with mobile hydrogens, charges and bond orders
+removed. Hydrogen and charge can move independently. In 1-methylimidazolium (`Cn1cc[nH+]c1` or
+`C[n+]1cc[nH]c1`) the substituted nitrogen may take the charge alone. Each placement preserves the
+formula and net charge. Local tautomer repairs are rows of `standardize_groups.tsv`.
 """
 from collections.abc import Iterable, Sequence
 from itertools import combinations, product
 from math import comb
+from ._implicit import check_valence
+from ._kekule_form import _stated
+from ._protomers import _dipolar_nitrogen
 from ..core import INFO, LOST, AutomorphismBudgetExceeded, LogRecord, MoleculeContainer, recording
 
 
@@ -90,10 +74,9 @@ _FORMS_MAX = 16
 def _sites(molecule: MoleculeContainer) -> list[int]:
     """Every atom whose hydrogen or charge the ring decides.
 
-    A non-radical N, P or As carrying at most one unit of charge, with exactly two aromatic bonds and at
-    most one hydrogen -- nothing in the graph says whether it donates its lone pair.  A non-aromatic bond
-    has already decided the question, and an atom holding its hydrogen explicitly is not a site either,
-    which `implicify_hydrogens()` converts to this spelling first.
+    A non-radical N, P or As carrying at most one unit of charge and exactly two aromatic bonds.
+    A fused ion may be drawn with both hydrogens on one [nH2+]. It can supply both to the search,
+    which puts at most one on each two-coordinate site. Explicit hydrogens stay on their atoms.
 
     Cationic as well as anionic: which nitrogen of an imidazolium carries the `+` is a fact about the
     spelling and not about the ion, so it is as mobile as the hydrogen beside it.  A SUBSTITUTED nitrogen
@@ -110,10 +93,12 @@ def _sites(molecule: MoleculeContainer) -> list[int]:
         if molecule.charge_of(n) not in (-1, 0, 1):
             continue
         h = molecule.implicit_h_of(n)
-        if h is None or h > 1:
-            continue                      # an unknown count is not a placement anybody may choose
+        if h is None:
+            continue
         orders = [molecule.order_of(n, m) for m in molecule.neighbors_of(n)]
         if orders.count(4) != 2 or any(o not in (1, 4) for o in orders):
+            continue
+        if h > 1 and not (h == 2 and len(orders) == 2 and molecule.element_of(n) == 7 and molecule.charge_of(n) == 1):
             continue
         out.append(n)
     return out
@@ -222,10 +207,19 @@ def _deal(sites: tuple[int, ...], states: tuple[tuple, ...]):
             yield {**{n: state for n in chosen}, **tail}
 
 
+def _valid_placement(work: MoleculeContainer, expected: dict[int, tuple[int, int]]) -> bool:
+    """The localised trial must carry the requested H and charges at valid valences.
+
+    A matching alone can leave a two-coordinate [N+] or three bonds on [NH-]. An unrelated
+    component with a valence error does not disqualify this placement.
+    """
+    return (all((work.implicit_h_of(n), work.charge_of(n)) == state for n, state in expected.items())
+            and not any(n in expected for n, _ in check_valence(work)))
+
+
 def _admissible(molecule: MoleculeContainer, group: list[int],
                 placement: dict[int, tuple[int, int]]) -> int | None:
-    """How many bonds `thiele()` writes aromatic under this placement, or `None` when it gives no Kekule
-    form for this group.  The kekuliser is the oracle.
+    """How many bonds `thiele()` writes aromatic, or `None` when the placement has no valid Kekule form.
 
     This group's systems and not the whole molecule's: one ring nobody can kekulise (`c1cccc1`) would
     otherwise make every placement of every other ring inadmissible.
@@ -248,7 +242,7 @@ def _admissible(molecule: MoleculeContainer, group: list[int],
     # that follows the atom order would place the hydrogen by the atom order
     if any(members.intersection(system) for system in work.kekule(canonical=True).unresolved):
         return None
-    if any((work.implicit_h_of(n), work.charge_of(n)) != state for n, state in placement.items()):
+    if not _valid_placement(work, placement):
         return None
     work.thiele()
     return work.aromatic_bond_count
@@ -350,13 +344,22 @@ def _choose(molecule: MoleculeContainer, group: list[int], ranks: dict[int, int]
 # ---------------------------------------------------------------------------------------------------
 
 def _ring_systems(molecule: MoleculeContainer) -> list[tuple[frozenset[int], tuple[tuple[int, int], ...]]]:
-    """Fused ring systems as `(atoms, ring bonds)`, one per component of the ring-bond graph.
+    """Ring systems as `(atoms, ring bonds)` after cutting the saturated carbons.
 
-    Built from `sssr` rather than from `bond_in_ring`, because a system is exactly what shares a ring
-    bond: two rings joined at one spiro atom are two systems and must be decided as two.
+    A fused saturated ring can put a C=N outside a conjugated cycle. Recompute cycles after the cut
+    so only the pyridine of tetrahydronaphthyridine remains. A partially saturated cyclic amidine
+    with no such cycle is then placed by the amidine pass.
     """
+    rings = molecule.sssr
+    members = {n for ring in rings for n in ring}
+    saturated = {n for n in members if molecule.element_of(n) == 6 and molecule.hybridization_of(n) == 1}
+    if saturated:
+        if len(rings) == 1 or len(members) - len(saturated) < 3:
+            return []
+        rings = molecule.substructure(members - saturated).sssr
+
     adjacency: dict[int, set] = {}
-    for ring in molecule.sssr:
+    for ring in rings:
         for i, a in enumerate(ring):
             b = ring[i - 1]
             adjacency.setdefault(a, set()).add(b)
@@ -375,25 +378,25 @@ def _ring_systems(molecule: MoleculeContainer) -> list[tuple[frozenset[int], tup
                 if w not in seen:
                     seen.add(w)
                     stack.append(w)
-        out.append((frozenset(atoms),
-                    tuple(sorted((a, b) for a in atoms for b in adjacency[a] if a < b))))
+        system = frozenset(atoms)
+        if _conjugated(molecule, system):
+            out.append((system, tuple(sorted((a, b) for a in atoms for b in adjacency[a] if a < b))))
     return out
 
 
 def _conjugated(molecule: MoleculeContainer, atoms: frozenset[int]) -> bool:
     """Is every atom of this system sp2, holding either one double bond or a lone pair?
 
-    The gate that keeps this module out of tautomerism it has no business doing.  One sp3 carbon and the
-    whole system is refused, so cyclohexa-2,4-dien-1-one never becomes phenol and barbituric acid never
-    loses the hydrogens on its CH2 -- both of which an aromatic spelling would quietly do.  Read on the
-    kekule form, where a double bond still means what it says.
+    Conjugation is invariant under an N-H shift. Requiring a C=C instead would switch a triazinone
+    between the ring and amidine passes according to which tautomer arrived. A saturated carbon is
+    never part of the matching, so barbituric acid keeps its CH2.
 
     An atom already carrying an aromatic bond is passed over: it belongs to an aromatic system, whose
     own gates are `_sites`, and its valence bookkeeping is the one `kekule()` owns.  That is what lets a
     part-aromatic fused system -- guanine's imidazole beside its pyrimidinone -- be decided as one.
     """
     for n in atoms:
-        if molecule.charge_of(n) or molecule.radical_of(n):
+        if molecule.radical_of(n):
             return False
         h = molecule.implicit_h_of(n)
         if h is None:
@@ -401,6 +404,12 @@ def _conjugated(molecule: MoleculeContainer, atoms: frozenset[int]) -> bool:
         orders = [molecule.order_of(n, m) for m in molecule.neighbors_of(n)]
         if any(o not in (1, 2, 4) for o in orders):
             return False                  # a triple or a dative bond is not this shape
+        if molecule.charge_of(n):
+            # A substituted pyridinium participates in the matching with its charge fixed.
+            if (molecule.charge_of(n) == 1 and molecule.element_of(n) == 7 and not h and len(orders) == 3
+                    and (4 in orders or orders.count(2) == 1)):
+                continue
+            return False
         if 4 in orders:
             continue
         element = molecule.element_of(n)
@@ -419,52 +428,51 @@ def _conjugated(molecule: MoleculeContainer, atoms: frozenset[int]) -> bool:
     return True
 
 
-def _aromatized(molecule: MoleculeContainer):
+def _aromatized(molecule: MoleculeContainer, rings):
     """A working copy with every eligible kekule ring system spelled aromatic.
 
-    Returns `(copy, systems)`, `systems` being `(atoms, the bonds rewritten)` per system taken, or
+    Returns `(copy, systems)` with `(atoms, ring bonds, was partly aromatic)` per system, or
     `(None, ())` when none qualifies.  Systems are taken one at a time and each is verified before it is
     kept: the aromatic spelling has to kekulise back and has to leave every hydrogen count where it was.
     A system the core cannot carry that way is skipped, never forced -- and skipping one does not cost
     the others.
     """
     candidates = []
-    for atoms, bonds in _ring_systems(molecule):
+    for atoms, bonds in rings:
         rewrite = tuple(b for b in bonds if molecule.order_of(*b) != 4)
-        if not rewrite or not _conjugated(molecule, atoms):
+        if not rewrite:
             continue
         if sum(molecule.element_of(n) in _MOBILE and len(tuple(molecule.neighbors_of(n))) == 2
                for n in atoms) < 2:
             continue                       # one candidate nitrogen is one placement; there is no choice
-        candidates.append((atoms, rewrite))
+        candidates.append((atoms, bonds, rewrite))
     if not candidates:
         return None, ()
 
-    hydrogens = {n: molecule.implicit_h_of(n) for n in molecule.atom_numbers}
     work = molecule.copy()
     taken = []
-    for atoms, rewrite in candidates:
+    for atoms, bonds, rewrite in candidates:
         probe = work.copy()
+        expected = {n: (molecule.implicit_h_of(n), molecule.charge_of(n)) for n in atoms}
         with probe.edit():
             for u, v in rewrite:
                 probe.set_order(u, v, 4)
-            for n in atoms:
-                probe.set_hydrogens(n, hydrogens[n])
+            for n, (h, _) in expected.items():
+                probe.set_hydrogens(n, h)
         # the count is restored explicitly above and re-read here: an aromatic pnictogen whose class the
         # ring decides answers `unknown`, and an unknown is not a placement anybody may choose.
         check = probe.copy()
         if check.kekule().unresolved:
             continue
-        if any(check.implicit_h_of(n) != hydrogens[n] for n in atoms):
+        if not _valid_placement(check, expected):
             continue
         work = probe
-        taken.append((atoms, rewrite))
+        taken.append((atoms, bonds, len(bonds) != len(rewrite)))
     return (work, tuple(taken)) if taken else (None, ())
 
 
 # ---------------------------------------------------------------------------------------------------
-# The amidines and guanidines.  No ring, so no kekuliser: which nitrogen may hold the double bond is a
-# closed-form question about its valence.  Units sharing a nitrogen are decided together.
+# Amidines and guanidines outside the conjugated rings, and imines sharing a hydrogen with a ring.
 # ---------------------------------------------------------------------------------------------------
 
 def _amidine_carbon(molecule: MoleculeContainer, n: int, ring_path: frozenset[int]) -> bool:
@@ -497,7 +505,7 @@ def _amidine_carbon(molecule: MoleculeContainer, n: int, ring_path: frozenset[in
 
 
 def _amidine_site(molecule: MoleculeContainer, n: int, carbon: int, carbons: set[int],
-                  ring_path: frozenset[int]) -> bool:
+                  excluded: frozenset[int]) -> bool:
     """A nitrogen whose hydrogen count is decided by whether it takes this carbon's double bond.
 
     Non-radical, carrying at most one unit of charge, at most three heavy neighbours, and no multiple bond
@@ -513,14 +521,24 @@ def _amidine_site(molecule: MoleculeContainer, n: int, carbon: int, carbons: set
     would make metformin's site set depend on where its `+` was drawn.  Four heavy neighbours is the count
     that decides, holding neither hydrogen nor double bond under any charge in range.
     """
-    if molecule.element_of(n) != 7 or n in ring_path:
+    if molecule.element_of(n) != 7 or n in excluded:
         return False
-    if molecule.charge_of(n) not in (-1, 0, 1) or molecule.radical_of(n):
+    charge = molecule.charge_of(n)
+    if charge not in (-1, 0, 1) or molecule.radical_of(n):
         return False
-    if molecule.implicit_h_of(n) is None:
+    if molecule.implicit_h_of(n) is None or molecule.hybridization_of(n) not in (1, 2):
+        # In particular, neither a triple bond nor the two C=N bonds of C=[N+]=C can be reassigned.
         return False
     neighbors = tuple(molecule.neighbors_of(n))
     if len(neighbors) > 3 or molecule.order_of(n, carbon) not in (1, 2):
+        return False
+    # A configured C=N-O retains its oxime geometry even on an amidine carbon.
+    if (molecule.order_of(n, carbon) == 2 and (molecule.parity_of(n) or molecule.parity_of(carbon))
+            and any(molecule.element_of(m) == 8 for m in neighbors)):
+        return False
+    # Adjacent opposite charges in an azide, nitrile imine or nitrone belong to the dipole.
+    # A single N-N bond in R-[N-]-[N+]#N does not make the first nitrogen an amidine site.
+    if charge and _dipolar_nitrogen(molecule, n):
         return False
     return all(molecule.order_of(n, m) == 1 or (molecule.order_of(n, m) == 2 and m in carbons)
                for m in neighbors if m != carbon)
@@ -538,8 +556,13 @@ def _amidines(molecule: MoleculeContainer, ring_path: frozenset[int] = frozenset
     acceptor still denies a shared nitrogen to the unit next to it.
     """
     carbons = {n for n in molecule.atom_numbers if _amidine_carbon(molecule, n, ring_path)}
+    if not carbons:
+        return []
+    # The placement equations conserve H only for a valid starting count.
+    excluded = ring_path.union(n for n, _ in check_valence(molecule))
+    carbons.difference_update(excluded)
     while True:
-        sites = {c: sorted(m for m in molecule.neighbors_of(c) if _amidine_site(molecule, m, c, carbons, ring_path))
+        sites = {c: sorted(m for m in molecule.neighbors_of(c) if _amidine_site(molecule, m, c, carbons, excluded))
                  for c in carbons}
         dropped = {c for c in carbons if not any(molecule.order_of(c, m) == 2 for m in sites[c])}
         if not dropped:
@@ -547,74 +570,182 @@ def _amidines(molecule: MoleculeContainer, ring_path: frozenset[int] = frozenset
         carbons -= dropped
 
 
-def _conjugated_carbon(molecule: MoleculeContainer, atoms) -> bool:
-    """Does the ring system hold a C=C or an aromatic bond?  Then it is a conjugated system -- a pyrimidinone,
-    cytosine -- whose double bonds the ring path moves together, and an amidine path moving only its C=N
-    would leave the rest stranded; a cyclic guanidine or amidine of a triazinane holds none."""
-    atoms = set(atoms)
-    for n in atoms:
-        for m in molecule.neighbors_of(n):
-            if m in atoms and m > n:
-                order = molecule.order_of(n, m)
-                if order == 4 or (order == 2 and molecule.element_of(n) == 6 and molecule.element_of(m) == 6):
-                    return True
-    return False
-
-
-def _imine_handover(molecule: MoleculeContainer, lines: list) -> bool:
-    """Move each exocyclic C=N of a conjugated ring system into the ring, taking an N-H's hydrogen.  Moved?
-
-    2-iminopyridine `N=C1C=CC=CN1` is 2-aminopyridine, imino-cytosine `N=C1NC(=O)NC=C1` is cytosine: the
-    ring path keeps a ring's hydrogen count and the amidine path stays out of a ring holding a C=C, so the
-    hydrogen an exocyclic imine took from the ring is handed back here, and both paths then place the rest.
-    The imine nitrogen bears carbon or hydrogen only -- an amidoxime keeps its oxime -- and the ring nitrogen
-    is an `-NH-` of single bonds, and gives its hydrogen once: of the two imines of 1,3-diiminoisoindoline
-    one takes it, the other stays an imine.  Of two such nitrogens the canonical order picks one, the ring path
-    deciding between them again when the system is one it places.  A ring system with no C=C, a cyclic
-    guanidine of a triazinane or creatinine, is the amidine path's and is not touched.
-    """
-    moves, used = [], set()                             # a donor gives its hydrogen, and takes its C=N, once
-    positions = None
-    for atoms, _ in _ring_systems(molecule):
-        if not _conjugated_carbon(molecule, atoms):
-            continue
-        for c in sorted(atoms):
-            if molecule.element_of(c) != 6 or molecule.charge_of(c) or molecule.radical_of(c):
-                continue
-            imines = [x for x in molecule.neighbors_of(c) if x not in atoms and molecule.order_of(c, x) == 2
-                      and molecule.element_of(x) == 7 and not molecule.charge_of(x) and not molecule.radical_of(x)
-                      and molecule.implicit_h_of(x) is not None
-                      and all(molecule.element_of(y) in (1, 6) for y in molecule.neighbors_of(x) if y != c)]
-            if not imines:
-                continue
-            donors = [y for y in molecule.neighbors_of(c) if y in atoms and y not in used
-                      and molecule.element_of(y) == 7
-                      and not molecule.charge_of(y) and not molecule.radical_of(y) and molecule.implicit_h_of(y)
-                      and all(molecule.order_of(y, z) == 1 for z in molecule.neighbors_of(y))]
-            if not donors:
-                continue
-            if len(donors) > 1:
-                if positions is None:
-                    try:
-                        positions = molecule.canonical_order()
-                    except AutomorphismBudgetExceeded:
-                        positions = molecule.atoms_order
-                donors.sort(key=positions.__getitem__)
-            moves.append((c, imines[0], donors[0]))
-            used.add(donors[0])
-    if not moves:
+def _chain_atom(molecule: MoleculeContainer, n: int) -> bool:
+    """A carbon or nitrogen that can pass a double bond along a conjugated chain."""
+    element = molecule.element_of(n)
+    if element not in (6, 7) or molecule.charge_of(n) or molecule.radical_of(n):
         return False
-    counts = {n: molecule.implicit_h_of(n) for _, x, y in moves for n in (x, y)}
-    with molecule.edit():
-        for c, x, y in moves:
-            molecule.set_order(c, x, 1)
-            molecule.set_order(c, y, 2)
-            molecule.set_hydrogens(x, counts[x] + 1)
-            molecule.set_hydrogens(y, counts[y] - 1)
-    for c, x, y in moves:
-        lines.append((_RULE_IMINE, (x, c, y), f'imine nitrogen {x} off ring carbon {c} took the hydrogen of '
-                      f'ring nitrogen {y}: the amino form of a conjugated ring'))
+    neighbors = tuple(molecule.neighbors_of(n))
+    orders = [molecule.order_of(n, m) for m in neighbors]
+    if any(o not in (1, 2) for o in orders):
+        return False
+    if 2 in orders:
+        # A fixed double bond cannot relay a hydrogen. Leave azides, diazo groups and the ends
+        # of cumulated systems such as N=C=O outside the placement search.
+        partner = neighbors[orders.index(2)]
+        if (molecule.element_of(partner) not in (6, 7) or molecule.charge_of(partner)
+                or molecule.radical_of(partner) or molecule.hybridization_of(partner) not in (2, 4)):
+            return False
+    if element == 6:
+        return orders.count(2) == 1 and molecule.implicit_h_of(n) == 3 - len(neighbors)
+    if len(neighbors) > 2 or molecule.implicit_h_of(n) != 3 - sum(orders):
+        return False
+    for m in neighbors:
+        if molecule.element_of(m) in (1, 6, 7):
+            continue
+        if molecule.element_of(m) == 16:     # sulfonamide
+            if sum(molecule.element_of(x) == 8 and molecule.order_of(m, x) == 2 for x in molecule.neighbors_of(m)) == 2:
+                continue
+        # An N-hydroxylamine can give H to form an oxime. An oxime keeps its C=N.
+        if molecule.element_of(m) == 8 and molecule.implicit_h_of(m) == 1 and molecule.implicit_h_of(n) == 1:
+            continue
+        return False
     return True
+
+
+def _imine_systems(molecule: MoleculeContainer, rings):
+    """Contract each conjugated ring system to one vertex. Its links to other vertices form a tree.
+
+    Start at a ring with an exocyclic double bond. Walk the attached conjugated chains, including
+    already single-bonded amino groups and other rings competing for the same hydrogen.
+    """
+    blocks = {min(atoms): (atoms, bonds) for atoms, bonds in rings}
+    owner = {n: root for root, (atoms, _) in blocks.items() for n in atoms}
+    seen = set()
+    for root, (ring, edges) in blocks.items():
+        if root in seen:
+            continue
+        # A fused quinoid form can regain a benzenoid ring by forming an exocyclic imine.
+        fused = len(edges) > len(ring) and any(molecule.order_of(*edge) != 4 for edge in edges)
+        if not any(x not in ring and ((molecule.order_of(c, x) == 2 and molecule.element_of(x) in (6, 7))
+                                      or (fused and molecule.element_of(x) == 7))
+                   for c in ring if molecule.element_of(c) == 6 for x in molecule.neighbors_of(c)):
+            continue
+        queue, parents = [root], {root: None}
+        seen.add(root)
+        atoms, bonds, links = set(), [], []
+        cyclic = False
+        for node in queue:
+            members, edges = blocks.get(node, ((node,), ()))
+            atoms.update(members)
+            bonds.extend(edges)
+            for u in members:
+                if node in blocks and molecule.element_of(u) != 6:
+                    continue
+                for v in molecule.neighbors_of(u):
+                    other = owner.get(v, v)
+                    if other == node or (u, v) == parents[node] or molecule.order_of(u, v) not in (1, 2):
+                        continue
+                    if other in blocks:
+                        if molecule.element_of(v) != 6:
+                            continue
+                    elif not _chain_atom(molecule, v):
+                        continue
+                    if other in parents:
+                        cyclic = True
+                        continue
+                    parents[other] = (v, u)
+                    seen.add(other)
+                    queue.append(other)
+                    links.append((u, v, molecule.order_of(u, v)))
+        if links and not cyclic:
+            yield atoms, bonds, links, owner
+
+
+def _link_orders(molecule: MoleculeContainer, owner, links, counts):
+    """The unique chain bond changes for these N-H counts, or None for an impossible placement.
+
+    In any branch, an internal bond contributes twice to the sum of valences. The bond to the
+    parent must therefore flip exactly when the change in hydrogen count is odd. Check each chain
+    atom's valence on the way back to the root. The kekuliser checks the ring vertices.
+    """
+    delta = {}
+    for n, h in counts.items():
+        node = owner.get(n, n)
+        delta[node] = delta.get(node, 0) + h - molecule.implicit_h_of(n)
+    flips = []
+    for u, v, order in reversed(links):
+        child, parent = owner.get(v, v), owner.get(u, u)
+        d = delta.get(child, 0)
+        if d % 2:
+            flips.append((u, v, 3 - order))
+            d += 3 - 2 * order
+            delta[parent] = delta.get(parent, 0) + 3 - 2 * order
+        if d and v not in owner:
+            return None
+    return flips
+
+
+def _choose_imines(molecule: MoleculeContainer, atoms, bonds, links, owner):
+    """Maximise aromaticity, then minimise exocyclic double bonds, over complete H placements."""
+    fixed = {n: 2 - len(tuple(molecule.neighbors_of(n))) for n in atoms if molecule.element_of(n) == 7}
+    fixed = {n: h for n, h in fixed.items() if h >= 0 and molecule.implicit_h_of(n) in (h, h + 1)}
+    total = sum(molecule.implicit_h_of(n) - h for n, h in fixed.items())
+    if not total or total == len(fixed):
+        return None
+    if comb(len(fixed), total) > _TRIALS_MAX:
+        return 'budget'
+
+    stated = _stated(molecule)
+    expected = {n: (molecule.implicit_h_of(n), molecule.charge_of(n)) for n in atoms}
+    best = chosen = None
+    for occupied in combinations(fixed, total):
+        counts = {n: h + (n in occupied) for n, h in fixed.items()}
+        flips = _link_orders(molecule, owner, links, counts)
+        if flips is None:
+            continue
+        trial = molecule.copy()
+        with trial.edit():
+            for u, v, order in flips:
+                trial.set_order(u, v, order)
+            for n, h in counts.items():
+                trial.set_hydrogens(n, h)
+        result = trial.kekule(aromatic_bonds=bonds, canonical=True)
+        if result.unresolved or any(r.severity != INFO for r in result.log):
+            continue
+        expected.update((n, (h, 0)) for n, h in counts.items())
+        if not _valid_placement(trial, expected):
+            continue
+        trial.thiele()
+        if stated and not stated <= _stated(trial):
+            continue
+        exocyclic = sum(trial.order_of(u, v) == 2 for u, v, _ in links if u in owner or v in owner)
+        moved = any(u in owner or v in owner for u, v, _ in flips)
+        key = (-trial.aromatic_bond_count, exocyclic, trial.canonical_bytes, moved)
+        if best is None or key < best:
+            best = key
+            chosen = (counts, flips, trial) if moved else None
+    return chosen
+
+
+def _imine_handover(molecule: MoleculeContainer, rings, lines: list) -> bool:
+    """Place exocyclic imines together before placing the remaining ring N-Hs."""
+    changed = False
+    for atoms, bonds, links, owner in _imine_systems(molecule, rings):
+        try:
+            answer = _choose_imines(molecule, atoms, bonds, links, owner)
+        except AutomorphismBudgetExceeded:
+            answer = 'budget'
+        if answer is None:
+            continue
+        if answer == 'budget':
+            lines.append((_RULE_BUDGET, tuple(sorted(atoms)), 'exocyclic imine placement exceeded its search budget'))
+            continue
+
+        counts, flips, trial = answer
+        orders = [(u, v, trial.order_of(u, v)) for u, v in bonds if trial.order_of(u, v) != molecule.order_of(u, v)]
+        gained = sorted(n for n in counts if counts[n] > molecule.implicit_h_of(n))
+        donors = sorted(n for n in counts if counts[n] < molecule.implicit_h_of(n))
+        carbons = sorted(n for u, v, order in flips if order == 1 for n in (u, v) if n in owner)
+        with molecule.edit():
+            for u, v, order in orders + flips:
+                molecule.set_order(u, v, order)
+            for n, h in counts.items():
+                molecule.set_hydrogens(n, h)
+        lines.append((_RULE_IMINE, tuple(gained + carbons + donors), f'nitrogen(s) {tuple(gained)} took hydrogen '
+                      f'from nitrogen(s) {tuple(donors)} in the conjugated system'))
+        changed = True
+    return changed
 
 
 def _amidine_systems(groups: list[tuple[int, list[int]]]) -> list[list[tuple[int, list[int]]]]:
@@ -742,99 +873,99 @@ def _amidine_edits(molecule: MoleculeContainer, unit: list[tuple[int, list[int]]
 # The pass.
 # ---------------------------------------------------------------------------------------------------
 
+def _ring_orders(molecule: MoleculeContainer, work: MoleculeContainer, systems, placed):
+    """Recover whole ring orders for a placement, including the aromatic part of a fused system.
+
+    A porphyrin can have two Kekule matchings with the same N-H sites. Each leaves a different
+    pyrrole aromatic. Reconstruct all the bonds together and restore aromaticity on systems that
+    already used it. An entirely localised input keeps its localised representation.
+    """
+    with work.edit():
+        for n, (hydrogens, charge) in placed.items():
+            work.set_charge(n, charge)
+            work.set_hydrogens(n, hydrogens)
+    if work.kekule(canonical=True).unresolved:
+        return None
+    expected = {n: (molecule.implicit_h_of(n), molecule.charge_of(n)) for atoms, _, _ in systems for n in atoms}
+    expected.update(placed)    # includes placements on rings that were fully aromatic
+    if not _valid_placement(work, expected):
+        return None
+
+    aromatic = None
+    orders = []
+    for _, bonds, mixed in systems:
+        if mixed and aromatic is None:
+            aromatic = work.copy()
+            aromatic.thiele()
+        source = aromatic if mixed else work
+        orders.extend((u, v, source.order_of(u, v)) for u, v in bonds
+                      if molecule.order_of(u, v) != source.order_of(u, v))
+    stated = _stated(molecule)
+    if stated and not stated <= _stated(work):
+        return None
+    return orders
+
+
 def _place_rings(molecule: MoleculeContainer, work, systems, sites: list[int],
                  ranks: dict[int, int], lines: list[tuple[str, tuple[int, ...], str]]) -> bool:
-    """Decide every ring system, aromatic as drawn or spelled aromatic for the purpose.  Did it move?"""
+    """Decide each ring's hydrogen and charge placement, then apply the complete plan once."""
     target = work if work is not None else molecule
     if len(sites) < 2:
-        return False                      # one site is one placement; zero is none
+        return False
 
-    # every read happens before the session opens: the container refuses a read while a journal is
-    # pending, so the whole plan is computed first and the session is pure writes.
+    placed = {}
+    unchanged = set()
+    messages = []
     rule = _RULE if work is None else _RULE_KEKULE
-    plan: list[tuple[list[int], dict[int, tuple[int, int]]]] = []
     for group in _groups(target, sites):
         if len(group) < 2:
             continue
         answer = _choose(target, group, ranks)
         if answer is None:
+            if any(target.implicit_h_of(n) or target.charge_of(n) for n in group):
+                unchanged.update(group)
             continue
         if answer == 'budget':
             lines.append((_RULE_BUDGET, tuple(group),
-                          f'ring system {tuple(group)!r} has {len(group)} mobile sites, more '
-                          f'placements than the {_TRIALS_MAX}-trial budget allows; it was left as '
-                          f'drawn rather than half-searched'))
+                          f'ring system {tuple(group)!r} exceeds the {_TRIALS_MAX}-trial placement budget'))
             continue
-        plan.append((group, answer))
-        lines.append((rule, tuple(group),
-                      f'ring system {tuple(group)!r}: mobile hydrogen(s) placed on '
-                      f'{tuple(n for n in group if answer[n][0])!r} and charge(s) on '
-                      f'{tuple(n for n in group if answer[n][1])!r}, the canonical placement for this '
-                      f'skeleton'))
+        placed.update(answer)
+        messages.append((rule, tuple(group), f'ring system {tuple(group)!r} has mobile hydrogen(s) on '
+                         f'{tuple(n for n in group if answer[n][0])!r} and charge(s) on '
+                         f'{tuple(n for n in group if answer[n][1])!r}'))
 
-    if not plan:
+    # A mixed aromatic system needs a canonical matching even if its N-H sites already agree.
+    rematch = [(atoms, bonds, mixed) for atoms, bonds, mixed in systems
+               if not atoms.isdisjoint(placed) or (mixed and not atoms.isdisjoint(unchanged))]
+    orders = []
+    if rematch:
+        orders = _ring_orders(molecule, work, rematch, placed)
+        if orders is None:
+            lines.append((_RULE_REFUSED, tuple(sorted(n for atoms, _, _ in rematch for n in atoms)),
+                          'the ring matching could not preserve valences, hydrogen counts, charges or stereochemistry'))
+            return False
+        for atoms, _, mixed in rematch:
+            if mixed and atoms.isdisjoint(placed) and any(u in atoms for u, _, _ in orders):
+                messages.append((_RULE_KEKULE, tuple(sorted(atoms)),
+                                 'canonical bond orders for a partially aromatic ring system'))
+    if not orders and not placed:
         return False
-
-    if work is None:
-        with molecule.edit():
-            for _, placement in plan:
-                for n, (hydrogens, charge) in placement.items():
-                    molecule.set_charge(n, charge)
-                    molecule.set_hydrogens(n, hydrogens)
-                # no parity restore, deliberately: `set_hydrogens` and `set_charge` do not clear one,
-                # only `delete_atom` does.  Pinned by
-                # `test_a_stereocentre_is_not_touched_and_needs_no_parity_restore`.
-        return True
-
-    # The placement was decided on an aromatic spelling the caller never asked for, so the working copy
-    # is kekulised and only the bonds this module itself spelled aromatic are read back.  A system whose
-    # group did not move keeps the orders it was drawn with: the pass answers where a hydrogen goes, and
-    # rewriting a Kekule form nobody asked about is not that answer.
-    with work.edit():
-        for _, placement in plan:
-            for n, (hydrogens, charge) in placement.items():
-                work.set_charge(n, charge)
-                work.set_hydrogens(n, hydrogens)
-    if work.kekule(canonical=True).unresolved:
-        lines.append((_RULE_REFUSED, tuple(sorted(n for group, _ in plan for n in group)),
-                      'the canonical placement has no Kekule form for the molecule as a whole, though '
-                      'it had one for each system alone; nothing was written'))
-        return False
-
-    moved = frozenset(n for group, _ in plan for n in group)
-    placed = {n: state for _, placement in plan for n, state in placement.items()}
-    orders: list[tuple[int, int, int]] = []
-    for atoms, rewrite in systems:
-        if atoms.isdisjoint(moved):
-            continue
-        if any(work.implicit_h_of(n) != molecule.implicit_h_of(n)
-               for n in atoms if n not in moved) \
-                or any((work.implicit_h_of(n), work.charge_of(n)) != placed[n]
-                       for n in atoms if n in moved):
-            lines.append((_RULE_REFUSED, tuple(sorted(atoms)),
-                          f'the aromatic round trip of ring system {tuple(sorted(atoms))!r} did not '
-                          f'give back the hydrogen counts the placement asked for; nothing was written'))
-            return False                  # all or nothing: half a plan is a corrupted molecule
-        orders.extend((u, v, work.order_of(u, v)) for u, v in rewrite)
-
-    # the plan's counts and not the working copy's: `kekule()` is allowed to repair, and the guard above
-    # only proves it did not need to here.  Writing what was decided keeps the two readable side by side.
     with molecule.edit():
-        for n in moved:
-            hydrogens, charge = placed[n]
+        for n, (hydrogens, charge) in placed.items():
             molecule.set_charge(n, charge)
             molecule.set_hydrogens(n, hydrogens)
         for u, v, order in orders:
             molecule.set_order(u, v, order)
+    lines.extend(messages)
     return True
 
 
 def _place_amidines(molecule: MoleculeContainer, groups: list[tuple[int, list[int]]],
                     ranks: dict[int, int],
                     lines: list[tuple[str, tuple[int, ...], str]]) -> bool:
-    """Decide every acyclic amidine and guanidine.  Did anything move?
+    """Place the amidines and guanidines outside conjugated rings. Did anything move?
 
-    A C=N carries no configuration (`stereo.rst`, labile double bonds), so the placement moves no sign.
+    Configured oximes are excluded by `_amidine_site`. A mobile amidine C=N is labile.
     """
     if not groups:
         return False
@@ -894,14 +1025,9 @@ def _place_amidines(molecule: MoleculeContainer, groups: list[tuple[int, list[in
 def standardize_isomers(molecule: MoleculeContainer) -> bool:
     """Put every mobile hydrogen and charge where the canonical order says it goes.  Did it move?
 
-    The stage that makes two tautomers of one compound store the same molecule.  Three shapes carry a
-    mobile hydrogen and all three are decided here -- an aromatic ring system, a conjugated ring system
-    stored in its Kekule form as a lactam is, and an acyclic amidine or guanidine.  The aromatic form is
-    not a precondition: `CC1=CC=NC(=O)N1` and `CC1=NC(=O)NC=C1` are one compound and land on one molecule,
-    so `canonicalize()` runs `thiele()` first for `thiele()`'s own sake and not for this pass.
-
-    Moving a hydrogen from oxygen to nitrogen is *not* this pass: an enol and its ketone are a drawing to
-    repair, and the repair is a `tautomer` row in `standardize_groups.tsv`.
+    Resolve exocyclic imines across their conjugated systems first. Then place the ring hydrogens
+    and the amidines and guanidines outside those rings. A lactam can arrive in Kekule form, so
+    `CC1=CC=NC(=O)N1` and `CC1=NC(=O)NC=C1` land on the same molecule.
 
     `molecule.log` gets one `INFO` record per group whose placement changed -- information and not a
     repair, since every form involved was a valid molecule -- and one `LOST` record per group left as it
@@ -909,28 +1035,14 @@ def standardize_isomers(molecule: MoleculeContainer) -> bool:
     Never raises.
     """
     lines: list[tuple[str, tuple[int, ...], str]] = []
-    handed = _imine_handover(molecule, lines)
-    work, systems = _aromatized(molecule)
+    rings = _ring_systems(molecule)
+    handed = _imine_handover(molecule, rings, lines)
+    work, systems = _aromatized(molecule, rings)
     target = work if work is not None else molecule
-    # A ring system holding an amidine carbon and no C=C -- a cyclic guanidine of a triazinane, a
-    # 2-iminoimidazolidine -- is the amidine path's: its exocyclic C=N moves with the ring hydrogens, which
-    # the ring path does not move.  Asked on the `thiele()` form, where a ring is aromatic only when it
-    # is, so a pyridine drawn Kekule keeps its own path; `_aromatized` reads lactam rings aromatic.
-    aromatic = molecule.copy()
-    aromatic.thiele()
-    ringed = {c for c, _ in _amidines(aromatic)}
-    kept = tuple(system for system in systems
-                 if not ringed.intersection(system[0]) or _conjugated_carbon(molecule, system[0]))
-    # a system handed over is the amidine path's alone: its atoms are spelled aromatic on the working copy,
-    # so the ring path would read them as sites too and the two paths would write one nitrogen twice
-    handed_over = {n for system in systems if system not in kept for n in system[0]}
-    systems = kept
-    # a conjugated ring is never the amidine path's, placed by the ring path or by nothing: 2-aminopyridine
-    # has one ring nitrogen and no annular choice, and its C=N stays where the handover put it
-    conjugated = frozenset(n for atoms, _ in _ring_systems(molecule) if _conjugated_carbon(molecule, atoms)
-                           for n in atoms)
-    groups = _amidines(molecule, conjugated.union(n for atoms, _ in systems for n in atoms))
-    sites = [n for n in _sites(target) if n not in handed_over]
+    # Reserve the entire conjugated ring, including one with only a single nitrogen. The amidine
+    # pass must never take back a C=N the ring just placed.
+    groups = _amidines(molecule, frozenset(n for atoms, _ in rings for n in atoms))
+    sites = _sites(target)
 
     # ONE frame for both paths, and that is what makes them independent -- their gates do not overlap,
     # an amidine's excluding every ring atom, but their answers would: a ring hydrogen and an amidine's
@@ -1006,31 +1118,20 @@ def _amidine_placements(molecule: MoleculeContainer, unit: list[tuple[int, list[
 
 
 def isomer_forms(molecule: MoleculeContainer) -> list[MoleculeContainer]:
-    """Every placement of the mobile hydrogens `standardize_isomers()` chooses between, as molecules.
+    """Ring, amidine and guanidine hydrogen placements for reaction template matching.
 
-    The drawn form first and unmodified, then the others, at most `_FORMS_MAX` in all.  The systems are
-    `standardize_isomers()`'s three: an aromatic ring system, a conjugated ring system stored in its Kekule
-    form, and an amidine or guanidine, each enumerated whole and the molecule's systems combined.  A
-    template binds to the atoms it is handed, so `CC1=NNC=C1` alkylated on the nitrogen drawn without its
-    hydrogen is the same compound's other form alkylated on the one drawn with it; this is what lets one
-    row read both.
+    The drawn form comes first and unmodified, with at most `_FORMS_MAX` forms in all. Each form
+    keeps the drawn charges. Exocyclic imines are settled by `standardize_isomers()` before matching.
+    For `CC1=NNC=C1` the two ring placements let one alkylation template read either nitrogen.
 
     A copy each, keeping the atom numbers and map numbers of `molecule`.  A form that does not kekulise as
     a whole, though each system did alone, is not offered.  Reads only, and logs nothing.
     """
-    work, systems = _aromatized(molecule)
+    rings = _ring_systems(molecule)
+    work, systems = _aromatized(molecule, rings)
     target = work if work is not None else molecule
-    aromatic = molecule.copy()
-    aromatic.thiele()
-    ringed = {c for c, _ in _amidines(aromatic)}
-    kept = tuple(system for system in systems
-                 if not ringed.intersection(system[0]) or _conjugated_carbon(molecule, system[0]))
-    handed_over = {n for system in systems if system not in kept for n in system[0]}
-    systems = kept
-    conjugated = frozenset(n for atoms, _ in _ring_systems(molecule) if _conjugated_carbon(molecule, atoms)
-                           for n in atoms)
-    units = _amidine_systems(_amidines(molecule, conjugated.union(n for atoms, _ in systems for n in atoms)))
-    sites = [n for n in _sites(target) if n not in handed_over]
+    units = _amidine_systems(_amidines(molecule, frozenset(n for atoms, _ in rings for n in atoms)))
+    sites = _sites(target)
 
     choices: list[list[tuple[str, object]]] = []
     for group in (_groups(target, sites) if len(sites) > 1 else ()):
@@ -1073,17 +1174,11 @@ def _form(molecule: MoleculeContainer, work, systems, combination) -> MoleculeCo
             orders.extend(unit_orders)
     ring = {n for kind, p in combination if kind == 'ring' for n in p}
     if work is not None and ring:
-        probe = work.copy()
-        with probe.edit():
-            for n in ring:
-                probe.set_charge(n, states[n][1])
-                probe.set_hydrogens(n, states[n][0])
-        if probe.kekule(canonical=True).unresolved:
+        active = [(atoms, bonds, mixed) for atoms, bonds, mixed in systems if not atoms.isdisjoint(ring)]
+        rewritten = _ring_orders(molecule, work.copy(), active, {n: states[n] for n in ring})
+        if rewritten is None:
             return None
-        if any((probe.implicit_h_of(n), probe.charge_of(n)) != states[n] for n in ring):
-            return None
-        orders.extend((u, v, probe.order_of(u, v)) for atoms, rewrite in systems
-                      if not atoms.isdisjoint(ring) for u, v in rewrite)
+        orders.extend(rewritten)
     form = molecule.copy()
     labile = [u['anchor'] for u in form.stereo_units()
               if u['kind'] == 1 and u['parity'] and isinstance(u['owners'], tuple)

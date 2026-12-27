@@ -1,29 +1,28 @@
-"""Deduplication harness: does each toolkit collapse a tautomer set to ONE key?
+#  Copyright 2026 Ramil Nugmanov <nougmanoff@protonmail.com>
+"""Tautomer deduplication and separation controls for Chython, RDKit and Standard InChI.
 
-The metric is not "does the output match an expected string" -- that measures agreement with a
-chosen spelling.  For deduplication the only question is whether every member of a set of
-drawings of one compound lands on the same key, and whether two different compounds do not.
+Run from the repository root with `python -m bench.bench_tautomer_dedup --nci --orders --audit`.
+Use `--all-shifts` for the slower three-way comparison over every multi-form NCI group.
+Use `--details` for disagreements and `--repeat 20` to time the hand-written groups.
 
-Each toolkit is measured in its own currency: chython by `canonicalize()` then `str()`
-(a canonical SMILES), RDKit by `TautomerEnumerator().Canonicalize()` then `MolToSmiles`.
-No interop conversion is involved, so neither is scored on the other's writer.
-
-Usage:  python bench_tautomer_dedup.py
+Each engine compares its own keys. Standard InChI is generated through RDKit's InChI binding.
+The optional NCI challenge uses RDKit's enumerator as the source of drawings, so it tests coverage
+of that enumerator's transformations. The wider comparison includes changes a registry may deliberately
+keep separate. The audit checks stability without assuming that all drawings should merge.
 """
-import timeit
-from collections import defaultdict
+import argparse
+import random
+from collections import Counter
+from itertools import product
+from pathlib import Path
+from timeit import timeit
 
-from rdkit import Chem, RDLogger
-RDLogger.DisableLog('rdApp.*')
+from rdkit import Chem, RDConfig, RDLogger
 from rdkit.Chem.MolStandardize import rdMolStandardize
 
 from chython import smiles as chython_smiles
+from chython.core import INFO
 
-
-# ---------------------------------------------------------------------------
-# Corpus.  Every group is one compound written several ways.  `class` names the
-# tautomerism involved; `src` says who asserts the group is one compound.
-# ---------------------------------------------------------------------------
 
 GROUPS = [
     # ---- annular (ring N-H / ring charge shift) -- what standardize_isomers is for
@@ -41,10 +40,10 @@ GROUPS = [
     ('annular', 'adenine',              ['Nc1ncnc2[nH]cnc12', 'Nc1ncnc2nc[nH]c12']),
     ('annular', 'pyrazolo[3,4-b]pyr',   ['Cc1n[nH]c2ncccc12', 'Cc1[nH]nc2ncccc12']),
     ('annular', '4-Me-imidazolium',     ['Cc1c[nH]c[nH+]1', 'Cc1c[nH+]c[nH]1']),
-    ('annular', 'pyrazol-3-olate',      ['Cc1cc[n-]n1', 'Cc1ccn[n-]1']),
+    ('annular', 'methylpyrazolate',     ['Cc1cc[n-]n1', 'Cc1ccn[n-]1']),
     ('annular', '4-nitroimidazole',     ['[O-][N+](=O)c1cnc[nH]1', '[O-][N+](=O)c1c[nH]cn1']),
     ('annular', 'bis-imidazole',        ['c1c[nH]cn1.Cc1c[nH]cn1', 'c1cnc[nH]1.Cc1cnc[nH]1']),
-    ('annular', '8-fused-pyrazole-x8',  ['c1cc[nH]n1.' * 8, 'c1ccn[nH]1.' * 8]),
+    ('annular', 'eight pyrazoles',      ['.'.join([p] * 8) for p in ('c1cc[nH]n1', 'c1ccn[nH]1')]),
 
     # ---- lactam / lactim (2-pyridone family) -- standardize's SMARTS rules
     ('lactam', '2-pyridone',            ['Oc1ccccn1', 'O=c1cccc[nH]1', 'OC1=CC=CC=N1']),
@@ -65,38 +64,37 @@ GROUPS = [
     ('keto_enol', 'acetophenone',       ['C(=C)(O)C1=CC=CC=C1', 'CC(=O)c1ccccc1']),
     ('keto_enol', 'acetaldehyde',       ['OC=C', 'O=CC']),
     ('keto_enol', 'acetone',            ['OC(C)=C', 'O=C(C)C']),
-    ('keto_enol', 'MIBK-enol',          ['OC(C)=C(C)C', 'CC(=O)C(C)C']),
+    ('keto_enol', '3-methylbutan-2-one', ['OC(C)=C(C)C', 'CC(=O)C(C)C']),
     ('keto_enol', 'cyclohex-2-enone',   ['C1(C=CCCC1)=O', 'OC1=CC=CCC1']),
 
     # ---- imine/enamine
     ('imine', 'cyclohexanimine',        ['C1(CCCCC1)=N', 'C1(=CCCCC1)N']),
     ('imine', '2-ethylpyridine',        ['C1(C=CC=CN1)=CC', 'C1(=NC=CC=C1)CC', 'CCc1ccccn1']),
-    ('imine', '2-aminopyrimidine',      ['N=c1nc[nH]cc1', 'Nc1ccncn1']),
-    ('imine', '2-methylaminopyrimidine', ['CN=c1[nH]cncc1', 'CNc1ccncn1']),
+    ('imine', '4-aminopyrimidine',      ['N=c1nc[nH]cc1', 'Nc1ccncn1']),
+    ('imine', '4-methylaminopyrimidine', ['CN=c1[nH]cncc1', 'CNc1ccncn1']),
 
     # ---- amidine / guanidine
     ('amidine', 'O-Me-N-Me-isourea',    ['COC(=N)NC', 'COC(N)=NC']),
-    ('amidine', 'N,N-diethylguanidine', ['CCN=C(N)NC', 'CCNC(=NC)N', 'CCNC(N)=NC']),
-    ('amidine', 'biguanide-ish',        ['CNC(N)=NC(=N)NC', 'CNC(=N)NC(=N)NC']),
+    ('amidine', "N-ethyl-N'-methylguanidine", ['CCN=C(N)NC', 'CCNC(=NC)N', 'CCNC(N)=NC']),
+    ('amidine', 'dimethylbiguanide',    ['CNC(N)=NC(=N)NC', 'CNC(=N)NC(=N)NC']),
 
-    # ---- classes chython does not claim (RDKit's enumerator does)
+    # ---- other local shifts and ring opening
     ('nitroso_oxime', 'acetoxime',      ['CC(C)=NO', 'CC(C)N=O']),
     ('nitroso_oxime', 'p-nitrosophenol', ['O=Nc1ccc(O)cc1', 'O=C1C=CC(=NO)C=C1']),
     ('nitro', 'nitroethane',            ['C([N+](=O)[O-])C', 'C(=[N+](O)[O-])C']),
     ('cyanic', 'cyanic acid',           ['C(#N)O', 'C(=N)=O']),
     ('phosphorous', 'phosphorous acid', ['[PH](=O)(O)(O)', 'P(O)(O)O']),
-    ('ketene', 'ketene',                ['CC=C=O', 'CC#CO']),
+    ('ketene', 'methylketene',          ['CC=C=O', 'CC#CO']),
     ('ring_chain', 'glucose',           ['OC[C@H]1OC(O)[C@H](O)[C@@H](O)[C@@H]1O',
                                          'OC[C@@H](O)[C@@H](O)[C@H](O)[C@@H](O)C=O']),
 ]
 
-# Pairs that are DIFFERENT compounds and must land on different keys.  An over-merge is worse
-# than an under-merge for a registry: it silently loses a compound.
+# Registry policy keeps the following pairs separate, including the two scaffold controls.
 MUST_NOT_MERGE = [
     ('constitution', '2- vs 3-pyridone',        'O=c1cccc[nH]1',      'Oc1cccnc1'),
-    ('constitution', '4-Me- vs 5-Me-imid',      'Cc1cnc[nH]1',        'Cc1ncc[nH]1'),
+    ('constitution', '4-Me- vs 2-Me-imid',      'Cc1cnc[nH]1',        'Cc1ncc[nH]1'),
     ('N-substituted', '1-Me vs 2-Me triazole', 'Cn1ccnn1',           'Cn1nccn1'),
-    ('N-substituted', '1,3- vs 1,5-diMe-pyraz', 'Cc1ccn(C)n1',        'Cc1cc(C)nn1'),
+    ('N-substituted', '1,3- vs 1,5-diMe-pyraz', 'Cc1ccn(C)n1',        'Cc1ccnn1C'),
     ('N-substituted', '1-Me-imid vs 4-Me-imid', 'Cn1ccnc1',           'Cc1cnc[nH]1'),
     ('scaffold', 'phenol vs cyclohexadienone',  'Oc1ccccc1',          'O=C1CC=CC=C1'),
     ('scaffold', 'aniline vs cyclohexadienimine', 'Nc1ccccc1',        'N=C1CC=CC=C1'),
@@ -106,170 +104,372 @@ MUST_NOT_MERGE = [
 ]
 
 
-# ---------------------------------------------------------------------------
-# Keys
-# ---------------------------------------------------------------------------
+# Extra controls are scored separately so the original panel keeps its own denominator.
+GUARDS = [
+    ('E/Z', 'hydrazone', 'N/N=C1/NC=CC=C1', r'N/N=C1\NC=CC=C1'),
+    ('E/Z', 'azoalkene', 'C/N=N/C=C/NN', r'C/N=N\C=C\NN'),
+    ('E/Z', 'oxime', 'C/C=N/O', r'C/C=N\O'),
+    ('chirality', 'amino alcohol', 'C[C@H](O)c1ccncc1N', 'C[C@@H](O)c1ccncc1N'),
+    ('isotope', 'amino vs ring 15N', '[15NH2]c1ccncc1', 'Nc1cc[15n]cc1'),
+    ('isotope', 'O-D vs C-D', '[2H]OC=C', '[2H]CC=O'),
+    ('charge', 'aminopyridinium', 'Nc1cc[nH+]cc1', 'Nc1ccncc1'),
+    ('regio', 'dimethylpyrazole', 'Cc1ccn(C)n1', 'Cc1cc(C)[nH]n1'),
+]
 
 _TE = rdMolStandardize.TautomerEnumerator()
 
 
-def chython_key(smi):
-    """chython's dedup key: `canonical_bytes` after the documented pipeline.
+def _localised(mol):
+    """Return the valid localised graph, rejecting any matching that required a repair."""
+    probe = mol.copy()
+    result = probe.kekule(canonical=True)
+    if result.unresolved or any(r.severity != INFO for r in result.log) or probe.check_valence():
+        return None
+    return probe
 
-    `canonical_bytes` and not `str()`: the docstring on `canonicalize()` names it, `__hash__` and
-    `__eq__` are built on it, and a SMILES string is a writer's opinion about a canonical form
-    rather than the form itself.
-    """
+
+# Synthetic controls beside ring N-H and charge placements. The attachment is a single bond.
+NITROGEN_GROUPS = (
+    'N=[N+]=[N-]', 'C(=O)N=[N+]=[N-]', 'S(=O)(=O)N=[N+]=[N-]', 'C#N', 'NC#N', '[N+]#[C-]', '[N+]#N',
+    'C#[N+]C', 'C#[N+][O-]', 'C#[N+][N-]C', '[N+](=O)[O-]', 'C=[N+]=[N-]', 'N=C=NC', 'N=C=O', 'N=C=S',
+    'N=O', 'N=NC', 'C=NO', 'C=NN', 'C=[N+](C)[O-]', 'N=[N+](C)[O-]', 'N(C)N=O',
+)
+
+
+def _charged_rings(attached):
+    """C/N rings with six pi electrons, at least two N atoms and one or two charged nitrogens."""
+    donors = {'[nH]', 'n(C)', '[n-]'}
+    charged = {'[nH+]', '[n+](C)', '[n-]'}
+    atoms = sorted(donors | charged | {'c', 'n'})
+    seen = set()
+    for size in (5, 6):
+        for ring in product(atoms, repeat=size - int(attached)):
+            if sum(n in donors for n in ring) != 6 - size or sum(n in charged for n in ring) not in (1, 2):
+                continue
+            if ring.count('c') > len(ring) - 2 or ring in seen:
+                continue
+            if attached:
+                # One carbon is fixed by the substituent, leaving only reflection symmetry.
+                if ring > ring[::-1]:
+                    continue
+                ring += ('c',)
+            else:
+                for order in (ring, ring[::-1]):
+                    seen.update(order[i:] + order[:i] for i in range(size))
+            atom, _, branch = ring[0].partition('(')
+            text = atom + '1' + ('(' + branch if branch else '') + ''.join(ring[1:]) + '1'
+            if attached:
+                offset = len(chython_smiles(text))
+                for group in NITROGEN_GROUPS:
+                    m = chython_smiles(text + group)
+                    yield text + group, m, m.atom_numbers[offset:]
+            else:
+                yield text, chython_smiles(text), ()
+
+
+def _fused_rings():
+    """Sample charged five-six and six-six fused rings, each bearing a nitrogen substituent."""
+    rng = random.Random(623117)
+    for size in (5, 6):
+        seen = set()
+        for _ in range(10000):
+            atoms = rng.choices(['n', 'c'], weights=[3, 7], k=size + 1)
+            sites = rng.sample(range(size + 1), 2 if size == 5 else 1)
+            if size == 5:
+                atoms[sites[1]] = rng.choice(['[nH]', '[n-]', 'n(C)'])
+            atoms[sites[0]] = rng.choice(['[nH+]', '[n+](C)'])
+            if atoms.count('c') > size - 1:
+                continue
+            ring = 'c12' + ''.join(atoms[:size - 2]) + 'c1' + ''.join(atoms[size - 2:]) + 'c2'
+            if ring in seen:
+                continue
+            seen.add(ring)
+            text = ring + rng.choice(NITROGEN_GROUPS)
+            m = chython_smiles(text)
+            yield text, m, m.atom_numbers[len(chython_smiles(ring)):]
+            if len(seen) >= 1250:
+                break
+
+
+def _group_state(mol, atoms):
+    return [(mol.charge_of(n), mol.implicit_h_of(n), mol.radical_of(n),
+             sorted((x, mol.order_of(n, x)) for x in mol.neighbors_of(n))) for n in atoms]
+
+
+def audit_nitrogen_rings(label, rings, details):
+    checked = invalid = unstable = changed = outputs = 0
+    for text, m, atoms in rings:
+        if _localised(m) is None:
+            continue
+        checked += 1
+        before = m.brutto_formula, int(m)
+        placed, canonical = m.copy(), m.copy()
+        placed.standardize_isomers()
+        canonical.canonicalize()
+        forms = [placed, canonical, *m.isomer_forms()]
+        outputs += len(forms)
+        for form in forms:
+            if form.log.lost() or _localised(form) is None or (form.brutto_formula, int(form)) != before:
+                invalid += 1
+                if details:
+                    print(f'Invalid placement  {text}  {form}')
+                break
+        if atoms:
+            state = _group_state(m, atoms)
+            if any(_group_state(form, atoms) != state for form in forms):
+                changed += 1
+                if details:
+                    print(f'Substituent changed  {text}')
+        if canonical.canonicalize():
+            unstable += 1
+            if details:
+                print(f'Unstable placement  {text}  {canonical}')
+    print(f'{label}  {checked} inputs, {outputs} outputs, {invalid} inputs with invalid products, '
+          f'{unstable} unstable, {changed} with changed substituents')
+
+
+def chython_key(smi):
     mol = chython_smiles(smi)
     mol.canonicalize()
-    return mol.canonical_bytes
+    key = mol.canonical_bytes
+    # An aromatic [nH+] has a definite valence once its ring orders are localised.
+    if not len(mol) or mol.log.lost() or _localised(mol) is None:
+        raise ValueError('empty, unresolved or invalid molecule')
+    return key
+
+
+def _rdmol(smi):
+    mol = Chem.MolFromSmiles(smi)
+    if mol is None or not mol.GetNumAtoms():
+        raise ValueError('invalid or empty SMILES')
+    return mol
 
 
 def rdkit_key(smi):
-    """RDKit's dedup key: canonical tautomer per fragment, then canonical SMILES."""
-    frags = []
-    for p in smi.split('.'):
-        m = Chem.MolFromSmiles(p)
-        if m is None:
-            raise ValueError(f'rdkit refused {p!r}')
-        frags.append(Chem.MolToSmiles(_TE.Canonicalize(m)))
-    return '.'.join(sorted(frags))
+    """Canonicalize each fragment separately and compare sorted canonical SMILES."""
+    return '.'.join(sorted(Chem.MolToSmiles(_TE.Canonicalize(_rdmol(p))) for p in smi.split('.')))
 
 
-def _show(smi, key):
-    """A human-readable stand-in for the byte key: the canonical SMILES of the same result."""
-    if isinstance(key, str) and key.startswith('!'):
-        return key
-    try:
-        m = chython_smiles(smi)
-        m.canonicalize()
-        return str(m)
-    except Exception as e:
-        return f'!{e}'
+def inchi_key(smi):
+    key = Chem.MolToInchi(_rdmol(smi))
+    if not key.startswith('InChI=1S/'):
+        raise ValueError('no Standard InChI')
+    return key
 
 
-def keys_of(fn, members):
-    out = []
-    for smi in members:
-        try:
-            out.append(fn(smi))
-        except Exception as e:
-            out.append(f'!{type(e).__name__}: {e}')
-    return out
+ENGINES = {'Chython': chython_key, 'RDKit': rdkit_key, 'Std InChI': inchi_key}
 
 
-# ---------------------------------------------------------------------------
-# Run
-# ---------------------------------------------------------------------------
+def report(title, groups, *, separate=False, details=False):
+    """All drawings must give valid keys. Stop each comparison at its first mismatch or rejection."""
+    counts, passed, errors = Counter(), Counter(), Counter()
+    for category, name, *drawings in groups:
+        members = drawings if separate else drawings[0]
+        counts[category] += 1
+        for engine, key in ENGINES.items():
+            keys = set()
+            for smi in members:
+                try:
+                    value = key(smi)
+                except Exception as exc:
+                    errors[engine] += 1
+                    if details:
+                        print(f'{engine} rejected {name}  {smi}  {exc}')
+                    break
+                if (separate and value in keys) or (not separate and keys and value not in keys):
+                    if details:
+                        print(f'{engine} misses {name}  {members[0]}  |  {smi}')
+                    break
+                keys.add(value)
+            else:
+                passed[category, engine] += 1
 
-rows = []
-for cls, name, members in GROUPS:
-    if len(members) < 2:
-        continue
-    ck, rk = keys_of(chython_key, members), keys_of(rdkit_key, members)
-    rows.append({
-        'class': cls, 'name': name, 'n': len(members), 'members': members,
-        'chython_collapsed': len(set(ck)) == 1 and not any(isinstance(k, str) for k in ck),
-        'rdkit_collapsed': len(set(rk)) == 1 and not any(k.startswith('!') for k in rk),
-        'chython_keys': ck, 'rdkit_keys': rk,
-    })
+    def row(label, values):
+        print(f'{label:<20}' + ''.join(f'{v:>13}' for v in values))
 
-split_rows = []
-for cls, name, a, b in MUST_NOT_MERGE:
-    ca, cb = keys_of(chython_key, [a, b])
-    ra, rb = keys_of(rdkit_key, [a, b])
-    split_rows.append({
-        'class': cls, 'name': name, 'a': a, 'b': b,
-        'chython_kept': ca != cb, 'rdkit_kept': ra != rb,
-        'chython_keys': (ca, cb), 'rdkit_keys': (ra, rb),
-    })
-
-
-# ---------------------------------------------------------------------------
-# Speed, on the same corpus
-# ---------------------------------------------------------------------------
-
-FLAT = [s for _, _, m in GROUPS for s in m]
-
-
-def run_chython():
-    for s in FLAT:
-        try:
-            chython_key(s)
-        except Exception:
-            pass
+    print(f'\n{title} ({sum(counts.values())} groups)')
+    row('Class', ENGINES)
+    if len(counts) > 1:
+        for category, size in sorted(counts.items()):
+            row(category, [f'{passed[category, e]}/{size}' for e in ENGINES])
+    row('Total', [f'{sum(passed[c, e] for c in counts)}/{sum(counts.values())}' for e in ENGINES])
+    row('Rejected', [errors[e] for e in ENGINES])
 
 
-def run_rdkit():
-    for s in FLAT:
-        try:
-            rdkit_key(s)
-        except Exception:
-            pass
+def _neutral_n_shift(mol, form):
+    """Require at least one H change and allow changes only on neutral N. Atom indices are stable."""
+    if mol.GetNumAtoms() != form.GetNumAtoms():
+        return False
+    changed = False
+    for a, b in zip(mol.GetAtoms(), form.GetAtoms()):
+        if a.GetFormalCharge() != b.GetFormalCharge():
+            return False
+        if a.GetTotalNumHs() != b.GetTotalNumHs():
+            if a.GetAtomicNum() != 7 or a.GetFormalCharge():
+                return False
+            changed = True
+    return changed
 
 
-N = 20
-t_c = timeit.timeit(run_chython, number=N) / N
-t_r = timeit.timeit(run_rdkit, number=N) / N
+def check_orders(groups, details):
+    """Re-read each key's SMILES and shuffle the original four times, twice in Kekule form."""
+    checked = errors = 0
+    random.seed(445516)
+    for _, identifier, drawings in groups:
+        for text in drawings:
+            original = chython_smiles(text)
+            reference = original.copy()
+            reference.canonicalize()
+            for i in range(5):
+                checked += 1
+                try:
+                    m = chython_smiles(str(reference) if i == 0 else format(original, 'r'))
+                    if i >= 3:
+                        m.kekule()
+                        m = chython_smiles(format(m, 'r'))
+                    formula = m.brutto_formula, int(m)
+                    m.canonicalize()
+                    if m.canonical_bytes != reference.canonical_bytes or m.canonicalize():
+                        raise ValueError('different key')
+                    if (m.brutto_formula, int(m)) != formula or m.log.lost():
+                        raise ValueError('changed formula, charge or reported a loss')
+                    if _localised(m) is None:
+                        raise ValueError('invalid valence')
+                except Exception as exc:
+                    errors += 1
+                    if details:
+                        print(f'NCI {identifier} drawing {i} failed  {text}  {exc}')
+    print(f'Chython SMILES and atom-order checks on neutral N-H drawings  {checked} checks, {errors} errors')
 
 
-# ---------------------------------------------------------------------------
-# Report
-# ---------------------------------------------------------------------------
+def _audit_nitrogen(source, result, counts, details):
+    """Read back products independently and track changes to bonds that were triple at input."""
+    multiple = [(n, x, source.order_of(n, x)) for n in source.atom_numbers if source.element_of(n) == 7
+                for x in source.neighbors_of(n) if source.order_of(n, x) in (2, 3)]
+    if not multiple:
+        return
+    counts['drawings'] += 1
+    if Chem.MolFromSmiles(str(result)) is None:
+        counts['unreadable'] += 1
+        if details:
+            print(f'RDKit refused the output  {source}  {result}')
+    triples = [(n, x) for n, x, order in multiple if order == 3]
+    if triples:
+        counts['triples'] += 1
+        if any(result.order_of(n, x) != 3 for n, x in triples):
+            counts['changed'] += 1
+            if details:
+                print(f'Changed triple bond on nitrogen  {source}  {result}')
 
-print('=' * 78)
-print(f'TAUTOMER DEDUPLICATION -- chython (this tree) vs RDKit {Chem.rdBase.rdkitVersion}')
-print('=' * 78)
 
-per_class = defaultdict(lambda: [0, 0, 0])
-for r in rows:
-    s = per_class[r['class']]
-    s[2] += 1
-    s[0] += r['chython_collapsed']
-    s[1] += r['rdkit_collapsed']
+def nci(*, nitrogen, audit, orders, all_shifts, details):
+    """Use the public NCI First 5,000 file distributed with RDKit."""
+    path = Path(RDConfig.RDDataDir) / 'NCI' / 'first_5K.smi'
+    groups, all_groups = [], []
+    rejected = checked = unstable = errors = losses = 0
+    invalid_inputs = invalid_outputs = newly_invalid = changed_composition = 0
+    nitrogen_checks = Counter()
+    for line in path.read_text().splitlines():
+        smi, identifier = line.split()[:2]
+        mol = Chem.MolFromSmiles(smi)
+        if mol is None:
+            rejected += 1
+            continue
+        ns = [a for a in mol.GetAtoms() if a.GetAtomicNum() == 7 and not a.GetFormalCharge()]
+        eligible = nitrogen and len(ns) >= 2 and any(a.GetTotalNumHs() for a in ns)
+        if not (eligible or audit or all_shifts):
+            continue
+        base = Chem.MolToSmiles(mol)
+        forms, selected = {base}, {base}
+        for form in _TE.Enumerate(mol):
+            text = Chem.MolToSmiles(form)
+            forms.add(text)
+            if eligible and _neutral_n_shift(mol, form):
+                selected.add(text)
+        if len(selected) > 1:
+            groups.append(('neutral N-H', identifier, sorted(selected)))
+        if len(forms) <= 1:
+            continue
+        if all_shifts:
+            all_groups.append(('all shifts', identifier, sorted(forms)))
+        if audit:
+            for text in sorted(forms):
+                checked += 1
+                try:
+                    m = chython_smiles(text)
+                    source = _localised(m)
+                    before = m.brutto_formula, int(m)
+                    invalid_inputs += source is None
+                    m.canonicalize()
+                    key = m.canonical_bytes
+                    if source is not None:
+                        _audit_nitrogen(source, m, nitrogen_checks, details)
+                    if _localised(m) is None:
+                        invalid_outputs += 1
+                        newly_invalid += source is not None
+                        if details:
+                            print(f'NCI {identifier} invalid output, input valid={source is not None}  {text}  {m}')
+                    if (m.brutto_formula, int(m)) != before:
+                        changed_composition += 1
+                        if details:
+                            print(f'NCI {identifier} changed formula or charge  {text}  {m}')
+                    if m.log.lost():
+                        losses += 1
+                        if details:
+                            print(f'NCI {identifier} reports a loss  {text}  {m.log.lost()}')
+                    if m.canonicalize() or m.canonical_bytes != key:
+                        unstable += 1
+                        if details:
+                            print(f'NCI {identifier} changes on a second pass  {text}')
+                except Exception as exc:
+                    errors += 1
+                    if details:
+                        print(f'NCI {identifier} failed  {text}  {exc}')
 
-print('\nCOLLAPSE: a set of drawings of one compound must give ONE key')
-print(f"  {'class':<16} {'chython':>10} {'rdkit':>10}")
-print(f"  {'-'*16} {'-'*10} {'-'*10}")
-for cls in sorted(per_class):
-    c, r, t = per_class[cls]
-    print(f'  {cls:<16} {c:>5}/{t:<4} {r:>5}/{t:<4}')
-tc = sum(r['chython_collapsed'] for r in rows)
-tr = sum(r['rdkit_collapsed'] for r in rows)
-print(f"  {'-'*16} {'-'*10} {'-'*10}")
-print(f'  {"TOTAL":<16} {tc:>5}/{len(rows):<4} {tr:>5}/{len(rows):<4}')
+    print(f'\nNCI source records rejected by the RDKit reader  {rejected}')
+    if nitrogen:
+        print(f'RDKit-generated neutral nitrogen shifts  {sum(len(g[2]) for g in groups)} drawings')
+        report('NCI groups giving one key', groups, details=details)
+    if orders:
+        check_orders(groups, details)
+    if audit:
+        print(f'Chython stability on all NCI groups with multiple forms  {checked} drawings, '
+              f'{unstable} changed on repetition, {losses} reported a loss, {errors} errors')
+        print(f'Chython valence  {invalid_inputs} invalid inputs, {invalid_outputs} invalid outputs, '
+              f'{newly_invalid} newly invalid, {changed_composition} formula or charge changes')
+        print(f"Multiply bonded nitrogen  {nitrogen_checks['drawings']} valid inputs, "
+              f"{nitrogen_checks['unreadable']} RDKit read failures, {nitrogen_checks['triples']} with triple bonds, "
+              f"{nitrogen_checks['changed']} with changed triple bonds")
+        audit_nitrogen_rings('Charged nitrogen rings', _charged_rings(attached=False), details)
+        audit_nitrogen_rings('Substituted charged nitrogen rings', _charged_rings(attached=True), details)
+        audit_nitrogen_rings('Substituted fused nitrogen rings', _fused_rings(), details)
+    if all_shifts:
+        report('All RDKit-generated NCI shifts giving one key, including protected forms', all_groups, details=details)
 
-print('\nSEPARATION: two different compounds must give TWO keys')
-kc = sum(r['chython_kept'] for r in split_rows)
-kr = sum(r['rdkit_kept'] for r in split_rows)
-print(f'  chython kept apart: {kc}/{len(split_rows)}     rdkit kept apart: {kr}/{len(split_rows)}')
-for r in split_rows:
-    if not (r['chython_kept'] and r['rdkit_kept']):
-        who = []
-        if not r['chython_kept']:
-            who.append('chython MERGED')
-        if not r['rdkit_kept']:
-            who.append('rdkit MERGED')
-        print(f"    [{r['class']}] {r['name']}: {' / '.join(who)}")
-        print(f"        {r['a']}  |  {r['b']}")
-        print(f"        chython: {_show(r['a'], r['chython_keys'][0])}  |  "
-              f"{_show(r['b'], r['chython_keys'][1])}")
-        print(f"        rdkit:   {r['rdkit_keys'][0]}  |  {r['rdkit_keys'][1]}")
 
-print('\nDETAIL: every group where the two toolkits differ, or where both fail')
-for r in rows:
-    if r['chython_collapsed'] and r['rdkit_collapsed']:
-        continue
-    tag = ('chython OK, rdkit split' if r['chython_collapsed'] else
-           'rdkit OK, chython split' if r['rdkit_collapsed'] else 'both split')
-    print(f"\n  [{r['class']}] {r['name']}  -- {tag}")
-    for smi, ck, rk in zip(r['members'], r['chython_keys'], r['rdkit_keys']):
-        print(f'      {smi}')
-        print(f'        chython -> {_show(smi, ck)}')
-        print(f'        rdkit   -> {rk}')
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--nci', action='store_true', help='compare neutral nitrogen shifts from NCI')
+    parser.add_argument('--orders', action='store_true', help='include --nci and check SMILES and atom order')
+    parser.add_argument('--audit', action='store_true', help='check Chython stability, valences and charged rings')
+    parser.add_argument('--all-shifts', action='store_true', help='compare all NCI shifts, including protected forms')
+    parser.add_argument('--details', action='store_true', help='list missed groups and errors')
+    parser.add_argument('--repeat', type=int, default=0, help='number of timing runs on the hand-written groups')
+    args = parser.parse_args()
+    RDLogger.DisableLog('rdApp.*')
+    print(f'Chython working tree, RDKit {Chem.rdBase.rdkitVersion}, Standard InChI {Chem.GetInchiVersion()}')
+    report('Hand-written groups giving one key', GROUPS, details=args.details)
+    report('Pairs kept separate', MUST_NOT_MERGE, separate=True, details=args.details)
+    report('Additional separation controls', GUARDS, separate=True, details=args.details)
+    if args.nci or args.orders or args.audit or args.all_shifts:
+        nci(nitrogen=args.nci or args.orders, audit=args.audit, orders=args.orders,
+            all_shifts=args.all_shifts, details=args.details)
+    if args.repeat > 0:
+        flat = [s for _, _, group in GROUPS for s in group]
+        for engine, key in ENGINES.items():
+            elapsed = timeit(lambda: [key(s) for s in flat], number=args.repeat)
+            print(f'{engine:<12} {len(flat) * args.repeat / elapsed:>8.0f} drawings/s')
 
-print('\n' + '=' * 78)
-print(f'SPEED  ({len(FLAT)} structures per pass, {N} passes)')
-print(f'  chython: {len(FLAT)/t_c:>8.0f} struct/s')
-print(f'  rdkit:   {len(FLAT)/t_r:>8.0f} struct/s   -> chython {t_r/t_c:.1f}x')
-print('=' * 78)
+
+if __name__ == '__main__':
+    main()

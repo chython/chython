@@ -201,7 +201,7 @@ def _compile(name: str) -> tuple[Rule, ...]:
 
 
 def groups_rules() -> tuple[Rule, ...]:
-    """The 82 functional-group repairs, in file order."""
+    """The functional-group repairs in file order."""
     if 'groups' not in _RULES_CACHE:
         _RULES_CACHE['groups'] = _compile('standardize_groups.tsv')
     return _RULES_CACHE['groups']

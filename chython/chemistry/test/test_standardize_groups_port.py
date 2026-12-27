@@ -185,7 +185,7 @@ SPELLED_RADICAL = [
 # `test_the_hypervalent_sulfur_product_is_right`.
 NOT_A_SMILES_ROUNDTRIP = frozenset(('N=S(C)(C)(C)O',))
 
-# The rules with no case here: `groups:44`, `groups:50`, the three rows written after the port
+# The rules with no case here: `groups:44`, `groups:50`, the rows written after the port
 # (`gen_standardize_rules.ADDED`, gated by their own `examples` and by
 # `test_standardize_overvalent_nitrogen.py` -- this file is V2's corpus and cannot grow a case for a rule
 # V2 never had), and the metal table entire, since V2 shipped no metal-organic test.  Asserted so that a
@@ -340,14 +340,7 @@ def test_a_general_rule_takes_over_when_the_tautomer_rule_is_withheld(raw):
 
 
 def test_which_rules_the_gate_reaches():
-    """92 of the 117 rules fire somewhere in here, and the 25 that do not are named in `UNREACHED`.
-
-    22 of them are the metal table, which V2 never tested.  The other two are group rules: `groups:44`
-    (pyrylium dearomatization) has no case, and `groups:50`'s own documented example is taken by
-    `groups:47` before it can match, making it the collection's one rule shadowed on its stated input.
-    Coverage of the 24 comes from the per-row `examples` cells run by
-    `test_standardize_rules_examples.py`; this set is only a statement about the ported gate's reach.
-    """
+    """The ported cases reach precisely the rules outside UNREACHED. Each row has its own examples too."""
     fired = set()
     for raw, _ in DATA:
         molecule = read_smiles(raw)

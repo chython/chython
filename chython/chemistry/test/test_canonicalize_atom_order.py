@@ -27,7 +27,7 @@ import random
 
 from pytest import mark
 
-from .. import canonicalize   # the import injects the method
+from .. import canonicalize, isomer_forms   # the import injects the methods
 from ...core import read_smiles as smiles
 
 
@@ -152,7 +152,7 @@ def test_an_and_member_perception_alone_does_not_mark_survives_canonicalize():
 @mark.parametrize('drawings', [('CN1CC(=O)N=C1N', 'CN1CC(=O)NC1=N'),          # creatinine, CID 588
                                ('NC1=NCCN1', 'N=C1NCCN1')])                # 2-aminoimidazoline, CID 66213
 def test_a_cyclic_guanidine_or_amidine_is_one_molecule_from_every_tautomer_and_order(drawings):
-    """A ring amidine with no C=C is placed like an acyclic one: an N-H beside a C=O keeps its hydrogen, and
+    """A partially saturated ring amidine is placed like an acyclic one. An N-H beside a C=O keeps its hydrogen, and
     the canonical ranks decide the rest, so creatinine lands on its 2-imino form."""
     out = set()
     for text in drawings:
@@ -209,6 +209,10 @@ AMIDINES = [
      'O=C1NC(=NC=C1)N'),
     ('cytosine', 597, ['Nc1cc[nH]c(=O)n1', 'N=c1cc[nH]c(=O)[nH]1', 'NC1=NC(=O)NC=C1'], 'O=C1NC=CC(N)=N1'),
     ('2-aminopyridine', 10439, ['Nc1ccccn1', 'N=C1C=CC=CN1'], 'c1cccnc1N'),
+    ('4-aminopyridine', 1727, ['Nc1ccncc1', 'N=C1C=CNC=C1'], 'c1cc(N)ccn1'),
+    ('4-aminoquinoline', 68476, ['Nc1ccnc2ccccc12', 'N=C1C=CNc2ccccc12'], None),
+    ('1,2,3,4-tetrahydro-1,6-naphthyridine', 12018703, ['C1CNc2ccncc2C1', 'C1CN=C2C=CNC=C2C1'], 'c1ncc2CCCNc2c1'),
+    ('1,2,3,4-tetrahydro-1,8-naphthyridine', 13047367, ['C1CNc2ncccc2C1', 'C1CN=C2C(C1)=CC=CN2'], None),
     ('2-aminobenzimidazole', 13624, ['Nc1nc2ccccc2[nH]1', 'N=C1Nc2ccccc2N1'], 'c1ccc2c(c1)nc(N)[nH]2'),
     ('acetamidine', 67170, ['CC(=N)N', 'CC(N)=N'], None),
     ('N-methylacetamidine', 81059, ['CC(=N)NC', 'CC(=NC)N'], None),
@@ -224,23 +228,101 @@ AMIDINES = [
 ]
 
 
-@mark.parametrize('name, cid, texts, expected', AMIDINES, ids=[row[0] for row in AMIDINES])
-def test_an_amidine_or_guanidine_is_one_molecule_from_every_tautomer_and_drawing(name, cid, texts, expected):
-    """Every tautomer, in random atom orders, aromatic and Kekule, gives one canonical string, which reads back
-    to itself.  A conjugated ring takes the amino form -- an exocyclic imine hands its hydrogen back to the
-    ring (`isomers:exocyclic-imine`) -- and a ring with no C=C keeps an N-H beside its C=O."""
+def _one_form(texts):
+    """Verify the key, formula, charge, valence and fixed point from every spelling and atom order."""
     out = set()
     for text in texts:
         for m in drawings(text, 8):
+            formula, charge = m.brutto_formula, int(m)
             canonicalize(m)
-            out.add(str(m))
+            assert (m.brutto_formula, int(m)) == (formula, charge), text
+            assert not m.log.lost(), (text, m.log.lost())
+            probe = m.copy()
+            assert not probe.kekule().unresolved and not probe.check_valence(), (text, str(m))
+            out.add((str(m), m.canonical_bytes))
+            assert not canonicalize(m), (text, str(m))
     assert len(out) == 1, out
-    [canonical] = out
-    if expected is not None:
-        assert canonical == expected
+    [(canonical, key)] = out
     back = smiles(canonical)
     canonicalize(back)
-    assert str(back) == canonical
+    assert str(back) == canonical and back.canonical_bytes == key
+    return back
+
+
+@mark.parametrize('name, cid, texts, expected', AMIDINES, ids=[row[0] for row in AMIDINES])
+def test_an_amidine_or_guanidine_is_one_molecule_from_every_tautomer_and_drawing(name, cid, texts, expected):
+    """An exocyclic imine takes a hydrogen from a conjugated ring. A cyclic amidine keeps an N-H beside its C=O."""
+    canonical = _one_form(texts)
+    if expected is not None:
+        assert str(canonical) == expected, name
+
+
+def test_protoporphyrin_ix_has_one_matching_for_each_placement():
+    """NCI 2632. Equivalent Kekule forms can leave different pyrroles aromatic at the same N-H sites."""
+    molecule = _one_form((
+        'C=CC1=C(C)c2cc3[nH]c(cc4[nH]c(cc5nc(cc1n2)C(C)=C5C=C)c(C)c4CCC(=O)O)c(CCC(=O)O)c3C',
+        'C=1C2=NC(C(C)=C2C=C)=CC=2NC(C=C3C(=C(C)C(=CC=4C(C=C)=C(C)C=1N=4)N3)CCC(=O)O)=C(C=2C)CCC(O)=O',
+    ))
+    forms = isomer_forms(molecule)
+    assert len(forms) == 6    # two hydrogens on four inequivalent nitrogens
+    for form in forms:
+        assert form.brutto_formula == molecule.brutto_formula
+        probe = form.copy()
+        assert not probe.kekule().unresolved and not probe.check_valence()
+        canonicalize(form)
+        assert form.canonical_bytes == molecule.canonical_bytes
+
+
+# Synthetic substituents on the same 4-iminopyridine and N-methylamidine scaffolds.
+FIXED_NITROGEN = {
+    'azide': 'N=[N+]=[N-]',
+    'acyl azide': 'C(=O)N=[N+]=[N-]',
+    'sulfonyl azide': 'S(=O)(=O)N=[N+]=[N-]',
+    'nitrile': 'C#N',
+    'isocyanide': '[N+]#[C-]',
+    'diazonium': '[N+]#N',
+    'nitrilium': 'C#[N+]C',
+    'nitrile oxide': 'C#[N+][O-]',
+    'nitrile imine': 'C#[N+][N-]C',
+    'nitro': '[N+](=O)[O-]',
+    'diazo': 'C=[N+]=[N-]',
+    'carbodiimide': 'N=C=NC',
+    'isocyanate': 'N=C=O',
+    'isothiocyanate': 'N=C=S',
+    'nitroso': 'N=O',
+    'azo': 'N=NC',
+    'oxime': 'C=NO',
+    'hydrazone': 'C=NN',
+    'nitrone': 'C=[N+](C)[O-]',
+    'azoxy': 'N=[N+](C)[O-]',
+    'nitrosamine': 'N(C)N=O',
+}
+
+
+@mark.parametrize('group', FIXED_NITROGEN.values(), ids=FIXED_NITROGEN)
+def test_a_multiple_bond_on_a_neighbouring_nitrogen_stays_in_place(group):
+    """The imine can take an H from the ring. Every atom of the substituent must keep its state."""
+    imine, amine = 'N=C1C=CNC=C1' + group, 'Nc1ccncc1' + group
+    m = smiles(imine)
+    before = m.copy()
+    assert m.standardize_isomers() and m == smiles(amine)
+    for n in m.atom_numbers[7:]:
+        assert m.implicit_h_of(n) == before.implicit_h_of(n)
+        assert m.charge_of(n) == before.charge_of(n)
+        assert all(m.order_of(n, x) == before.order_of(n, x) for x in m.neighbors_of(n))
+    assert _one_form((imine, amine)) == smiles(amine)
+
+
+@mark.parametrize('group', FIXED_NITROGEN.values(), ids=FIXED_NITROGEN)
+def test_only_the_amidine_double_bond_moves_in_reaction_forms(group):
+    a, b = smiles('CN=C(N)' + group), smiles('CNC(=N)' + group)
+    expected = {a.canonical_bytes, b.canonical_bytes}
+    for source in (a, b):
+        forms = isomer_forms(source)
+        assert {m.canonical_bytes for m in forms} == expected
+        assert all(not m.check_valence() for m in forms)
+        source.standardize_isomers()
+    assert a == b and not a.check_valence()
 
 
 def test_an_exocyclic_imine_on_a_conjugated_ring_is_logged():
@@ -250,10 +332,128 @@ def test_an_exocyclic_imine_on_a_conjugated_ring_is_logged():
     assert [r.atoms for r in m.log if r.rule == 'isomers:exocyclic-imine'] == [(1, 2, 7)]
 
 
-def test_an_amidoxime_keeps_its_oxime():
-    """A ring imine nitrogen bearing an oxygen is not handed over: 2-pyridone oxime stays an oxime."""
-    m = smiles('ON=C1C=CC=CN1')
+def test_a_1_5_imine_takes_a_hydrogen_across_the_ring():
+    """The N-H of 4-iminopyridine is three ring bonds away from the imine carbon."""
+    m = smiles('N=C1C=CNC=C1')
     canonicalize(m)
+    assert str(m) == 'c1cc(N)ccn1'
+    assert [r.atoms for r in m.log if r.rule == 'isomers:exocyclic-imine'] == [(1, 2, 5)]
+
+
+def test_an_imine_with_no_ring_hydrogen_stays_an_imine():
+    """1-methylpyridin-4(1H)-imine has no N-H to hand over."""
+    m = smiles('CN1C=CC(=N)C=C1')
+    before = m.canonical_bytes
+    canonicalize(m)
+    assert m.canonical_bytes == before
+    assert not [r for r in m.log if r.rule == 'isomers:exocyclic-imine']
+
+
+@mark.parametrize('texts', [
+    ('C1=NC=CCN1', 'C1NC=CCN=1'),                         # dihydropyrimidine
+    ('N1C=NCc2ccccc21', 'N1=CNCc2ccccc21'),               # dihydroquinazoline
+    ('N=C1NC(=O)CC(=O)N1', 'NC1=NC(=O)CC(=O)N1'),         # 2-iminobarbituric acid
+])
+def test_a_partially_saturated_amidine_has_a_fixed_point(texts):
+    _one_form(texts)
+    for text in texts:
+        m = smiles(text)
+        canonicalize(m)
+        assert not any(r.rule in ('isomers:exocyclic-imine', 'groups:57') for r in m.log)
+
+
+@mark.parametrize('texts', [
+    # Two imines competing for one hydrogen, with the adjacent or the remote imine numbered first.
+    ('N=C1NC=CC(=N)C1=O', 'N=C1C=CNC(=N)C1=O', 'O=C1C(=NC=CC1=N)N', 'O=C1C(N)=CC=NC1=N'),
+    # 2,4-diaminopyrimidine has enough hydrogen for both amino groups.
+    ('N=C1NC(=N)NC=C1', 'NC1=NC(=N)NC=C1', 'N=C1NC(N)=NC=C1', 'Nc1nc(N)ncc1'),
+])
+def test_multiple_imines_share_the_hydrogens_of_one_ring(texts):
+    _one_form(texts)
+
+
+@mark.parametrize('amine, imine', [
+    ('Nc1ncncn1', 'N=C1N=CN=CN1'),                      # 2-amino-1,3,5-triazine
+    ('Nc1nncs1', 'N=C1NN=CS1'),                         # 2-amino-1,3,4-thiadiazole
+    ('Nc1ncn[nH]1', 'N=C1N=CNN1'),                      # amitrole
+    ('Nc1nc(N)nc(N)n1', 'N=C1NC(=N)NC(=N)N1'),         # melamine
+])
+def test_an_amino_heterocycle_needs_no_carbon_carbon_double_bond(amine, imine):
+    assert _one_form((amine, imine)).aromatic_rings_count == 1
+
+
+@mark.parametrize('texts', [
+    ('C=C1Nc2ccccc2C=C1', 'Cc1ccc2ccccc2n1'),                       # quinaldine
+    ('C=C1C=CNc2ccccc21', 'Cc1ccnc2ccccc12'),                      # lepidine
+    ('C=C1c2ccccc2Nc2ccccc21', 'Cc1c2ccccc2nc2ccccc12'),           # 9-methylacridine
+    ('C=C1C=C(O)Nc2[nH]c(=N)ccc21', 'C=C1C=C(O)Nc2nc(N)ccc21',   # NCI 21
+     'C=c1cc(O)nc2c1=CC=C(N)N2', 'Cc1cc(=O)[nH]c2nc(N)ccc12'),
+])
+def test_an_alkylidene_shift_can_require_one_or_two_fused_double_bonds(texts):
+    _one_form(texts)
+    alkylidene, alkyl = smiles(texts[0]), smiles(texts[-1])
+    for m in (alkylidene, alkyl):
+        canonicalize(m, fix_tautomers=False)
+    assert alkylidene.canonical_bytes != alkyl.canonical_bytes
+
+
+# RDKit's public NCI first_5K.smi, with alternative N-H placements on the same skeleton.
+@mark.parametrize('nci, texts', [
+    (657, ('CC(=O)N=C1C=CC(=CNO)C=C1', 'CC(=O)Nc1ccc(C=NO)cc1')),
+    (721, ('NC(=S)NN=C1C(=O)Nc2ccccc21', 'NC(=S)NNC1=c2ccccc2=NC1=O')),
+    (731, ('NC(=S)N=NC=C1C=CNC=C1', 'NC(=S)NN=Cc1ccncc1')),
+    (2032, ('N=C1C=CC(=NNc2ccccc2)C=C1', 'Nc1ccc(N=Nc2ccccc2)cc1')),
+    (3337, ('N=C1C=CC(=NNc2ccccc2)C(N)=[N+]1CC(=O)NN', 'NNC(=O)C[n+]1c(N)ccc(N=Nc2ccccc2)c1N')),
+    (3762, ('CC(=O)N=C1C=CC(=CNN=c2[nH]c3ccccc3s2)C=C1', 'CC(=O)N=C1C=CC(=CNNc2nc3ccccc3s2)C=C1',
+            'CC(=O)Nc1ccc(C=NN=c2[nH]c3ccccc3s2)cc1', 'CC(=O)Nc1ccc(C=NNc2nc3ccccc3s2)cc1')),
+    (4753, ('Nc1ccc(S(=O)(=O)N=c2cccc[nH]2)cc1', 'Nc1ccc(S(=O)(=O)Nc2ccccn2)cc1')),
+    (5006, ('CC(=O)O.CC1=CC(=C(c2ccc(N)cc2)c2ccc(N)cc2)C=CC1=N', 'CC(=O)O.Cc1cc(C(=C2C=CC(=N)C=C2)c2ccc(N)cc2)ccc1N')),
+])
+def test_quinonoid_and_heteroaryl_imines_agree_across_the_whole_conjugated_system(nci, texts):
+    assert _one_form(texts).aromatic_rings_count, nci
+
+
+@mark.parametrize('name, enol', [
+    ('ascorbic acid', 'OC[C@H](O)[C@H]1OC(=O)C(O)=C1O'),          # CID 54670067
+    ('reductic acid', 'OC1=C(O)C(=O)CC1'),                         # CID 65726
+    ('tetronic acid enol', 'OC1=CC(=O)OC1'),                       # CID 521261
+    ('dimedone enol', 'CC1(C)CC(O)=CC(=O)C1'),                     # CID 31358
+    ('4-hydroxycoumarin', 'Oc1cc(=O)oc2ccccc12'),                  # CID 54682930
+])
+def test_a_stabilized_enol_keeps_its_hydroxyls_from_every_atom_order(name, enol):
+    """An enol conjugated to C=O, or an enediol, is the form kept: no stage of `canonicalize()` ketonises it."""
+    def hydroxyls(m):
+        return sum(m.implicit_h_of(n) for n in m.atom_numbers if m.element_of(n) == 8)
+
+    drawn = hydroxyls(smiles(enol))
+    out = set()
+    for m in drawings(enol, 8):
+        canonicalize(m)
+        assert hydroxyls(m) == drawn, name
+        out.add(str(m))
+    assert len(out) == 1, out
+
+
+@mark.parametrize('name, texts, expected', [
+    ('2-pyridone', ['Oc1ccccn1', 'O=C1C=CC=CN1'], 'C=1C(=O)NC=CC=1'),                        # CID 8871
+    ('uracil', ['Oc1ccnc(O)n1', 'O=c1cc[nH]c(=O)[nH]1', 'OC1=NC(=O)C=CN1'], 'C=1NC(NC(=O)C=1)=O'),  # CID 1174
+    ('acetamide', ['CC(O)=N', 'CC(N)=O'], 'C(C)(N)=O'),                                     # CID 178
+])
+def test_a_lactim_or_imidic_acid_takes_the_amide_form(name, texts, expected):
+    out = set()
+    for text in texts:
+        for m in drawings(text, 8):
+            canonicalize(m)
+            assert not any(m.element_of(n) == 8 and m.implicit_h_of(n) for n in m.atom_numbers), name
+            out.add(str(m))
+    assert out == {expected}, out
+
+
+@mark.parametrize('text', ['ON=C1C=CC=CN1', 'ON=C1NC=CC(=O)N1'])
+def test_an_amidoxime_keeps_its_oxime(text):
+    m = smiles(text)
+    canonicalize(m)
+    assert m.order_of(2, 3) == 2 and m.implicit_h_of(1) == 1
     assert not [r for r in m.log if r.rule == 'isomers:exocyclic-imine']
 
 

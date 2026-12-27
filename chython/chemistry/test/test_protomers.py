@@ -119,6 +119,34 @@ def test_a_second_call_moves_nothing():
 # what stays charged
 
 
+def test_an_azide_or_nitrile_imine_cannot_take_an_ammonium_proton():
+    for group in ('[N-][N+]#N', 'N=[N+]=[N-]', 'C#[N+][N-]C', 'C#[N+][O-]'):
+        m = smiles('[NH3+]C' + group)
+        before = m.canonical_bytes
+        assert not neutralize(m) and m.canonical_bytes == before
+        canonicalize(m)
+        canonical_group = 'N=[N+]=[N-]' if group == '[N-][N+]#N' else group
+        assert m == smiles('[NH3+]C' + canonical_group)
+        assert not m.check_valence() and not canonicalize(m)
+
+
+def test_a_dipole_leaves_a_real_proton_acceptor_available():
+    for text, expected in [('[NH3+]CC#[N+][N-]C.[Cl-]', 'NCC#[N+][N-]C.Cl'),
+                           ('[NH3+]C(C#[N+][N-]C)C(=O)[NH-]', 'NC(C#[N+][N-]C)C(=O)N')]:
+        m = smiles(text)
+        assert neutralize(m) and m == smiles(expected)
+        assert not m.check_valence() and not neutralize(m)
+
+
+def test_a_protonated_imine_can_neutralize_an_adjacent_anion():
+    m = smiles('C=[NH+][NH-]')
+    assert neutralize(m) and m == smiles('C=NN')
+    ring = smiles('n1c[n-][nH+]n1')
+    canonicalize(ring)
+    assert not any(ring.charge_of(n) for n in ring.atom_numbers)
+    assert not ring.check_valence() and not canonicalize(ring)
+
+
 def test_a_cation_with_no_proton_keeps_its_counterion():
     """A quaternary ammonium and a metal are not `acid` rows: nothing there can pay for the anion."""
     for s in ['C[N+](C)(C)CC(=O)[O-]', '[Na+].CC(=O)[O-]', 'C[N+](C)(C)C.[Cl-]']:

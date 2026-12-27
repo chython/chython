@@ -159,6 +159,141 @@ def test_turning_fix_tautomers_off_gives_up_part_of_the_dedup_guarantee():
     assert ma.canonical_bytes != mb.canonical_bytes
 
 
+@mark.parametrize('drawn, target', [
+    ('NC1=CCCCC1', 'N=C1CCCCC1'),                         # cyclohexanimine
+    ('NC1=C(C)CCCC1', 'N=C1C(C)CCCC1'),
+    ('CC=C1C=CC=CN1', 'CCc1ccccn1'),                     # 2-ethylpyridine
+    ('C=C1C=CNC=C1', 'Cc1ccncc1'),                       # 4-picoline
+    ('P(O)(O)O', '[PH](=O)(O)O'),                        # phosphorous acid
+    ('O=Nc1ccc(O)cc1', 'O=C1C=CC(=NO)C=C1'),             # quinone monoxime
+    ('CN=NC=CNN', 'CNN=CC=NN'),                          # glyoxal bis-hydrazone derivative
+    ('N=C1CC(=O)N(C)N1', 'NC1=CC(=O)N(C)N1'),           # aminopyrazolone
+    ('C=C(O)O', 'CC(=O)O'),                             # acetic acid
+    ('C=C(O)OC', 'CC(=O)OC'),                           # methyl acetate
+    ('CC=C(O)N(C)C', 'CCC(=O)N(C)C'),                  # N,N-dimethylpropionamide
+])
+def test_local_tautomer_rules_preserve_formula_and_respect_the_switch(drawn, target):
+    a, b = smiles(drawn), smiles(target)
+    before = a.brutto_formula, int(a)
+    for m in (a, b):
+        m.canonicalize(fix_tautomers=False)
+    assert a != b
+    for m in (a, b):
+        m.canonicalize()
+        assert (m.brutto_formula, int(m)) == before
+        assert not m.check_valence() and not m.log.lost()
+        assert not m.canonicalize()
+    assert a.canonical_bytes == b.canonical_bytes
+
+
+@mark.parametrize('text', [
+    'CNC1=CCCCC1', 'CN(C)C1=CCCCC1', 'CC(=O)NC1=CCCCC1',    # substituted enamines and an enamide
+    'NC1=CC(=O)CCC1', 'NC1=CC=CCC1',                       # conjugated enamine
+    'N=C1CC=CC=C1', 'O=C1CC=CC=C1', 'OC1=CC=CCC1',          # cyclohexadienes
+    'C=C1C=CC=CN1C', 'COP(OC)OC', 'O=Nc1cc(O)ccc1',       # no N-H, no O-H, meta-nitrosophenol
+    'C=C(OC)OC', 'CC(O)=C(O)OC', 'OC(OC)=C1CCCCC1',      # ketene acetal, enediol, ring acceptor
+])
+def test_local_shifts_stop_at_substitution_and_conjugation_boundaries(text):
+    m = smiles(text)
+    before = m.canonical_bytes
+    m.canonicalize()
+    assert m.canonical_bytes == before
+
+
+@mark.parametrize('e, z', [
+    ('N/N=C1/NC=CC=C1', r'N/N=C1\NC=CC=C1'),
+    ('C/N=N/C=C/NN', r'C/N=N\C=C\NN'),
+    ('C/C=N/O', r'C/C=N\O'),
+])
+def test_an_isolable_double_bond_configuration_survives_a_possible_shift(e, z):
+    keys = set()
+    for text in (e, z):
+        m = smiles(text)
+        m.canonicalize()
+        assert any(u['kind'] == 1 and u['stereogenic'] and u['parity'] for u in m.stereo_units())
+        assert not m.canonicalize()
+        keys.add(m.canonical_bytes)
+    assert len(keys) == 2
+
+
+@mark.parametrize('text, rule', [
+    ('[2H]OC=C', 'groups:49'), ('[2H]OC(C)=N', 'groups:47'), ('[2H]N1C(=CC)C=CC=C1', 'groups:94'),
+    ('[2H]OP(OC)OC', 'groups:96'), ('[2H]OC(=C)OC', 'groups:100'),
+    ('[2H]N([2H])C1=CCCCC1', 'groups:92'), ('[2H]N([2H])C1=C(C)CCCC1', 'groups:93'),
+    ('CN=NC=CN([2H])N', 'groups:98'),
+])
+def test_a_tautomer_row_cannot_transfer_an_explicit_isotope(text, rule):
+    m = smiles(text)
+    before = m.canonical_bytes
+    m.canonicalize()
+    assert m.canonical_bytes == before and not m.check_valence()
+    assert [r.rule for r in m.log.refused()] == [rule]
+
+
+def test_a_shift_can_keep_a_labelled_hydrogen_on_the_acceptor():
+    m = smiles('[2H]C=C(O)C')
+    m.canonicalize()
+    assert m == smiles('[2H]CC(=O)C') and not m.check_valence()
+    assert m != smiles('CC(=O)C')
+
+
+def test_an_underbonded_imine_cannot_gain_a_missing_hydrogen_from_a_tautomer_rule():
+    m = smiles('[N]=C(O)C#N')
+    before = m.canonical_bytes
+    assert not m.canonicalize() and m.canonical_bytes == before
+    assert [r.rule for r in m.log.refused()] == ['groups:47']
+
+
+@mark.parametrize('drawn, expected', [
+    ('C[N-][N+]#N', 'CN=[N+]=[N-]'),            # azide resonance
+    ('CN=N=N', 'CN=[N+]=[N-]'),                 # missing formal charges
+    ('C=N#N', 'C=[N+]=[N-]'),                   # diazomethane
+    ('CC#N=O', 'CC#[N+][O-]'),                 # nitrile oxide
+    ('CN#N', 'C[N+]#N'),                       # diazonium
+    ('CN#C', 'C[N+]#[C-]'),                    # isocyanide
+    ('N#CO', 'N=C=O'),                         # cyanic acid
+])
+def test_a_nitrogen_repair_and_an_independent_imine_shift_both_finish(drawn, expected):
+    m = smiles(drawn + '.N=C1C=CNC=C1')
+    m.canonicalize()
+    assert m == smiles(expected + '.Nc1ccncc1')
+    assert not m.check_valence() and not m.canonicalize()
+
+
+def test_phosphite_can_take_an_implicit_hydrogen_beside_an_o_d():
+    for text in ('[2H]OP(O)O', 'OP(O)O[2H]'):
+        m = smiles(text)
+        m.canonicalize()
+        assert m == smiles('[2H]O[PH](O)=O') and not m.check_valence()
+        assert not m.canonicalize()
+
+
+@mark.parametrize('a, b', [
+    ('[15NH]=C1C=CNC=C1', 'N=C1C=C[15NH]C=C1'),
+    ('N=C1C(C[C@H](O)C)=CNC=C1', 'N=C1C(C[C@@H](O)C)=CNC=C1'),
+    ('Nc1cc[nH+]cc1', 'N=C1C=CNC=C1'),
+    ('Cc1ccn(C)n1', 'Cc1ccnn1C'),
+])
+def test_isotopes_enantiomers_ions_and_regioisomers_keep_different_keys(a, b):
+    left, right = smiles(a), smiles(b)
+    left.canonicalize()
+    right.canonicalize()
+    assert left.canonical_bytes != right.canonical_bytes
+
+
+@mark.parametrize('drawn, target, rules', [
+    ('C=C1NC=CC(O)=C1', 'CC1=CC(=O)C=CN1', ['groups:94', 'groups:48']),
+    ('O=C1CC(Cl)=C(O)N=N1', 'O=C1NNC(=O)C(Cl)=C1', ['groups:53', 'groups:47']),
+    ('CC1(C)C=C(O)CC(O)=C1', 'CC1(C)CC(=O)CC(=O)C1', ['groups:86', 'groups:86']),
+])
+def test_one_repair_can_expose_an_earlier_or_overlapping_site(drawn, target, rules):
+    m = smiles(drawn)
+    m.canonicalize()
+    assert [r.rule for r in m.log if r.rule.startswith('groups:')] == rules
+    assert m == smiles(target) and not m.log.lost()
+    assert not m.canonicalize()
+
+
 def test_the_bool_says_changed_and_a_second_pass_says_no():
     """The output is a hash input, so a second pass must be a no-op that says so.
 

@@ -33,11 +33,12 @@ proton.  Fourth is not a preference -- the organometallic completion bonds a fre
 counting anion equivalents before it would count a halide about to stop being free.
 """
 from collections.abc import MutableSequence
-from ._implicit import calc_implicit
+from ._implicit import calc_implicit, check_valence
+from ._kekule_form import _stated
 from ._organometallics import unite_organometallics
 from ._salts import fix_salt_charges
 from ._tables import Rule, groups_rules, metals_rules
-from ..core import LogRecord, MoleculeContainer, recording
+from ..core import REFUSED, LogRecord, MoleculeContainer, recording
 
 
 # `LogRecord` lives in `chython.core._log` because the SMIRKS patcher needs it and cannot import this
@@ -50,8 +51,44 @@ __all__ = ['LogRecord', 'standardize']
 _CHARGE_MIN, _CHARGE_MAX = -4, 8
 
 
+def _write(molecule: MoleculeContainer, charges, radicals, orders):
+    with molecule.edit():
+        for n, charge in charges:
+            molecule.set_charge(n, charge)
+        for n, radical in radicals:
+            molecule.set_radical(n, radical)
+        for u, v, order in orders:
+            molecule.set_order(u, v, order)
+
+
+def _valid_shift(molecule: MoleculeContainer, written, charges, radicals, orders, stale) -> bool:
+    """A tautomer patch transfers implicit H and preserves total charge and local configurations."""
+    trial = molecule.copy()
+    # With fix_hydrogens=False a preceding row can leave a stale count, e.g. on [C-]#[N+].
+    before = {n: calc_implicit(trial, n) if n in stale else molecule.implicit_h_of(n) for n in written}
+    _write(trial, charges, radicals, orders)
+    if int(trial) != int(molecule):
+        return False
+    delta = 0
+    for n, h in before.items():
+        after = calc_implicit(trial, n)
+        if h is None:
+            return False
+        if after is None:
+            # A repair can leave an already unsupported centre such as the sulfur in N=S(C)(C)(C)O.
+            # Never introduce an unknown count on a valid atom or leave one on a nitrogen.
+            if h or molecule.element_of(n) == 7 or n not in dict(check_valence(molecule)):
+                return False
+            continue
+        delta += after - h
+    if delta:
+        return False
+    # A remote stereo unit may disappear when the repair makes two of its ligands identical.
+    return not any(molecule.parity_of(n) for n in written) or _stated(molecule) <= _stated(trial)
+
+
 def _apply(molecule: MoleculeContainer, rule: Rule, mapping: dict[int, int],
-           log: MutableSequence) -> set[int] | None:
+           log: MutableSequence, refused: set[tuple[int, ...]], stale) -> set[int] | None:
     """Apply one rule's patch at one match, or refuse it whole.  Returns the atoms written.
 
     All-or-nothing: every charge is computed and range-checked before the first write.  `None` means
@@ -86,15 +123,18 @@ def _apply(molecule: MoleculeContainer, rule: Rule, mapping: dict[int, int],
     if not written:
         return None
 
-    # one edit scope, so the derived words are rebuilt once rather than per write.
-    with molecule.edit():
-        for n, charge in charges:
-            molecule.set_charge(n, charge)
-        for n, radical in radicals:
-            molecule.set_radical(n, radical)
-        for u, v, order in orders:
-            molecule.set_order(u, v, order)
+    # SMARTS matches the starting state. Check the product against the valence rules before writing
+    # any part of a shift. Only an implicit H can move, so an explicit isotope stays on its atom.
+    if rule.tautomer and not _valid_shift(molecule, written, charges, radicals, orders, stale):
+        # Permutations of the same neighbours can offer the same refused site more than once.
+        site = tuple(sorted(mapping.values()))
+        if site not in refused:
+            refused.add(site)
+            log.append(LogRecord(rule.id, site, 'tautomer shift could not preserve valid valences, hydrogen count, '
+                                 'charge and stated configurations', REFUSED))
+        return None
 
+    _write(molecule, charges, radicals, orders)
     log.append(LogRecord(rule.id, tuple(sorted(mapping.values())), rule.why))
     return written
 
@@ -123,6 +163,7 @@ def _pass(molecule: MoleculeContainer, rules: tuple[Rule, ...],
             continue
         anchors = {rule.numbers[number] for number in rule.anchors}
         seen: set[int] = set()
+        refused: set[tuple[int, ...]] = set()
         # materialised before the first patch: iterating lazily while mutating would search a graph
         # that is changing underneath the search
         mappings = list(rule.query.get_mapping(molecule))
@@ -137,9 +178,11 @@ def _pass(molecule: MoleculeContainer, rules: tuple[Rule, ...],
             # the test is the whole match; the update below is the site.  See the docstring.
             if not set(mapping.values()).isdisjoint(seen):
                 continue
-            seen |= {molecule_atom for query_atom, molecule_atom in mapping.items()
-                     if query_atom not in anchors}
-            touched = _apply(molecule, rule, mapping, log)
+            touched = _apply(molecule, rule, mapping, log, refused, () if fix_hydrogens else written)
+            if touched or not rule.tautomer:
+                # A refused transfer from O-D leaves a neighbouring O-H free to react.
+                seen |= {molecule_atom for query_atom, molecule_atom in mapping.items()
+                         if query_atom not in anchors}
             if touched:
                 written |= touched
                 if fix_hydrogens:

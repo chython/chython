@@ -94,12 +94,8 @@ def test_check_mode_passes():
 
 
 def test_row_counts():
-    """92 and 19.  A silent gain or loss of a rule is a behaviour change.  `gen_standardize_rules.MERGES`
-    and `DELETED` say which rows collapsed into which, and the three rows past the port -- `groups:82` to
-    `groups:84`, the neutral over-valent nitrogen written Kekule -- are gated by
-    `test_standardize_overvalent_nitrogen.py`; `groups:86`/`87`, the isolated ring enol, by
-    `test_the_isolated_ring_enol_rows_leave_a_stable_enol_alone`."""
-    assert len(GROUPS) == 92
+    """A change in either table's size must agree with the rule inventory in gen_standardize_rules."""
+    assert len(GROUPS) == 101
     assert len(METALS) == 19
 
 
@@ -175,7 +171,7 @@ def test_no_metal_rule_is_a_tautomer_fix():
     assert not any(rule.tautomer for rule in METALS)
 
 
-# The 28 rows whose repair moves a hydrogen from one heavy atom to another, which is what the column
+# The 37 rows whose repair moves a hydrogen from one heavy atom to another, which is what the column
 # means -- see the TSV header.  Listed rather than counted because the flag is consumed:
 # `standardize(fix_tautomers=False)` withholds exactly these, so a row joining or leaving the set is a
 # behaviour change for every caller who passes the flag.
@@ -184,6 +180,8 @@ TAUTOMER_ROWS = frozenset((
     'groups:45', 'groups:46', 'groups:47', 'groups:48', 'groups:49', 'groups:50', 'groups:51',
     'groups:52', 'groups:53', 'groups:54', 'groups:55', 'groups:56', 'groups:57', 'groups:62',
     'groups:64', 'groups:70', 'groups:71', 'groups:72', 'groups:73', 'groups:86', 'groups:87',
+    'groups:92', 'groups:93', 'groups:94', 'groups:95', 'groups:96', 'groups:97', 'groups:98', 'groups:99',
+    'groups:100',
 ))
 
 # The two rows the port flags differently from V2, deliberately: both are diazo repairs that move a
@@ -200,10 +198,9 @@ def test_the_tautomer_column_is_the_documented_set():
         'hydrogen between heavy atoms" and `standardize(fix_tautomers=False)` withholds exactly '
         'these rows, so this is a behaviour change and not a documentation edit.')
     assert DISAGREES_WITH_V2 <= carried
-    assert len(carried - {'groups:86', 'groups:87'}) == 26, (
+    assert len(carried - set(gen.ADDED)) == 26, (
         'V2 flags 26 of its 94: the two diazo rows in DISAGREES_WITH_V2 are extra, and two merges '
-        'each collapsed a flagged PAIR into one flagged row, so the two counts coincide by accident; '
-        'groups:86/87, the isolated ring enol, are V3 rows')
+        'each collapsed a flagged PAIR into one flagged row, so the two counts coincide by accident')
 
 
 def test_the_documented_duplicate_is_a_duplicate():

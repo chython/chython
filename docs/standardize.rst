@@ -79,11 +79,13 @@ Canonicalize
 
 ``canonicalize()`` brings a molecule to the representation two drawings of one compound share, so that
 ``canonical_bytes``, ``__hash__`` and ``__eq__`` answer "same compound" rather than "same drawing".
-The stage order above is a correctness constraint, not taste, and steps 2 to 7 run **to a fixed point**
-rather than once: the placement stage can unblock a repair, a hydroxy-azine whose mobile hydrogen sits
-on the very ring nitrogen the repair rule needs free being the shape that needs the second round. Five
-rounds is the cap, and a molecule still changing at five is logged ``canonicalize:rounds`` as ``LOST``
-rather than hung on — a result, but not one two drawings are guaranteed to share.
+The pipeline repeats the chemical stages **to a fixed point**. A repair can expose a site to an
+earlier rule. For instance, restoring a pyridine ring can make a hydroxyl eligible for conversion to
+a pyridone. When a fused ring holds a double bond needed by a lactim or alkylidene rule, the pipeline
+checks an alternative Kekulé form on a copy and uses it only if the rule succeeds.
+Neutralization and hydrogen placement can also expose new sites. If the molecule still
+changes after five extra rounds, ``canonicalize:rounds`` records a ``LOST`` event. Check the log before
+using that result as a deduplication key.
 
 .. testcode::
 
@@ -148,10 +150,12 @@ severity, stage, subject)`` tagged with the stage that wrote it, so one log read
     kekule kekule:kekulized (1, 2, 3, 4, 5, 6)
     standardize groups:12 (6, 7, 8, 9)
     thiele thiele:aromatized (1, 2, 3, 4, 5, 6)
+    kekule kekule:kekulized (1, 2, 3, 4, 5, 6)
+    thiele thiele:aromatized (1, 2, 3, 4, 5, 6)
 
-The ring is kekulized, the nitro group is normalized by ``groups:12`` on its own four atoms, the ring
-is aromatized again. ``mol.log`` accumulates across calls, so clear it (``del mol.log[:]``) to read one
-call's records alone, and it has the three queries a pipeline is usually asked about:
+The first round normalizes the nitro group with ``groups:12``. The second localizes the ring bonds
+to check for further repairs and restores aromaticity. ``mol.log`` accumulates across calls. Clear it
+with ``del mol.log[:]`` to read one call's records alone.
 
 .. testcode::
 
@@ -523,8 +527,24 @@ stay written.
 
     1 [C-]#N.[Fe+]
 
-A row's ``tautomer`` column marks it as one of the local repairs ``fix_tautomers=False`` withholds; the
-rest run either way.
+``fix_tautomers=False`` skips the rows marked ``tautomer``. They cover local shifts such as an isolated
+primary ring enamine to an imine, an alkylidene dihydropyridine to an alkylpyridine and a
+para-nitrosophenol to a quinone monoxime. Acyclic enols of acids, esters and amides take their
+carbonyl form when the receiving carbon has no heteroatom neighbour and both alkene carbons
+are outside rings. Conjugated ring enols such as dimedone's enol keep their
+hydroxyls. Each shift is checked on a copy for valence, hydrogen balance, net charge and local
+stereochemistry. A shift that would consume an explicit deuterium or lose a stated stereogenic
+double bond is declined and logged as ``REFUSED``.
+
+.. testcode::
+
+    for drawn, target in [('NC1=CCCCC1', 'N=C1CCCCC1'), ('CC=C1C=CC=CN1', 'CCc1ccccn1'),
+                          ('C=C(O)OC', 'CC(=O)OC')]:
+        a, b = smiles(drawn), smiles(target)
+        a.canonicalize()
+        b.canonicalize()
+        assert a.canonical_bytes == b.canonical_bytes
+        assert not a.canonicalize()
 
 
 Reagents Drawn Apart
@@ -828,6 +848,15 @@ a lone ion is neutralized:
 
     False True CN
 
+The negative nitrogen of an azide or nitrile imine belongs to the charge-separated group.
+It cannot take an ammonium proton as an amide anion would. A protonated imine can still
+donate its own hydrogen to an adjacent anionic nitrogen.
+
+.. testcode::
+
+    m = smiles('[NH3+]CC#[N+][N-]C.[Cl-]')
+    assert m.neutralize() and m == smiles('NCC#[N+][N-]C.Cl')
+
 The sites are ``chython/chemistry/tables/acids.tsv``, whose ``h`` primitive reads implicit hydrogens —
 call ``implicify_hydrogens()`` first on a molecule that carries hydrogen atoms. Whether the neutral form
 is allowed at all is asked of the shared valence collection rather than written into the table, so a
@@ -848,11 +877,9 @@ matched row can still refuse:
 Mobile Hydrogens and Charges
 ----------------------------
 
-``standardize_isomers()`` places a mobile hydrogen canonically, so two drawings of one compound store
-the same molecule. It decides three shapes: an aromatic ring system, a ring system stored Kekule as a
-lactam is, and an acyclic amidine or guanidine. Neither form is a precondition, and it has to be that
-way: a pyridone comes out of the pipeline stored Kekule, ``thiele()`` declining to aromatize a lactam
-ring, so requiring the aromatic form would put the whole lactam family out of reach:
+``standardize_isomers()`` places mobile hydrogens and charges in aromatic rings, conjugated rings
+stored in Kekulé form, amidines and guanidines. The same ring placement works for a lactam whose
+carbonyl keeps the ring from being stored as aromatic.
 
 .. testcode::
 
@@ -864,18 +891,31 @@ ring, so requiring the aromatic form would put the whole lactam family out of re
         mb.standardize_isomers()
         assert ma.canonical_bytes == mb.canonical_bytes, (a, b)
 
-A ring amidine or guanidine is decided by the ring it sits in:
+An exocyclic imine can **take a hydrogen from a ring nitrogen** anywhere along a conjugated path.
+In 4-aminopyridine the donor is three ring bonds from the imine carbon. Saturated carbons interrupt
+conjugation. In tetrahydronaphthyridine this leaves the pyridine ring and puts the imine outside
+it. In creatinine the remaining amidine is placed locally, keeping an N-H beside the carbonyl.
 
-=========================================  ==================================================  ======================
-Ring                                       Placement                                           Instance
-=========================================  ==================================================  ======================
-conjugated: a C=C or an aromatic bond      the amino form; an exocyclic imine hands its        cytosine,
-                                           hydrogen back to a ring N-H, logged INFO            2-aminopyridine
-                                           ``isomers:exocyclic-imine``, and the ring path
-                                           places the rest
-no C=C                                     the amidine path: an N-H beside a C=O keeps its     creatinine
-                                           hydrogen, the canonical ranks place the rest
-=========================================  ==================================================  ======================
+The pass considers competing imines and their conjugated chains together. It checks each hydrogen
+distribution by finding compatible bond orders, preferring more aromatic bonds and then fewer
+exocyclic double bonds. This search preserves a stated hydrazone configuration and the C=N of
+an oxime. The amidine pass also preserves explicit E/Z on an amidoxime or its O-substituted
+derivatives. Without a stated configuration, the amidoxime tautomers share a key.
+``isomers:exocyclic-imine`` records a shift. A system with more than 512 candidate distributions
+skips this search and records ``isomers:placement-budget`` as ``LOST``.
+
+Placement checks the requested hydrogen counts, charges and valences on the localised bonds.
+It leaves azides, nitriles and cumulated groups such as isocyanates intact beside a mobile N-H.
+The functional group rules can still normalise an azide drawn as ``R-[N-][N+]#N`` to
+``R-N=[N+]=[N-]`` or convert cyanic acid to isocyanic acid.
+
+.. testcode::
+
+    for group in ('N=[N+]=[N-]', 'C#N', 'N=C=O', 'C#[N+][O-]'):
+        m = smiles('N=C1C=CNC=C1' + group)
+        m.canonicalize()
+        assert m == smiles('Nc1ccncc1' + group)
+        assert not m.kekule().unresolved and not m.check_valence()
 
 .. testcode::
 
@@ -883,6 +923,8 @@ no C=C                                     the amidine path: an N-H beside a C=O
 
     for name, drawings in [('cytosine', ['Nc1cc[nH]c(=O)n1', 'N=c1cc[nH]c(=O)[nH]1']),
                            ('2-aminopyridine', ['Nc1ccccn1', 'N=C1C=CC=CN1']),
+                           ('4-aminopyridine', ['Nc1ccncc1', 'N=C1C=CNC=C1']),
+                           ('tetrahydronaphthyridine', ['C1CNc2ccncc2C1', 'C1CN=C2C=CNC=C2C1']),
                            ('creatinine', ['CN1CC(=O)N=C1N', 'CN1CC(=O)NC1=N'])]:
         forms = set()
         for text in drawings:
@@ -895,15 +937,14 @@ no C=C                                     the amidine path: an N-H beside a C=O
 
     cytosine O=C1NC=CC(N)=N1
     2-aminopyridine c1cccnc1N
+    4-aminopyridine c1cc(N)ccn1
+    tetrahydronaphthyridine c1ncc2CCCNc2c1
     creatinine C1(NC(=N)N(C)C1)=O
 
-A charge is as mobile as a hydrogen and moves the same way, both signs and on all three shapes: which
-nitrogen of a guanidinium carries the ``+``, or which one of a deprotonated guanidine carries the
-``-``, is a fact about the drawing and not about the ion. The two are dealt separately, because they do
-not always travel together: a substituted nitrogen takes a charge and never a hydrogen, which is what
-makes ``Cn1cc[nH+]c1`` and ``C[n+]1cc[nH]c1`` one ion. Net charge is a different question and stays
-``neutralize()``'s: the hydrogens and charges a group arrived holding are dealt back over that group's
-own sites, so the formula and every component's charge are conserved by construction.
+Hydrogen and charge can move independently in a ring, amidine or guanidine. In
+1-methylimidazolium the methylated nitrogen can take a positive charge while the hydrogen stays
+on the other nitrogen. This makes ``Cn1cc[nH+]c1`` and ``C[n+]1cc[nH]c1`` one ion. The placement
+preserves each component's formula and net charge.
 
 .. testcode::
 
@@ -928,8 +969,7 @@ own sites, so the formula and every component's charge are conserved by construc
    a mis-drawing, so the records are ``INFO`` and the choice is only about which one both drawings of
    this compound store.
 
-It picks between two valid drawings rather than repairing a wrong one, so its log records are ``INFO``
-and ``fix_tautomers=False`` deliberately does not switch it off.
+``fix_tautomers=False`` leaves this placement stage active. Successful placements are logged as ``INFO``.
 
 
 Resonance

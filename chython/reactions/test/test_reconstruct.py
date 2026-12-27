@@ -342,10 +342,20 @@ def test_the_order_of_molecules_in_a_record_decides_no_label():
         assert rxn.reconstruct_mapping() == ('react:xec',), order
 
 
+def test_a_fused_hydroxypyrimidine_and_its_pyrimidinone_match_strictly():
+    # The demethylation product and the recorded lactam canonicalize to the same ring N-H.
+    for mode in ('strict', 'loose'):
+        rxn = smiles('COc1ncc2c(n1)CCCC2=O.Br>>O=C1NC2=C(C=N1)C(=O)CCC2')
+        assert rxn.reconstruct_mapping(stereo=mode) == ('deprotect:phenol_methyl',)
+        assert not any(r.rule == 'reconstruct:tautomer' for r in rxn.log)
+
+
 def test_a_tautomer_drawn_otherwise_than_built_is_explained_last():
-    # the demethylation builds the 2-hydroxypyrimidine; the record draws the pyrimidinone tautomer
-    rxn = smiles('COc1ncc2c(n1)CCCC2=O.Br>>O=C1NC2=C(C=N1)C(=O)CCC2')
-    assert rxn.reconstruct_mapping() == ('deprotect:phenol_methyl',)
+    # Demethylating dimedone methyl enol ether gives a stabilized enol. The record draws the diketone.
+    record = 'COC1=CC(=O)CC(C)(C)C1>>O=C1CC(=O)CC(C)(C)C1'
+    assert smiles(record).reconstruct_mapping(stereo='strict') == ()
+    rxn = smiles(record)
+    assert rxn.reconstruct_mapping() == ('deprotect:enol_methyl',)
     assert [r.rule for r in rxn.log if r.rule == 'reconstruct:tautomer'] == ['reconstruct:tautomer']
 
 

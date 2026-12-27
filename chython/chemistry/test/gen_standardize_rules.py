@@ -205,6 +205,15 @@ ADDED = {
     'groups:89': 'hydrazoic acid drawn neutral as N=N=N: the two charges',
     'groups:90': 'a 2-azaallenium or bis(phosphoranylidene)ammonium drawn neutral, X=N=X: a cation',
     'groups:91': 'an iodonium drawn neutral, C-I-C: a cation',
+    'groups:92': 'an isolated primary ring enamine',
+    'groups:93': 'an alkyl-substituted primary ring enamine',
+    'groups:94': 'a 2-alkylidene dihydropyridine',
+    'groups:95': 'a 4-alkylidene dihydropyridine',
+    'groups:96': 'phosphorous acid and its hydrogen phosphites',
+    'groups:97': 'a para-nitrosophenol',
+    'groups:98': 'an azoalkene tautomer of a bis-hydrazone or hydrazone oxime',
+    'groups:99': 'an iminopyrazolone',
+    'groups:100': 'an acyclic enol of a carboxylic acid, ester or amide',
 }
 
 

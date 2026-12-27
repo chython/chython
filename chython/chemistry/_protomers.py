@@ -51,6 +51,19 @@ def _positions(molecule: MoleculeContainer) -> dict[int, int]:
         return molecule.atoms_order
 
 
+def _dipolar_nitrogen(molecule: MoleculeContainer, n: int) -> bool:
+    """A nitrogen in a dipole with a multiply bonded N+ centre that cannot donate a proton."""
+    if molecule.element_of(n) != 7:
+        return False
+    charge = molecule.charge_of(n)
+    if charge == -1:
+        return any(molecule.element_of(m) == 7 and molecule.charge_of(m) == 1 and molecule.total_h_of(m) == 0
+                   and molecule.hybridization_of(m) in (2, 3, 5) for m in molecule.neighbors_of(n))
+    return (charge == 1 and molecule.total_h_of(n) == 0 and molecule.hybridization_of(n) in (2, 3, 5)
+            and any(molecule.element_of(m) in (7, 8) and molecule.charge_of(m) == -1
+                    for m in molecule.neighbors_of(n)))
+
+
 def _candidates(molecule: MoleculeContainer, role: str, positions: dict[int, int]) -> dict[int, AcidRow]:
     """Site atom -> the first row that claimed it, in file order, keyed in canonical position order.
 
@@ -60,7 +73,11 @@ def _candidates(molecule: MoleculeContainer, role: str, positions: dict[int, int
     out: dict[int, AcidRow] = {}
     for row in acids_rules_by_role()[role]:
         for mapping in row.query.get_mapping(molecule):
-            out.setdefault(mapping[row.anchor], row)
+            n = mapping[row.anchor]
+            # [N-] beside [N+]#X matches the degree and bond orders of an amide anion.
+            if role == 'base' and _dipolar_nitrogen(molecule, n):
+                continue
+            out.setdefault(n, row)
     return {n: out[n] for n in sorted(out, key=positions.__getitem__)}
 
 

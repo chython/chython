@@ -20,6 +20,7 @@
 from itertools import permutations, product
 
 import pytest
+from chython.chemistry import _isomers
 from chython.chemistry._canonicalize import canonicalize
 from chython.chemistry._implicit import check_valence
 from chython.chemistry._isomers import isomer_forms, standardize_isomers
@@ -372,7 +373,7 @@ CHARGED_PAIRS = [
     ('Cn1ccc[nH+]1', 'C[n+]1ccc[nH]1', '1-methylpyrazolium, the same on adjacent nitrogens'),
     ('c1[nH+]c[nH]n1', 'c1[nH]c[nH+]n1', '1,2,4-triazolium'),
     ('Cc1cc[nH+][nH]1', 'Cc1cc[nH][nH+]1', '3-methylpyrazolium'),
-    ('c1cc2[nH+]ncc2cn1', 'c1cc2n[nH+]cc2cn1', 'pyrazolo[3,4-c]pyridinium'),
+    ('c1cc2[nH+][nH]cc2cn1', 'c1cc2n[nH]cc2c[nH+]1', 'pyrazolo[3,4-c]pyridinium'),
 ]
 
 #: A charge this pass does not own, on an atom no placement may reach: too many neighbours for a site,
@@ -419,24 +420,15 @@ def test_a_charged_placement_conserves_the_formula_and_every_component_charge():
 
 
 def test_a_charged_placement_adds_no_valence_error():
-    """Judged on the kekule form, because `valence_rules.tsv` has no row for an aromatic `[nH+]`:
-    `check_valence` answers `unknown` for `c1cc[nH+]cc1` as read and `[]` for its kekule form, so the
-    aromatic spelling cannot tell a placement a nitrogen can carry from one it cannot.
-
-    The kinds and not the atoms, and no better than the input: a fused pyrazolium kekulises to a form the
-    table already objects to whichever nitrogen holds its `+`.  A nitrogen asked for a hydrogen or a charge
-    it has no room for is what this catches -- 1-methylpyrazolium handing its hydrogen to its methylated
-    nitrogen, four bonds on a neutral nitrogen, which `kekule()` finds a form for and does not object to.
-    """
+    """Check both localised forms. An aromatic [nH+] can report an unknown valence before localisation."""
     for a, b, label in CHARGED_PAIRS:
         for string in (a, b):
             mol, placed = read_smiles(string), read_smiles(string)
             mol.kekule()
-            before = sorted(kind for _, kind in check_valence(mol))
+            assert not check_valence(mol), (label, string)
             standardize_isomers(placed)
             placed.kekule()
-            assert sorted(kind for _, kind in check_valence(placed)) == before, \
-                f'{label}: {string} became {placed}, {check_valence(placed)}'
+            assert not check_valence(placed), (label, string, str(placed))
 
 
 def test_a_charge_the_pass_does_not_own_stays_on_its_atom():
@@ -447,6 +439,65 @@ def test_a_charge_the_pass_does_not_own_stays_on_its_atom():
         standardize_isomers(mol)
         after = {n: mol.charge_of(n) for n in mol.atom_numbers if mol.charge_of(n)}
         assert after == before, f'{label}: {string} moved a charge, {before} -> {after}'
+
+
+@pytest.mark.parametrize('string', [
+    'n1cc[n+](C)cc1',      # N-methylpyrazinium
+    'n1cc[nH+]cc1',        # pyrazinium
+    'n1c[n-][nH+]c1',      # charge-separated triazole
+    'n1c[n-][nH+]n1',      # charge-separated tetrazole
+    'n1ccn[nH+]n1',        # protonated tetrazine
+])
+def test_a_kekule_matching_must_also_satisfy_the_charged_nitrogens(string):
+    """Moving a charge separately from H can leave a two-coordinate [N+] or a three-bond [NH-]."""
+    original = read_smiles(string)
+    forms = isomer_forms(original)
+    for fn in (standardize_isomers, canonicalize):
+        m = original.copy()
+        fn(m)
+        forms.append(m)
+    for m in forms:
+        assert (m.brutto_formula, int(m)) == (original.brutto_formula, int(original))
+        assert not m.kekule(canonical=True).unresolved
+        assert not check_valence(m), (string, str(m))
+
+
+@pytest.mark.parametrize('string', ['NC=[N+]=CN', 'NC(N)=[N+]=C(N)N', 'CC(=[N])NC'])
+def test_an_azaallenium_or_an_inconsistent_imine_count_is_not_an_amidine(string):
+    """Two cumulated C=N bonds are fixed. A missing H in a bracketed imine is not a mobile H."""
+    m = read_smiles(string)
+    before = m.canonical_bytes
+    assert not standardize_isomers(m)
+    assert [form.canonical_bytes for form in isomer_forms(m)] == [before]
+    canonicalize(m)
+    assert m.canonical_bytes == before
+
+
+@pytest.mark.parametrize('string', ['c1cc2[nH+]ncc2cn1', 'c1cc2n[nH+]cc2cn1'])
+def test_a_fused_ion_missing_a_hydrogen_has_no_valid_placement(string):
+    m = read_smiles(string)
+    local = m.copy()
+    local.kekule()
+    assert check_valence(local)
+    before = m.canonical_bytes
+    assert not standardize_isomers(m) and m.canonical_bytes == before
+    assert len(isomer_forms(m)) == 1
+
+
+@pytest.mark.parametrize('string, canonical', [
+    ('N=C([N-][N+]#N)CN', 'N=C(N=[N+]=[N-])CN'),    # azide
+    ('N=C([N-][N+]#CC)C', 'N=C([N-][N+]#CC)C'),    # nitrile imine
+    ('NC=[N+](C)[O-]', 'NC=[N+](C)[O-]'),           # nitrone
+])
+def test_an_amidine_cannot_take_a_charge_from_an_adjacent_dipole(string, canonical):
+    m = read_smiles(string)
+    assert not check_valence(m)
+    before = m.canonical_bytes
+    assert not standardize_isomers(m)
+    assert [form.canonical_bytes for form in isomer_forms(m)] == [before]
+    canonicalize(m)
+    assert m == read_smiles(canonical) and not check_valence(m)
+    assert not canonicalize(m)
 
 
 #: Species whose EVERY drawing has to collapse, enumerated rather than listed: a pair test only ever
@@ -475,7 +526,7 @@ EXHAUSTIVE = [
     ('c1[nH+]c[nH]n1', 3, '1,2,4-triazolium'),
     ('c1n[n-]cn1', 2, '1,2,4-triazolide'),
     ('c1cc2[nH]ncc2cn1', 3, 'pyrazolo[3,4-c]pyridine'),
-    ('c1cc2[nH+]ncc2cn1', 9, 'pyrazolo[3,4-c]pyridinium'),
+    ('c1cc2[nH+][nH]cc2cn1', 9, 'pyrazolo[3,4-c]pyridinium'),
     ('Cc1n[nH]c2nc3[nH]nc(C)c3nc12', 7, 'a bis-pyrazolo fused system with two mobile hydrogens'),
 ]
 
@@ -485,18 +536,15 @@ def redrawings(string):
     arrangement, the same nitrogen-bound hydrogen count in any distribution, and every double bond an
     acyclic amidine carbon could hold.  Aromatic as read, so a ring's bond orders are free too.
 
-    Valid means the kekule form is no worse than the source's under `check_valence` -- which is the
-    independent half, and the half that catches a hydrogen a nitrogen has no room for -- and that
-    `kekule()` did not have to rewrite the counts to get there, since a form it repaired into existence is
-    a form of another molecule.  Two exclusions, both deliberate: an arrangement changing the charge
+    Both the source and every accepted drawing must pass `check_valence` in Kekule form without a
+    repair to the requested hydrogen and charge counts. An arrangement changing the charge
     MULTISET invents a charge separation, which is `fix_resonance()`'s to remove, and one costing the
     source its aromatic ring is the flip out of an aromatic ring onto an sp3 nitrogen -- 4-methyl-
     imidazolium with both hydrogens on one nitrogen -- which no shape here decides.
     """
     base = read_smiles(string)
     reference = base.copy()
-    reference.kekule()
-    kinds = sorted(kind for _, kind in check_valence(reference))
+    assert not reference.kekule().unresolved and not check_valence(reference), string
     aromatic = base.aromatic_rings_count
     sites = tuple(n for n in base.atom_numbers if base.element_of(n) == 7 and not base.radical_of(n))
     charges = set(permutations([base.charge_of(n) for n in sites]))
@@ -530,7 +578,7 @@ def redrawings(string):
                 continue
             if any((work.implicit_h_of(n) or 0, work.charge_of(n)) != state for n, state in asked.items()):
                 continue                  # kekulised only because it was repaired
-            if sorted(kind for _, kind in check_valence(work)) != kinds:
+            if check_valence(work):
                 continue
             work.thiele()
             if work.aromatic_rings_count == aromatic:
@@ -679,19 +727,17 @@ def test_the_atom_count_and_the_formula_never_change():
 # tests included.  The facade re-export is checked from `chython/test/`.
 
 
-def test_a_ring_handed_to_the_amidine_path_is_not_placed_by_the_ring_path_too():
-    """A 6-amino-1,2,4-triazin-3-one ring holds an amidine carbon and no C=C, so it is the amidine path's.
-
-    The ring path, reading the working copy where the system was spelled aromatic, would place a hydrogen
-    on the ring nitrogen the amidine path then takes the C=N onto: one nitrogen written twice, left with
-    neither.  Every hydrogen count stays derivable and the pass stays idempotent.
-    """
-    molecule = read_smiles('CNC1=NC(=O)NN=C1')
-    standardize_isomers(molecule)
-    assert all(molecule.implicit_h_of(n) is not None for n in molecule.atom_numbers), str(molecule)
-    assert not check_valence(molecule), str(molecule)
-    again = molecule.copy()
-    assert not standardize_isomers(again) and again.canonical_bytes == molecule.canonical_bytes
+def test_a_triazinone_is_one_conjugated_system_in_every_tautomer():
+    """The same ring decides both the exocyclic imine and the remaining N-H, even without a C=C."""
+    keys = set()
+    for text in ('CNC1=NC(=O)NN=C1', 'CN=C1NC(=O)NN=C1', 'CNC1=CN=NC(=O)N1'):
+        molecule = read_smiles(text)
+        standardize_isomers(molecule)
+        assert all(molecule.implicit_h_of(n) is not None for n in molecule.atom_numbers)
+        assert not check_valence(molecule) and not any(r.rule == 'isomers:amidine' for r in molecule.log)
+        keys.add(molecule.canonical_bytes)
+        assert not standardize_isomers(molecule)
+    assert len(keys) == 1
 
 
 def test_an_amidine_c_n_with_a_choice_of_acceptor_carries_no_e_z():
@@ -708,6 +754,22 @@ def test_an_amidine_c_n_with_a_choice_of_acceptor_carries_no_e_z():
         assert '/' in str(m) or '\\' in str(m), kept
 
 
+@pytest.mark.parametrize('tail', ['O', 'OC', 'OC(C)=O'])
+def test_a_stated_amidoxime_configuration_pins_the_c_n_bond(tail):
+    """Keep E/Z on the oxime and its derivatives even when an amino group could take the C=N."""
+    keys = set()
+    for text in (f'C/C(N)=N/{tail}', f'C/C(N)=N\\{tail}'):
+        m = read_smiles(text)
+        before = m.canonical_bytes
+        assert [f.canonical_bytes for f in isomer_forms(m)] == [before]
+        assert not standardize_isomers(m)
+        assert not canonicalize(m) and m.canonical_bytes == before
+        assert not check_valence(m)
+        keys.add(before)
+    assert len(keys) == 2
+    assert converge(f'CC(N)=N{tail}', f'CC(=N)N{tail}')[2]
+
+
 def test_two_exocyclic_imines_share_one_ring_hydrogen():
     """1,3-Diiminoisoindoline: both imines sit beside one ring N-H, which gives its hydrogen once.  One imine
     takes it, the other stays: the neutral amino-imino form, the formula kept, the same molecule as that
@@ -718,6 +780,33 @@ def test_two_exocyclic_imines_share_one_ring_hydrogen():
     assert molecule.brutto_formula == formula and not check_valence(molecule), str(molecule)
     assert not any(molecule.charge_of(n) for n in molecule.atom_numbers)
     assert converge('c1ccc2C(NC(c2c1)=N)=N', 'NC1=NC(=N)c2ccccc12')[2]
+
+
+def test_an_imine_on_a_large_ring_is_independent_of_path_length():
+    """A direct N-H neighbour and a second route longer than the Python recursion limit."""
+    molecule = read_smiles('N=C1' + 'C=C' * 525 + 'N1')
+    formula = molecule.brutto_formula
+    assert standardize_isomers(molecule)
+    assert molecule.order_of(1, 2) == 1 and molecule.implicit_h_of(1) == 2
+    assert molecule.brutto_formula == formula and not check_valence(molecule)
+    assert not standardize_isomers(molecule)
+
+
+def test_an_imine_budget_is_per_system_and_excludes_partial_answers(monkeypatch):
+    monkeypatch.setattr(_isomers, '_TRIALS_MAX', 2)
+    small, large = 'N=C1C=CNC=C1', 'N=C1NC(=N)NC=C1'
+    m = read_smiles(f'{small}.{large}')
+    assert standardize_isomers(m)
+    assert m == read_smiles(f'Nc1ccncc1.{large}')
+    assert [r.rule for r in m.log.lost()] == ['isomers:placement-budget']
+
+
+@pytest.mark.parametrize('group', ['N=[N+]=[N-]', 'C#N', 'N=C=O', 'N=C=NC'])
+def test_a_fixed_nitrogen_does_not_use_up_the_imine_budget(monkeypatch, group):
+    monkeypatch.setattr(_isomers, '_TRIALS_MAX', 2)    # exactly the ring N and the imine
+    m = read_smiles('N=C1C=CNC=C1' + group)
+    assert standardize_isomers(m) and m == read_smiles('Nc1ccncc1' + group)
+    assert not m.log.lost()
 
 
 # --- isomer_forms: every placement, the drawn one first --------------------------------------------

@@ -23,15 +23,15 @@ is a correctness constraint, not taste: `kekule()`, `validate_stereo()`, `standa
 `kekule()` again only under `keep_kekule=True`, and `canonicalize_stereo_groups()`.  Each ordering pair
 is justified at its numbered step below.
 
-Both neutralization and mobile-hydrogen placement can unblock a tautomer repair. Steps 3 to 8
-therefore run to a fixed point in step 9.
+A repair, neutralization or mobile-hydrogen placement can expose a site to an earlier rule.
+Steps 3 to 8 therefore run to a fixed point in step 9.
 """
 from ._hydrogens import implicify_hydrogens
 from ._isomers import standardize_isomers
 from ._kekule_form import standardize_kekule
 from ._protomers import neutralize
 from ._standardize import standardize
-from ..core import LOST, LogRecord, MoleculeContainer, recording
+from ..core import INFO, LOST, LogRecord, MoleculeContainer, recording
 
 
 __all__ = ['canonicalize']
@@ -39,22 +39,45 @@ __all__ = ['canonicalize']
 
 _RULE_ROUNDS = 'canonicalize:rounds'
 
-#: How many times steps 3 to 8 may be re-run before the pipeline gives up and says so.  Every shape
-#: measured converges in two, and the loop cannot cycle in principle: the `tautomer` rows move a
-#: hydrogen from oxygen or sulfur to nitrogen and never back, and the placement stage never makes an
-#: oxygen or a sulfur a site.  The cap is here so a rule table that breaks either half is reported as
-#: a loss rather than hanging.
+#: A rule can enable an earlier one. Bound their interaction and report any unfinished placement.
 _ROUNDS_MAX = 5
 
 
-def _pin_lactim(molecule: MoleculeContainer) -> bool:
-    """Kekulise `molecule` with the C=N of one aromatic lactim pinned, when that lets a row repair it.
+def _alkylidene_pins(molecule: MoleculeContainer, ranks: dict[int, int]):
+    """Shared edges needed as double bonds by the 2- and 4-alkylidene rows.
 
-    A site is `[O,S;D1]-c:n` with a bare two-connected ring nitrogen.  Sites are tried in `atoms_order`,
-    which the placement stage has already made spelling-independent, and a site is taken only when a
-    trial `standardize()` on the pinned form turns its C-OH into C=O -- the rows stay the only authority
-    on which lactims are lactams.  Returns True with the molecule kekulised and the repair still to run.
+    Starting at the N-H, remove it and the alkylidene carbon from the six-ring. The four remaining
+    carbons form two pairs. A fused aromatic ring can hold either pair's double bond outside this ring.
     """
+    for ring in molecule.sssr:
+        if len(ring) != 6:
+            continue
+        for i, n in enumerate(ring):
+            if molecule.element_of(n) != 7 or molecule.hybridization_of(n) != 1 or molecule.implicit_h_of(n) != 1:
+                continue
+            chain = ring[i + 1:] + ring[:i]
+            for j in (0, 2, 4):
+                c = chain[j]
+                if molecule.element_of(c) != 6:
+                    continue
+                for x in molecule.neighbors_of(c):
+                    if x in ring or molecule.element_of(x) != 6 or molecule.order_of(c, x) != 2:
+                        continue
+                    a, b, d, e = chain[:j] + chain[j + 1:]
+                    pins = tuple(edge for edge in ((a, b), (d, e)) if molecule.order_of(*edge) == 4)
+                    if pins:
+                        yield ranks[x], ranks[n], x, c, 1, pins
+
+
+def _pin_tautomer(molecule: MoleculeContainer) -> bool:
+    """Try another Kekule form when a local rule needs a particular aromatic bond to be double.
+
+    A lactim needs a C=N beside its O-H or S-H. An alkylidene dihydropyridine may need a double
+    bond on a fused edge. Require the table itself to make the expected change on a copy before
+    pinning those edges for the next round of standardize().
+    """
+    if not molecule.aromatic_bond_count:
+        return False
     ranks = molecule.atoms_order
     sites = []
     for o in molecule.atom_numbers:
@@ -67,18 +90,23 @@ def _pin_lactim(molecule: MoleculeContainer) -> bool:
         for n in molecule.neighbors_of(c):
             if (molecule.element_of(n) == 7 and molecule.order_of(c, n) == 4 and not molecule.charge_of(n)
                     and not molecule.implicit_h_of(n) and len(tuple(molecule.neighbors_of(n))) == 2):
-                sites.append((ranks[o], ranks[n], o, c, n))
-    for *_, o, c, n in sorted(sites):
+                sites.append((ranks[o], ranks[n], o, c, 2, ((c, n),)))
+    for _, _, x, c, order, pins in sorted(sites) + sorted(_alkylidene_pins(molecule, ranks)):
         trial = molecule.copy()
         with trial.edit():
-            trial.set_order(c, n, 2)
-        if trial.kekule(canonical=True).unresolved or trial.order_of(c, n) != 2:
+            for u, v in pins:
+                trial.set_order(u, v, 2)
+        result = trial.kekule(canonical=True)
+        if result.unresolved or any(r.severity != INFO for r in result.log):
+            continue
+        if any(trial.order_of(*edge) != 2 for edge in pins):
             continue
         standardize(trial)
-        if trial.order_of(o, c) != 2:
+        if trial.order_of(x, c) != order:
             continue
         with molecule.edit():
-            molecule.set_order(c, n, 2)
+            for u, v in pins:
+                molecule.set_order(u, v, 2)
         molecule.kekule(canonical=True)
         return True
     return False
@@ -190,7 +218,8 @@ def canonicalize(molecule: MoleculeContainer, *, fix_tautomers: bool = True,
     #    rules, and this picks which of two valid drawings to keep rather than repairing one.
     moved = standardize_isomers(molecule)
 
-    # 9. Steps 3 to 8 again, while the placement keeps unblocking a repair.  `Oc1[nH]cnc2nncc1-2` is
+    # 9. Steps 3 to 8 again while a stage can unblock a repair. A late row can expose an earlier
+    #    one, and two enols may overlap in a single pass of groups:86. `Oc1[nH]cnc2nncc1-2` is
     #    the shape: its mobile hydrogen sits on the one ring nitrogen the hydroxy-azine rows need free,
     #    so step 4 declines, and by the time step 8 has moved it the repair is behind us -- the drawing
     #    kept its hydroxy form and the same compound drawn the other way got the oxo form and a
@@ -202,30 +231,27 @@ def canonicalize(molecule: MoleculeContainer, *, fix_tautomers: bool = True,
     #    re-running step 4 would be a guaranteed no-op.  Step 5 is re-entered every round: a repair and
     #    the placement both hand it charged sites it has not seen -- the placement moves an N-oxide's
     #    charge onto an azole NH, `c1ccc2[nH]cnc2[n+]1[O-]` to `c1ccc2nc[nH+]c2n1[O-]`, a zwitterion
-    #    step 5 pairs off -- and what it pairs off can unblock the placement again.  It cannot cycle:
-    #    step 5 only ever reduces the number of charged atoms and step 8 never adds one.  Step 6 rides
+    #    step 5 pairs off -- and what it pairs off can unblock the placement again. Step 6 rides
     #    with the aromatisation and not with the repair: the kekulisation above is free to come back with
     #    a different Kekule form than the one it was handed, which is the form step 7 would then read.
     #    Step 2 is re-entered every round, on the localised form ahead of step 6: the placement moved a
     #    hydrogen, and which double bonds an alternating cycle can move depends on where it sits.
     #
-    #    A round the placement did not ask for is opened by a lactim `kekule()` left unrepairable: the
-    #    hydroxy-azine rows need the C=N beside the C-OH, and which Kekule form comes back depends on the
-    #    atom order.  `_pin_lactim` pins that C=N and kekulises around it, so 3-hydroxyisoquinoline
-    #    reaches isoquinolin-3(2H)-one from every order.
+    #    A fused ring can hold a double bond a lactim or alkylidene rule needs. Try another
+    #    Kekule form only when the table confirms a repair on that form.
     for _ in range(_ROUNDS_MAX):
-        if moved or neutralized:
+        if moved or neutralized or repaired:
             molecule.kekule(canonical=True)
-        elif not (fix_tautomers and _pin_lactim(molecule)):
+        elif not (fix_tautomers and _pin_tautomer(molecule)):
             break
-        changed = standardize(molecule, fix_tautomers=fix_tautomers)
-        if changed:
+        repaired = standardize(molecule, fix_tautomers=fix_tautomers)
+        if repaired:
             implicify_hydrogens(molecule)
         neutralized = neutralize(molecule)
         molecule.validate_stereo(recover_racemate=recover_racemate)     # the placement moved a hydrogen
         standardize_kekule(molecule)
-        molecule.thiele()               # unconditional: step 6's form is what a caller compares, and
-        moved = (changed or neutralized) and standardize_isomers(molecule)
+        molecule.thiele()
+        moved = (repaired or neutralized) and standardize_isomers(molecule)
     else:
         with recording(molecule, stage='canonicalize') as log:
             log.append(LogRecord(_RULE_ROUNDS, (), f'repair and placement were still changing the '

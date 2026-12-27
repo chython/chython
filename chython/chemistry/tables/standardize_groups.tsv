@@ -36,7 +36,7 @@
 # `tautomer` = 0/1, AND THE DEFINITION IS MECHANICAL: 1 when the repair moves a hydrogen from one heavy atom to
 # another.  Since no row writes a hydrogen count, a displacement is a CONSEQUENCE of the bond and charge edits
 # and cannot be read off the patch columns -- which is why it is a column and not something the engine infers.
-# 28 rows carry it and `standardize(fix_tautomers=False)` withholds exactly those 28.
+# 37 rows carry it and `standardize(fix_tautomers=False)` withholds exactly those 37.
 #
 # WITHHOLDING A FLAGGED ROW CAN LEAVE AN ILLEGAL VALENCE.  Measured: the hypervalent sulfur of `OS(=N)(=N)O` and
 # `OS(=N)(=N)C` is repaired by `groups:71` and by no other row, so with the flag off nothing fires and the
@@ -135,7 +135,7 @@ groups:53	[N;r6;z2]1=[A;z2][A;z2]=[A;z2][C;h1,h2]C1=O	-	1:2:1;2:3:2;3:4:1;4:5:2	
 groups:54	[N;r6;z2]1=[A;z2][C;h1,h2]C(=O)[A;z2]-,=[A;z2]1	-	1:2:1;2:3:2	1	-	O=C1CC=NC=C1>>C=1C(=O)C=CNC=1	The same repair as groups:56 with the C=O between the CH2 and the far end of the ring rather than beside the nitrogen
 groups:55	[N;r5;z2]1=[A;z2][C;h1,h2][A;z2]-,=[A;z2]1	-	1:2:1;2:3:2	1	-	C1C=NC=N1>>N1C=NC=C1	A five-ring C=N next to a CH; the hydrogen moves from carbon to nitrogen, which is the aromatic imidazole or pyrazole tautomer
 groups:56	[N;r5;z2]1=[A;z2][C;h1,h2][A;z2][N,O;z1]1	-	1:2:1;2:3:2	1	-	CN1N=CCC1=O>>O=C1N(C)NC=C1	The same repair as groups:59 where the ring closes through an sp3 nitrogen or oxygen instead of a carbon
-groups:57	[O,S;D1;z2]=[C;D3;r6]1[N;z1][C;D3:1](=[N:2])[N;h1:3][A]-,=[A]1	-	1:2:1;1:3:2	1	-	N=C1NC=CC(=O)N1>>O=C1NC(=NC=C1)N	A cyclic guanidine drawn with the imine outside the ring; the exocyclic C=N becomes single and the ring C=N double, moving the hydrogen onto the exocyclic nitrogen
+groups:57	[O,S;D1;z2]=[C;D3;r6]1[N;z1][C;D3:1](=[N;x0:2])[N;h1:3][A]=[A]1	-	1:2:1;1:3:2	1	-	N=C1NC=CC(=O)N1>>O=C1NC(=NC=C1)N	A conjugated cyclic guanidine transfers a ring N-H to the exocyclic imine. Saturated cyclic guanidines keep their lactam N-H
 groups:58	[P;D4;z1;-][C;D1,D2,D3;z1;+]	1:1:-;2:-1:-	1:2:2	0	-	CN(C)[CH+][P-](C)(C)C>>N(C=P(C)(C)C)(C)C	A phosphorus ylide drawn as [P-]-[C+]; the charges cancel into a P=C
 groups:59	[P;D6;z1]([F;D1])([F;D1])([F;D1])([F;D1])([F;D1])[F;D1]	1:-1:-	-	0	-	FP(F)(F)(F)(F)F>>F[P-](F)(F)(F)(F)F	A hexafluorophosphate drawn neutral; six single bonds on a phosphorus is the anion, so the charge is added
 groups:60	[P;D4;z5;-](=[O;D1])(=[O;D1])([A])[A]	1:1:-;2:-1:-	1:2:1	0	-	C[P-](C)(=O)=O>>CP([O-])(=O)C	A phosphonate drawn as a pentavalent [P-] with two P=O; one becomes [P]-[O-] and the phosphorus goes neutral
@@ -170,3 +170,12 @@ groups:88	[N;D2;z5;x1;+0](=[N;D1;+0])=[C]	1:1:-;2:-1:-	-	0	-	CCOC(=O)C=N=N>>CCOC
 groups:89	[N;D2;z5;x2;+0](=[N;D1;+0])=[N;D1;+0]	1:1:-;2:-1:-	-	0	-	N=N=N>>N=[N+]=[N-]	Hydrazoic acid drawn neutral as N=N=N; the bonds are already right and only the two charges are missing -- `groups:23` for the unsubstituted acid
 groups:90	[N;D2;z5;+0](=[C,P])=[C,P]	1:1:-	-	0	-	CN(C)C=N=CN(C)C>>CN(C)C=[N+]=CN(C)C;CP(C)(C)=N=P(C)(C)C>>CP(C)(C)=[N+]=P(C)(C)C	A 2-azaallenium or a bis(phosphoranylidene)ammonium drawn neutral, X=N=X, which leaves the nitrogen with four bonds; it takes the positive charge, and the counterion the record omitted is not invented
 groups:91	[I;D2;+0]([#6])[#6]	1:1:-	-	0	-	c1ccccc1Ic1ccccc1>>c1ccccc1[I+]c1ccccc1	A diaryl- or dialkyliodonium drawn neutral, C-I-C, which leaves the iodine with two bonds; it takes the positive charge, and the counterion the record omitted is not invented
+groups:92	[N;D1;h2;z1][C;D3;z2;x1;R](-[C;z1])=[C;D2;z2;x0;R]-[C;z1]	-	1:2:2;2:4:1	1	-	NC1=CCCCC1>>N=C1CCCCC1	An isolated primary ring enamine transfers one hydrogen to the alkene carbon and forms the imine
+groups:93	[N;D1;h2;z1][C;D3;z2;x1;R](-[C;z1])=[C;D3;z2;x0;R](-[C;z1])-[C;z1]	-	1:2:2;2:4:1	1	-	NC1=C(C)CCCC1>>N=C1CCCCC1C	An isolated primary ring enamine with an alkyl substituent on the far carbon forms the imine
+groups:94	[N;D2;h1;z1;r6]1[C;z2](=[C;D1,D2;z2;x0;!R])[C;z2]=[C;z2][C;z2]=[C;z2]1	-	1:2:2;2:3:1	1	-	CC=C1C=CC=CN1>>CCC1=NC=CC=C1;C=C1C=CC=CN1>>CC1=NC=CC=C1	A 2-alkylidene dihydropyridine gives its N-H hydrogen to the exocyclic carbon, restoring the pyridine ring
+groups:95	[N;D2;h1;z1;r6]1[C;z2]=[C;z2][C;z2](=[C;D1,D2;z2;x0;!R])[C;z2]=[C;z2]1	-	1:2:2;2:3:1;3:4:2;4:5:1	1	-	CC=C1C=CNC=C1>>CCC1=CC=NC=C1;C=C1C=CNC=C1>>CC1=CC=NC=C1	A 4-alkylidene dihydropyridine gives its N-H hydrogen to the exocyclic carbon, restoring the pyridine ring
+groups:96	[P;D3;h0;z1]([O;D1;h1;z1])([O;z1])[O;z1]	-	1:2:2	1	-	P(O)(O)O>>[PH](=O)(O)O;COP(O)OC>>CO[PH](=O)OC	A trivalent phosphite with an O-H forms a P=O and transfers the hydrogen to phosphorus
+groups:97	[O;D1;z2]=[N;D2;z2][C;z2;r6]1=[C;z2][C;z2]=[C;z2]([O;D1;h1;z1])[C;z2]=[C;z2]1	-	1:2:1;2:3:2;3:4:1;4:5:2;5:6:1;6:7:2	1	-	O=NC1=CC=C(O)C=C1>>ON=C1C=CC(=O)C=C1	A para-nitrosophenol transfers the phenolic hydrogen to the nitroso oxygen, forming a quinone monoxime
+groups:98	[N;D2;z2;!R]=[N;D2;z2;!R][C;z2;!R]=[C;z2;!R][N;D2;h1;z1;!R][N,O;z1]	-	1:2:1;2:3:2;3:4:1;4:5:2	1	-	CN=NC=CNN>>CNN=CC=NN;CN=NC=CNO>>CNN=CC=NO	An acyclic azoalkene bearing a hydrazino or hydroxylamino group transfers N-H across the alkene to form two C=N bonds
+groups:99	[N;D1;h1;z2]=[C;z2;r5]1[C;z1;h2][C;z2](=[O;D1])[N;z1][N;z1;h1]1	-	1:2:1;2:3:2	1	-	N=C1CC(=O)N(C)N1>>NC1=CC(=O)N(C)N1	An iminopyrazolone transfers a methylene hydrogen to the exocyclic nitrogen, forming the conjugated aminopyrazolone
+groups:100	[O;D1;h1;z1][C;D3;z2;!R]([O,N;z1])=[C;z2;x0;!R]	-	1:2:2;2:4:1	1	-	C=C(O)O>>CC(=O)O;C=C(O)OC>>CC(=O)OC;C=C(O)N>>CC(=O)N	An acyclic enol of a carboxylic acid, ester or amide transfers its O-H to carbon. Both alkene carbons must be outside rings and the receiving carbon must have no heteroatom neighbour
