@@ -20,9 +20,10 @@ Library for processing molecules and reactions in a Python way.
 
 - Read and write MDL RDF/RXN and SDF/MOL (V2000 and V3000, including atom parity and enhanced stereo), Marvin MRV, CML, ChemDraw CDX and CDXML, SMILES, and InChI with InChIKey (InChI Trust library)
 - Read and write HELM and BILN biopolymer notations, canonical on write, against the Pistoia HELMCoreLibrary or a monomer library you attach
-- Read SMARTS and SMIRKS, Tripos MOL2, PDBx/mmCIF, legacy PDB, XYZ, and IUPAC names through OPSIN
+- Read SMARTS and SMIRKS, Tripos MOL2, PDBx/mmCIF, legacy PDB, and XYZ
+- Read IUPAC names with OPSIN and generate them with Openclatura, NISPO, or Orthonym
 - Compact binary (de)serialization — `pach` for a wire record, `mol.to_bytes()` for the arena buffer — and full pickle support
-- A coordinate format hands back a record of atoms and coordinates rather than a molecule, because it states no bond order: `build_molecule()` places the atoms, `perceive_bonds()` reads the connectivity out of a geometry, `saturate()` raises the orders, and all three are calls the caller makes
+- Coordinate readers return records. `build_molecule()` assembles a molecule, `perceive_bonds()` infers connectivity from geometry, and `saturate()` infers ligand bond orders where needed
 
 **Input is unreliable by default**
 
@@ -46,8 +47,8 @@ Conversions build the target structure directly from the graph, so atom order ma
 
 RDKit is the only one of the five with a reaction form.
 
-Allene stereo is not portable through any of these toolkits. Indigo additionally omits
-cis-trans, which it derives from 2D coordinates.
+CDK carries allene stereo through its extended tetrahedral representation. Indigo derives cis/trans
+from 2D coordinates. See the [stereochemistry guide](https://chython.readthedocs.io/en/latest/stereo.html) for the conversion limits of each toolkit.
 
 **IUPAC names, both directions**
 
@@ -58,8 +59,10 @@ mol = iupac('ethanol')   # name -> structure, via OPSIN
 mol.iupac                # 'ethanol' -- structure -> name, via openclatura
 ```
 
-`iupac()` needs JPype and `opsin.jar` (`OPSIN_PATH`); the `.iupac` property needs the
-`iupac` extra (Python >= 3.11) and returns `None` when the structure cannot be named.
+Parsing needs Java, JPype, and an OPSIN JAR configured through `OPSIN_PATH`. The default writer,
+Openclatura, is available through `chython[rdkit,iupac]` on Python 3.11 and later. Select a writer
+per call with `iupac(mol, engine='nispo')` or set `chython.iupac_engine` for the process. Writers
+return `None` when the selected engine cannot name a structure. [IUPAC engine setup](https://chython.readthedocs.io/en/latest/io.html#iupac-names)
 
 **Molecules**
 
@@ -132,7 +135,9 @@ Optional extras, combinable (`chython[rdkit,iupac]`):
 |-------|---------|
 | `ml` | numpy, and with it fingerprints, atom invariants, the graph matrices, the descriptors built on them and the ML views |
 | `rdkit` | RDKit conversion both ways, RDKit 2D layout and 3D conformers |
-| `iupac` | `molecule.iupac` name generation (Python >= 3.11) |
+| `iupac` | Openclatura name generation, also available as `iupac-openclatura` (Python >= 3.11) |
+| `iupac-nispo` | NISPO name generation |
+| `iupac-orthonym` | Orthonym name generation with OPSIN validation (requires Java) |
 | `extra-clean2d` | CDK, Open Babel and Indigo backends (CDK also needs `cdk.jar`) |
 | `extra-clean3d` | CDPKit conformer engine |
 

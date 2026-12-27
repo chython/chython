@@ -1,7 +1,9 @@
 Molecules
 =========
 
-Properties, atom/bond access, building, and stereochemistry.
+A molecule's graph describes its atoms and bonds. Coordinates place the atoms in a 2D drawing or a
+3D model. Atom map numbers, the name, and experimental provenance are annotations that a record can
+carry alongside the structure. See :doc:`io` for reading and writing this information.
 
 Every sample on this page is executed by the test suite, and the page shares one namespace down its
 length: a molecule parsed in the first sample is the subject of the fifth. Each picture is the ``svg``
@@ -36,6 +38,9 @@ Molecular Formula and Mass
 ``float(mol)`` and ``int(mol)`` are the mass and the charge. ``molecular_mass`` and
 ``molecular_charge`` are the second spelling of each, exactly equal and warning-free.
 
+A formula counts atoms. Ethanol (``CCO``) and dimethyl ether (``COC``) both have the formula
+``C2H6O``. In ethanol the oxygen is terminal. In dimethyl ether it joins the two carbons.
+
 ``brutto_formula_html`` is the same string with each count above one in a ``<sub>``, for a template
 that renders a formula rather than printing it:
 
@@ -50,6 +55,9 @@ that renders a formula rather than printing it:
 
 Drug-Likeness Descriptors
 -------------------------
+
+Descriptors summarize properties of a molecule. Topological polar surface area (TPSA) estimates
+polar surface area from structural fragments.
 
 .. testcode::
 
@@ -72,6 +80,10 @@ and ``chython.chemistry.alert_count(mol)`` the eighth of them on its own. That e
 ``chython/chemistry/tables/qed_alerts.tsv``'s -- 64 alerts, fewer than the 116 the published alert set
 names, each one proved to fire by a probe compound in the table. A chython score and another
 implementation's are therefore two numbers with the same name.
+
+``mol.tpsa`` reports the nitrogen and oxygen contributions in Å². Use
+``chython.chemistry.tpsa(mol, sulfur_phosphorus=True)`` to include the published sulfur and phosphorus
+terms. A polar atom with an unmatched environment contributes zero and is reported in ``mol.log``.
 
 
 MACCS Structural Keys
@@ -204,6 +216,9 @@ recoverable from the atom -- ``macrocycle_of`` reports the fact and ``rings`` ca
 
 Graph Descriptors
 -----------------
+
+Topological descriptors are calculated from the molecular graph. For arrays of atom features and
+graph distances for molecules and mapped reactions, see :doc:`ml`.
 
 .. testcode::
 
@@ -377,6 +392,12 @@ Single Atom / Bond Access
 Atom Properties
 ---------------
 
+An atom has an element and can carry an isotope, a formal charge, or a radical. Formal charge is
+part of the molecular graph. Partial charge is a property of a model of the electron distribution.
+Hydrogens can be stored as individual atoms or as counts on their neighbours. The implicit count
+reads as ``None`` when Chython cannot determine it, for example from an ambiguous aromatic nitrogen
+or an unsupported valence. See the Hydrogens section in :doc:`standardize`.
+
 .. testcode::
 
     atom = mol.atom(1)
@@ -408,6 +429,9 @@ Atom Properties
     atom.cip                 # a STATED CIP descriptor ('R', 'S', ...), else None
     atom.x, atom.y           # 2D coordinates, None when there is no layout yet
     atom.xy                  # the (x, y) pair, None when there is no layout yet
+
+Atom IDs identify atoms within a container. Map numbers annotate correspondences across the
+molecules in a reaction. See :doc:`reactions` for examples of mapping.
 
 There is no ``atomic_mass`` on the view: the average mass is a property of the *molecule*
 (``float(mol)``), and an isotope is ``atom.isotope``.
@@ -519,6 +543,8 @@ that, and :doc:`standardize` is the page about it.
 Conformers
 ----------
 
+Geometry-dependent properties use the coordinates of the selected conformer.
+
 ``xyz_of`` and ``has_3d`` answer for model 0. A molecule holds up to 65535 models, reached through
 ``mol.conformers`` -- a tuple of ``Conformer`` views -- or ``mol.conformer(i)``, which raises
 ``IndexError`` rather than ``KeyError`` because an index is a list position and not a stable id. A
@@ -557,6 +583,8 @@ geometry are equal and hash alike.
 ``mol.depict3d(index)`` draws a stored model and ``mol.view3d(index)`` shows it in a notebook; both are
 documented in :doc:`depiction`. Neither invents a geometry -- a molecule carrying no model is refused,
 where the 2D side falls back to a temporary plane.
+
+See :ref:`conformer-generation` for generating and storing models with RDKit or CDPKit.
 
 
 The R Marker
@@ -799,6 +827,10 @@ An id is allocated once and **never reused**, which is what makes it safe to hol
 Merging and Splitting
 ---------------------
 
+SMILES uses dots to write disconnected fragments such as counterions, solvents, or separate
+molecules. ``split()`` returns the connected components of the graph. See :doc:`salts` for assigning
+chemical roles to them.
+
 .. testcode::
 
     from chython import smiles
@@ -824,6 +856,18 @@ Merging and Splitting
 
 ``union`` with ``remap=False`` **refuses** when the two sides share an atom number, rather than
 quietly merging two different atoms into one.
+
+The first carbon in this record is carbon-13, the oxygen has formal charge −1, and the sodium is its
+own component.
+
+.. testcode::
+
+    sodium_alkoxide = smiles('[13CH3]C[O-].[Na+]')
+    print(sodium_alkoxide.isotope_of(1), sodium_alkoxide.charge_of(3), len(sodium_alkoxide.split()))
+
+.. testoutput::
+
+    13 -1 2
 
 ``split()`` reports the components the molecule already **has**, and a salt is often not drawn as one:
 ``CC(=O)O[Na]`` is a single component here, because the record drew a covalent Na-O bond and calling
@@ -1262,15 +1306,29 @@ bond leaves the plane:
 Hashing and Comparison
 -----------------------
 
-Molecules are hashable, and both ``__eq__`` and ``__hash__`` are computed from the **canonical form**
-of what the molecule is storing:
+SMILES describes a graph by walking it, so two traversals can describe the same structure. Chython
+computes ``__eq__`` and ``__hash__`` from the **canonical form** of the stored structure, including
+its stereochemistry. Traversal order, atom map numbers, and coordinates are independent of the
+comparison. See :doc:`stereo` for how unspecified configurations and enhanced stereo groups affect
+identity.
+
+For atom correspondence between records with the same constitution, use ``mol.isomorphism(other)``.
+It ignores stereo and returns ``{self_atom_id: other_atom_id}`` or ``None`` when the stored atom
+properties or bond orders differ. ``mol.canonical_order(seed=None)`` returns a stereo-aware
+``{atom_id: zero_based_position}`` permutation. ``mol.automorphism_orbits(seed=None)`` groups atoms
+that can be exchanged by a symmetry, using dense one-based orbit numbers. The orbit numbers label
+groups within that result. A ``seed`` dictionary of labels can constrain both operations. An exact
+search that exhausts its budget raises ``AutomorphismBudgetExceeded``.
 
 .. testcode::
 
     mol1 = smiles('CCO')
     mol2 = smiles('OCC')
+    mol1.set_map_number(1, 7)
 
     print(mol1 == mol2, hash(mol1) == hash(mol2))
+    print(mol1 == smiles('COC'))  # same formula, different connectivity
+    assert mol1.isomorphism(mol2)[1] == 3  # first carbon in CCO is last in OCC
 
     # Use in sets and dicts
     unique = {smiles('CCO'), smiles('OCC'), smiles('c1ccccc1')}
@@ -1279,7 +1337,11 @@ of what the molecule is storing:
 .. testoutput::
 
     True True
+    False
     2
+
+``chython.identity_memo()`` is a context manager for a batch of comparisons, hashes, or SMILES
+writes. It reuses identity work on equal stored buffers and releases the cache on exit.
 
 Because they answer for what is *stored*, on their own they mean "same drawing" and not "same
 compound". ``canonicalize()`` is the pass that closes the gap, and it is the pass to run before

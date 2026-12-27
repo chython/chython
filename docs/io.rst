@@ -1,16 +1,16 @@
 Input / Output
 ==============
 
-Reading and writing molecules and reactions in all supported formats.
+Read and write molecules and reactions, inspect reader diagnostics, and build molecules from
+coordinate records. The format table shows the entry points available from ``chython``.
 
 
 One Name, Both Directions
 -------------------------
 
-A format whose two directions are one operation has **one callable**, and the direction is the
-argument's type: a container in exports, a string or a buffer in imports. The direction-stating names
-stay beside it, and a loop calls those — they are where the keywords that serve one direction only
-live, and where a reader that reports damage instead of raising lives.
+For bidirectional calls, pass a container to write it or text or bytes to read a record. The
+named readers and writers make the direction explicit. The SDF, RDF, and MOL2 streamed readers
+process one record at a time.
 
 =================  ==============  =====================================  ==================================
 Format             Both ways       Import only                            Export only
@@ -29,6 +29,7 @@ HELM               ``helm``        --                                     --
 BILN               ``biln``        --                                     --
 MRV                ``mrv``         ``read_mrv``                           ``write_mrv``
 CML                ``cml``         ``read_cml``                           ``write_cml``
+XML detection      --              ``read_xml``                           --
 pach               ``pach``        ``unpach``/``unpack``, ``pach_load``,  ``pach_dump``,
                                    ``reaction_pach_load``                 ``reaction_pach_dump``
 SMARTS / SMIRKS    --              ``smarts``, ``read_smirks``            -- (a query has no string form)
@@ -41,13 +42,34 @@ SDF / RDF files    --              ``SDFRead``, ``RDFRead``               ``SDFW
 arena              --              ``MoleculeContainer.from_bytes``       ``mol.to_bytes()``
 =================  ==============  =====================================  ==================================
 
-``inchikey`` has no import direction at all and never will: nothing reads a hash back. XYZ, PDB and
-mmCIF import a record of atoms and coordinates rather than a ``MoleculeContainer``. PDB and mmCIF
-state connectivity and no orders, and ``chython.chemistry.saturate()`` is the explicit call that
-perceives the orders once ``chython.formats.pdb.build_molecule()`` has built the bonds. XYZ states no
-bond either, so a frame becomes a molecule through one call more: ``build_molecule()`` places the atoms,
-``perceive_bonds()`` reads the connectivity out of the geometry, ``saturate()`` the orders. Every one of
-them is the caller's, and no reader on this page perceives anything.
+See :doc:`polymers` for HELM and BILN and :doc:`pach` for the binary pack API and wire format.
+
+``inchikey()`` generates a one-way identifier. XYZ, PDB and mmCIF readers return coordinate
+records. Use the format's ``build_molecule()`` to make a molecule. For XYZ, use
+``perceive_bonds()`` to derive connectivity from the geometry. For a ligand whose connectivity
+is available and whose orders must be inferred, use ``saturate()``. See :doc:`standardize`.
+
+
+.. _io-diagnostics:
+
+Reading diagnostics
+-------------------
+
+Most readers attach findings to the returned container as ``mol.log`` or ``rxn.log`` in stage
+``'read'``. Coordinate readers attach them to the ``XYZFrame`` or ``PDBRecord``. Where the API
+takes a ``log=`` list, it also reports findings there. For CIF, PDB, XYZ, or XML documents with several
+records, that list can contain findings for the entire document. Use each record's own log for its
+findings. Writers that accept ``log=`` report export decisions there. ``SDFWrite.write()`` and
+``RDFWrite.write()`` return their logs directly.
+
+A ``LogRecord`` has a ``rule`` identifier, affected stable atom IDs in ``atoms``, a ``message``, and
+``severity``, ``stage``, and ``subject`` fields. On a container log, ``by_stage()``,
+``by_severity()``, and ``by_subject()`` return matching records. ``repaired()``, ``lost()``, and
+``refused()`` filter by severity. ``atoms_touched(stage=None)`` returns the set of affected IDs.
+
+Use the rule identifier to select findings programmatically and the message when displaying
+them. SDF and RDF collect unreadable records in ``failed``. MOL2 retains a failure in the output
+at the original position.
 
 
 String Parsers
@@ -56,7 +78,8 @@ String Parsers
 SMILES
 ~~~~~~
 
-``smiles()`` goes both ways, the direction decided by the argument's type:
+``smiles(data, log=None, *, spec='')`` reads SMILES or CXSMILES text as a molecule or reaction. Given
+a container, it writes a SMILES string. ``spec=`` selects the output format.
 
 .. testcode::
 
@@ -81,10 +104,11 @@ SMILES
     CO>>CN
     [CH3:1][OH:2]>>[CH3:1][NH2:3]
 
-The **options live on the function**, as they do for InChI below: ``spec=`` is the ``format()`` spec, so
-``smiles(mol, spec='a')`` and ``format(mol, 'a')`` are one string and ``mol.smiles`` never grows a
-parameter.  ``read_smiles`` is the import-only name, and it is the one a file loop calls: it takes the
-``log`` list that a door deciding a direction cannot.
+``read_smiles(text, log=None)`` makes the read direction explicit.
+``read_reaction_smiles(text, log=None)`` requires a reaction arrow. Both raise ``IncorrectSmiles``
+(a ``ValueError`` subclass) for unreadable syntax. Recoverable findings go on the returned
+container's log and into the supplied ``log`` list. ``smiles(mol, spec='a')`` uses the same format
+as ``format(mol, 'a')``.
 
 .. testcode::
 
@@ -148,9 +172,11 @@ decides where the cut goes.
 InChI
 ~~~~~
 
-Requires the InChI library (shipped with the wheel; available when
-``chython.inchi_library_loaded()`` returns ``True``).  ``inchi()`` goes both ways, the direction
-decided by the argument's type:
+``inchi(data, *, standard=True, options=None)`` reads an ``InChI=`` string or writes a molecule.
+The wheel ships libinchi. Check availability with ``inchi_library_loaded()``. A source build can
+load a compatible shared library explicitly with ``ich_load_library(path)``, which returns a bool.
+The conversion functions raise ``ImportError`` if the library is unavailable and ``ValueError``
+if parsing or generation fails. ``inchikey(mol)`` generates a key from Standard InChI.
 
 .. testcode::
 
@@ -168,9 +194,10 @@ decided by the argument's type:
     InChI=1S/C2H6O/c1-2-3/h3H,2H2,1H3
     LFQSCWFLJHTTHZ-UHFFFAOYSA-N
 
-``inchi_to_molecule``, ``molecule_to_inchi`` and ``molecule_to_inchikey`` are the same functions under
-their direction-stating names. The **options live on the function** and never on the property — the same
-split as ``mol.smiles`` and ``format(mol, spec)``, so a property never grows a parameter:
+``inchi_to_molecule(text)``, ``molecule_to_inchi(mol, *, standard=True, options=None)`` and
+``molecule_to_inchikey(mol)`` make the direction explicit. Use ``standard=False`` to request
+non-standard InChI and pass libinchi flags as a string to ``options``. Chython adjusts the flag
+prefix for the platform. The properties use the defaults.
 
 .. testcode::
 
@@ -210,29 +237,119 @@ unlabelled signs are written as drawn:
     InChI=1S/C4H10O/c1-3-4(2)5/h4-5H,3H2,1-2H3/t4-/m0/s1
 
 
-IUPAC Name
-~~~~~~~~~~
+.. _iupac-names:
 
-Requires OPSIN JAR. Set path via ``OPSIN_PATH`` env variable or ``chython.class_paths[1]``.
+IUPAC Names
+~~~~~~~~~~~
+
+Use ``iupac(name, /, *, log=None)`` to parse a name into a ``MoleculeContainer``. Use
+``iupac(mol, /, *, engine=None, log=None)`` to generate a name from a molecule.
+
+Reading names with OPSIN
+^^^^^^^^^^^^^^^^^^^^^^^^
+
+Install ``jpype1`` and a Java runtime, then point ``OPSIN_PATH`` at the OPSIN JAR with dependencies.
+You can also assign a list of JAR paths to ``chython.class_paths``. Set the paths before the first
+call that starts the JVM, including CDK calls in the same process.
 
 .. testcode::
     :skipif: __import__('importlib.util').util.find_spec('jpype') is None or not any(__import__('os').path.isfile(str(p)) for p in __import__('chython').class_paths if 'opsin' in str(p).lower())
 
-    from chython import iupac
+    from chython import iupac, smiles
 
-    mol = iupac('acetic acid')
-    mol = iupac('2-acetoxybenzoic acid')
+    records = []
+    acid = iupac('acetic acid', log=records)
+    assert acid == smiles('CC(=O)O')
+    assert records[0].rule == 'iupac:parsed-by-opsin'
+
+Chython parses the SMILES that OPSIN produces and records it in ``acid.log.by_stage('interop')``.
+Pass ``log=`` to get a copy of the records in a list. A name OPSIN rejects raises
+``chython.exceptions.ToolkitError`` with the parser's message.
+
+Writing names with Openclatura, NISPO, or Orthonym
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+``iupac(mol, engine='nispo')`` selects an engine for that call. ``iupac(mol)`` and ``mol.iupac``
+use ``chython.iupac_engine``, which defaults to ``'openclatura'`` on every Python version. Choose
+``'nispo'`` or ``'orthonym'`` on Python 3.10. Every call or property access converts the current
+molecule to RDKit and runs the selected writer.
+
+.. list-table::
+   :header-rows: 1
+
+   * - ``engine=``
+     - Python
+     - Install
+   * - ``'openclatura'``
+     - 3.11+
+     - ``pip install 'chython[rdkit,iupac]'``
+   * - ``'nispo'``
+     - 3.10+
+     - ``pip install 'chython[rdkit,iupac-nispo]'``
+   * - ``'orthonym'``
+     - 3.10+
+     - ``pip install 'chython[rdkit,iupac-orthonym]'`` and a Java runtime
+
+``iupac-openclatura`` is an alias for the ``iupac`` extra.
+
+.. testcode::
+    :skipif: __import__('importlib').util.find_spec('openclatura') is None or __import__('importlib').util.find_spec('rdkit') is None
+
+    from chython import iupac, smiles
+
+    alcohol = smiles('CCO')
+    assert iupac(alcohol, engine='openclatura') == 'ethanol'
+    assert alcohol.iupac == 'ethanol'  # with the default engine
+
+.. testcode::
+    :skipif: __import__('importlib').util.find_spec('nispo') is None or __import__('importlib').util.find_spec('rdkit') is None
+
+    import chython
+    from chython import iupac, smiles
+
+    aspirin = smiles('CC(=O)Oc1ccccc1C(=O)O')
+    name = iupac(aspirin, engine='nispo')
+    assert name == '2-(acetyloxy)benzoic acid'
+
+    previous = chython.iupac_engine
+    chython.iupac_engine = 'nispo'
+    try:
+        assert aspirin.iupac == name
+    finally:
+        chython.iupac_engine = previous
+
+The writer returns a string or ``None`` if the engine declines the structure. An unknown engine
+name raises ``ValueError``. A missing writer dependency raises ``ImportError``. Atom map numbers
+are omitted when converting to RDKit for naming. Pass ``log=`` to collect conversion diagnostics.
+
+``iupac(aspirin, engine='orthonym')`` uses Orthonym, which reads each generated name back with OPSIN.
+On first use it downloads the OPSIN and centres JARs to ``~/.cache/orthonym``. If Chython's OPSIN
+reader or CDK started the JVM first, Orthonym launches a ``java`` subprocess per name. If Orthonym
+starts the JVM first, it uses its own classpath and CDK is unavailable in that process.
 
 
-MDL MOL Block
-~~~~~~~~~~~~~
+MDL MOL and RXN Blocks
+~~~~~~~~~~~~~~~~~~~~~~
 
-``mol()`` goes both ways, the direction decided by the argument's type; ``rxn()`` is the same door for
-an RXN block.  A record copied out of an SD file brings its ``$$$$`` along, which is not an error.
+``mol(data, *, version=None, meta=None, ignore_stereo=False, log=None)`` reads a molfile block or
+writes a molecule to text. ``rxn(data, *, version=None, ignore_stereo=False, log=None)`` does the
+same for a reaction block. Use ``SDFRead`` and ``RDFRead`` below for files with multiple records.
+
+* On read, ``ignore_stereo=True`` skips stereo interpretation. The input version is detected from
+  the block. ``mol()`` also accepts the ``$$$$`` terminator of an SD record.
+* On write, ``version=None`` selects V2000 if it fits and V3000 when required, for example by
+  AND/OR stereo groups. Set ``version=2000`` or ``version=3000`` to choose explicitly. Check the
+  export log when forcing V2000, which can omit unsupported features or raise on overflows.
+* ``mol(..., meta=None)`` writes the molecule's data fields after ``M  END``. Pass a mapping or
+  pairs to supply replacement fields, or ``meta={}`` for an empty set of fields.
+
+``chython.formats.ctfile.needs_v3000(molecule)`` returns the reason auto mode would use V3000 or
+``None`` when V2000 suffices. Unreadable or unsupported blocks raise subclasses of
+``chython.formats.ctfile.CtfileError``.
 
 .. testcode::
 
-    from chython import mol
+    from chython import mol, rxn as rxn_block
 
     mol_block = """
       Mrv2211 03232310102D
@@ -248,6 +365,9 @@ an RXN block.  A record copied out of an SD file brings its ``$$$$`` along, whic
     ethanol = mol(mol_block)
     block = mol(ethanol)                 # and back, V2000 unless the molecule needs V3000
 
+    oxidation = smiles('CCO>>CC=O')
+    assert rxn_block(rxn_block(oxidation, version=3000)) == oxidation
+
 Stereo is read from the wedges, or from the coordinates in 3D.  A drawing that states no configuration
 -- an either bond, a sign one 5 degree bond turn inverts, both substituents of a double-bond end on one
 side -- leaves the element unset and logs why.  The chiral flag is not an ABS label: a configuration
@@ -257,9 +377,10 @@ outside every collection is stored as drawn.  The rules are tabled in :doc:`ster
 XYZ Coordinates
 ~~~~~~~~~~~~~~~
 
-``xyz()`` takes an XYZ-format string and returns a list of ``XYZFrame`` objects — not a
-``MoleculeContainer``, because XYZ states no bonds and a reader that invented them would be
-repairing on the read path:
+``xyz(text, *, log=None)`` reads XYZ text into a list of ``XYZFrame`` objects. A frame exposes
+``title``, ``stated_count``, ``atoms``, and ``log``. Each ``XYZAtom`` carries ``element``, ``isotope``,
+and ``x``, ``y``, ``z`` in ångströms. ``len(frame)`` counts the atoms that could be read. The optional
+list receives messages from all frames.
 
 .. testcode::
 
@@ -276,10 +397,9 @@ repairing on the read path:
 
 Every frame in the string comes back, so a trajectory reads whole rather than first-frame-only.
 
-``build_molecule()`` is the call that turns frames into a molecule — the caller's, never the reader's.
-It lives at ``chython.formats.xyz`` and not on the façade, where ``build_molecule`` is the PDB record's
-builder: the same question asked of a different record. The first frame states the atoms, every frame
-becomes one conformer, and nothing arrives bonded:
+``chython.formats.xyz.build_molecule(frames, *, log=None)`` accepts a frame or a sequence of frames.
+The first frame supplies the atoms. Each compatible frame becomes a conformer. The new molecule
+starts with disconnected atoms, and its log includes the reader and builder findings.
 
 .. testcode::
 
@@ -307,7 +427,7 @@ the hydrogen counts force. Both are documented in :doc:`standardize`.
 
     True [H]O[H]
 
-``xyz_conformers()`` is the other direction of that rule: given a molecule the caller already has, it
+``xyz_conformers(molecule, frames, *, log=None)`` takes a molecule the caller already has. It
 stores the frames as its conformers and returns how many landed. Atoms match **positionally** — frame
 atom *i* is ``molecule.atom_numbers[i]`` — and a frame whose length or element sequence disagrees with
 the molecule is logged and skipped, the rest still landing. Frames append to whatever models the
@@ -331,7 +451,9 @@ molecule already carries, and each frame's ordinal in the sequence becomes its `
 SMARTS
 ~~~~~~
 
-Parses SMARTS into ``QueryContainer`` for substructure matching. See :doc:`substructure` for full SMARTS syntax.
+``smarts(text, log=None)`` and ``read_smarts(text, log=None)`` parse a pattern into a ``QueryContainer``
+for substructure matching. Invalid patterns raise ``IncorrectSmarts``. ``read_smirks(text, log=None,
+*, rule_id=None)`` reads a reaction template. See :doc:`substructure` and :doc:`reactions`.
 
 .. testcode::
 
@@ -397,6 +519,14 @@ File Readers
 SDF / RDF
 ~~~~~~~~~
 
+``SDFRead(file, *, ignore_stereo=False)`` reads molecules one SD record at a time. An embedded
+``$RXN`` block can also yield a reaction. ``RDFRead(file, *, ignore_stereo=False)`` reads both
+molecules (``$MFMT``) and reactions (``$RFMT``) from an RDfile. Both detect V2000 and V3000 per
+record. Set ``ignore_stereo=True`` to skip stereo interpretation.
+
+A reader accepts a path or a text stream. Its context manager closes files it opened. For a
+stream you supplied, use the stream's context manager or call ``reader.close(force=True)``.
+
 .. testcode::
 
     from chython import SDFRead, RDFRead
@@ -411,13 +541,16 @@ SDF / RDF
     benzene {}
     aspirin {}
 
-.. note::
+``reader.record`` is the current container. ``reader.title``, ``reader.meta`` and ``reader.log``
+expose its title, metadata and diagnostics. Read ``reader.version``, ``reader.program`` and
+``reader.comment`` in the loop for the current record's framing. SDF readers also expose
+``sgroups`` and ``unknown_hydrogens``. RDF readers expose the file's ``date`` and ``file_log`` as
+the file is consumed.
 
-   ``mol.title``, ``mol.meta`` and ``mol.log`` travel with the molecule, so ``list(SDFRead(f))``
-   keeps them and ``SDFWrite`` writes them back.  ``reader.title`` and ``reader.meta`` read the
-   record just yielded -- the same two values off the molecule the reader last returned -- so they
-   are a convenience inside the loop and say nothing once it moves on.  What no container holds is
-   the framing: ``reader.version`` and the rest stay on the reader.
+``next(reader)``, ``read_record()`` and ``read_structure()`` advance to the next readable record
+or raise ``StopIteration``. ``read(amount=None)`` returns a list of the remaining records. Pass an
+integer to cap the number returned. ``tell()`` gives the zero-based input record index, including
+records that failed, and starts at ``-1``.
 
 .. testcode::
 
@@ -462,30 +595,54 @@ Opened file objects supported (text mode):
     with open('reactions.rdf') as f, RDFRead(f) as r:
         rxn = next(r)
 
-
-MRV
-~~~
-
-``mrv()`` goes both ways over XML strings, the direction decided by the argument's type. A read always
-answers a list, however many molecules the document holds:
+Both readers collect unreadable records in ``reader.failed`` and continue. A ``FailedRecord``
+provides ``position``, the original ``lines`` or joined ``text``, and the ``error`` exception.
+Check ``failed`` after consuming the reader.
 
 .. testcode::
 
-    from chython import smiles, mrv
+    from io import StringIO
+    from chython import SDFRead, mol as mol_block, smiles
+
+    valid = smiles('CCO')
+    sd_text = 'incomplete record\n$$$$\n' + mol_block(valid) + '\n$$$$\n'
+    with SDFRead(StringIO(sd_text)) as reader:
+        assert reader.read(1) == [valid]
+        assert reader.tell() == 1
+        failure, = reader.failed
+        assert failure.position == 0
+        assert 'incomplete record' in failure.text
+
+
+CML and MRV
+~~~~~~~~~~~
+
+``cml(data, *, log=None, title=None, indent='  ')`` and ``mrv(...)`` read CML and Marvin MRV XML.
+Both return a list of molecules when reading, even for a one-molecule document. They write XML
+when given a molecule or a nonempty list or tuple of molecules.
+
+``read_cml(source, *, log=None, ignore_stereo=False, **kwargs)`` and ``read_mrv(...)`` accept XML
+text, bytes, a filesystem path, or an open text or binary stream. A string without ``<`` is taken
+as a path. ``read_xml(...)`` detects the dialect from the document. The named readers expose
+``ignore_stereo=True`` and forward XML options such as ``engine=`` and ``max_depth=``. The default
+engine is ``defusedxml`` when installed, otherwise ``stdlib``. The default depth limit is 200.
+The default DTD policy (``allow_dtd=False``) strips external declarations and rejects internal
+subsets. Document failures raise ``MalformedXml``, ``UnsupportedXml`` or ``ForbiddenXml``, all
+subclasses of ``XmlError``.
+
+.. testcode::
+
+    from chython import smiles, mrv, read_mrv
 
     mol = smiles('c1ccccc1')
 
     mrv_string = mrv(mol)          # a molecule, or a list of them, out to MRV XML
     mols = mrv(mrv_string)         # XML text back to a list of MoleculeContainer
 
-    # Read an MRV file: these take text, so hand them the file's contents
+    # Read an MRV file through the named reader
     with open('structures.mrv', 'w') as fh:
         fh.write(mrv_string)
-    with open('structures.mrv') as fh:
-        mols = mrv(fh.read())
-
-``read_mrv`` and ``write_mrv`` are the same functions under their direction-stating names, and
-``read_xml`` sniffs the dialect instead of being told it.
+    assert read_mrv('structures.mrv') == [mol]
 
 
 CDX and CDXML
@@ -508,6 +665,11 @@ components, the way a molfile holds disconnected pieces. Both write a molecule o
     back = cdxml(cdxml(reaction))
     assert str(back) == str(reaction)
     assert back.products[0].atom(4).map_number == 3
+
+``cdx(data, *, step=None, ignore_stereo=False, log=None)`` and ``cdxml(...)`` take the same
+options. ``ignore_stereo=True`` applies on read. Pass a list as ``log=`` to collect diagnostics
+on either direction. Structural and unsupported-format failures use ``MalformedCdx`` and
+``UnsupportedCdx``, both subclasses of ``CdxError``.
 
 A reaction reads from one step: its reactants and products, the structures above and below the arrow
 as agents, text there as ``meta['above arrow']`` and ``meta['below arrow']``, and the step's atom map as
@@ -546,7 +708,8 @@ CDX                                                           Read as
 Reading from Archives
 ~~~~~~~~~~~~~~~~~~~~~
 
-Readers accept any file-like object, enabling transparent reading from compressed sources:
+Pass a text stream to ``SDFRead`` or ``RDFRead`` to read a compressed member or archive entry.
+Wrap a binary stream with ``TextIOWrapper`` when the archive API returns bytes.
 
 .. testcode::
 
@@ -570,38 +733,117 @@ Readers accept any file-like object, enabling transparent reading from compresse
             rxn = next(r)
 
 
-Other Readers
+Tripos MOL2
+~~~~~~~~~~~
+
+``mol2(text, *, log=None)`` returns a list with one molecule or ``FailedRecord`` per record.
+``mol2_mol(data, *, log=None)`` reads one molecule from text or lines, uses the first when given
+several, and raises ``Mol2ParseError`` for an unreadable record.
+
+``read_mol2(source, *, log_factory=None)`` yields ``(molecule_or_failure, records)`` pairs, one per
+record. It accepts a path, a text stream, or text containing a Tripos section marker. Use a
+``Path`` to identify a filename explicitly. ``log_factory`` is called for each record and defaults
+to ``list``. A caller-owned stream stays open.
+
+.. testcode::
+
+    from io import StringIO
+    from chython import mol2, mol2_mol, read_mol2
+
+    mol2_text = '''@<TRIPOS>MOLECULE
+    Water
+    1 0 0 0 0
+    SMALL
+    NO_CHARGES
+    @<TRIPOS>ATOM
+    1 O 0.0 0.0 0.0 O.3 1 HOH
+    '''
+    single = mol2_mol(mol2_text)
+    assert mol2(mol2_text) == [single]
+    for structure, records in read_mol2(StringIO(mol2_text)):
+        assert structure == single
+
+
+PDB and mmCIF
 ~~~~~~~~~~~~~
 
-All readers share the same API (iteration, ``.read()``, context manager).
+``pdb(text, *, log=None)`` and ``mmcif(text, *, log=None)`` return lists of ``PDBRecord`` objects.
+``read_pdb(source, *, log=None)`` and ``read_mmcif(source, *, log=None)`` yield the same record type
+from a ``Path``, text, or iterable of lines. Use ``Path('entry.cif')`` for a filename because a
+plain string is treated as the file content. PDB yields one record per model. mmCIF yields one per
+model in each data block.
 
-- **SDFRead** / **SDFWrite** — MOL/SDF (V2000, V3000)
-- **RDFRead** / **RDFWrite** — RXN/RDF
-- **mrv** (**read_mrv** / **write_mrv**) — ChemAxon MRV (XML strings)
-- **cdx** / **cdxml** — ChemDraw CDX (bytes) and CDXML (text)
-- **cml** (**read_cml** / **write_cml**) — Chemical Markup Language (XML strings)
-- **read_pdb** / **read_mmcif** — legacy PDB and PDBx/mmCIF; return ``PDBRecord`` rather than a molecule
-- **mol2** / **read_mol2** / **mol2_mol** — Tripos MOL2
+A record exposes ``atoms``, ``bonds``, ``entry_id``, ``title``, ``model``, and ``log``. A
+``PDBAtom`` carries coordinates, residue and atom identifiers, occupancy, and alternate location.
+``PDBBond`` records stated connectivity. ``record.unbonded_count()`` counts atoms with no stated
+bond. On a bond, ``a`` and ``b`` index ``record.atoms``. Use ``stated_order`` to distinguish a
+file-supplied order from a placeholder single bond. Legacy PDB connectivity records do not state
+orders. mmCIF can state them in ``_chem_comp_bond`` and ``_struct_conn``.
 
 ``chython.formats.pdb.build_molecule()`` takes one ``PDBRecord`` or a sequence of them, and a sequence
 collapses to **one** molecule carrying a conformer per record — the shape of an NMR ensemble, where
 each ``MODEL`` is the same molecule again. Atoms match by chain, residue sequence, insertion code,
 residue name, atom name and alternate id, never by ``serial``, which no spec pins across models. A
 model whose atom set differs from the first is logged and skipped whole; the first record's geometry is
-model 0, and each ``MODEL`` serial is stored as that model's ``ext_index``.
+model 0, and each ``MODEL`` serial is stored as that model's ``ext_index``. If the first record's
+usable z coordinates are all zero or absent, the builder stores a 2D layout.
 
-For SMILES, InChI, XYZ and MOL2 use the string callables (``smiles()``, ``inchi()``, ``xyz()``,
-``mol2()``) directly. ``read_mol2`` and ``read_pdb`` open *files*; the callables read *text*, so a
-document is never mistaken for a filename. To process files with one record per line, iterate lines
-manually:
+``build_molecule(record, *, alt_loc=None, log=None)`` uses residue templates where available and
+keeps the stated connectivity for other residues. By default it selects the alternate location
+with highest summed occupancy per residue and includes atoms shared by all locations. Pass
+``alt_loc='A'`` to select that location. The input parse diagnostics and builder findings land on
+``mol.log``. The optional list receives the builder findings. For ligand bond order perception,
+see :doc:`standardize`.
 
-.. note::
+.. testcode::
 
-   A reader that returns a molecule puts that record's lines on ``mol.log`` as well, so the damage
-   report survives a caller who passed no ``log=``. One that returns a record object instead —
-   ``PDBRecord``, ``XYZFrame`` — keeps them on the record, there being no container yet;
-   ``build_molecule()`` folds the record's log onto the molecule it builds. A ``log=`` list is always a
-   second copy of the same lines, per record and never pooled: molecule 3's lines are on molecule 3.
+    from io import StringIO
+    from chython import build_molecule as build_pdb_molecule, pdb, read_pdb
+
+    pdb_text = ('HETATM    1  O   HOH A   1       0.000   0.000   1.000'
+                '  1.00  0.00           O  \nEND\n')
+    record, = pdb(pdb_text)
+    assert record.unbonded_count() == 1
+    assert len(next(read_pdb(StringIO(pdb_text)))) == 1
+    assert build_pdb_molecule(record).has_3d
+
+.. testcode::
+
+    from io import StringIO
+    from chython import mmcif, read_mmcif
+
+    cif_text = '''data_ligand
+    loop_
+    _chem_comp_bond.comp_id
+    _chem_comp_bond.atom_id_1
+    _chem_comp_bond.atom_id_2
+    _chem_comp_bond.value_order
+    LIG C1 C2 DOUB
+    loop_
+    _atom_site.group_PDB
+    _atom_site.id
+    _atom_site.type_symbol
+    _atom_site.label_atom_id
+    _atom_site.label_comp_id
+    _atom_site.label_asym_id
+    _atom_site.Cartn_x
+    _atom_site.Cartn_y
+    _atom_site.Cartn_z
+    HETATM 1 C C1 LIG A 0.000 0.000 0.000
+    HETATM 2 C C2 LIG A 1.300 0.000 0.000
+    '''
+    cif_record, = mmcif(cif_text)
+    bond, = cif_record.bonds
+    assert bond.order == 2 and bond.stated_order
+    assert len(next(read_mmcif(StringIO(cif_text)))) == 2
+
+
+Line-oriented text files
+~~~~~~~~~~~~~~~~~~~~~~~~
+
+Iterate the file and call the text parser on each record. In this example the first column is a
+SMILES and the second is a title. If the line holds CXSMILES, keep the extension block with the
+SMILES text when passing it to the parser.
 
 .. testcode::
 
@@ -618,25 +860,23 @@ manually:
     O=C(Oc1c(C(O)=O)cccc1)C
 
 
-Reader Options
-~~~~~~~~~~~~~~
-
-MDL readers (SDFRead, RDFRead) accept this option:
-
-.. testcode::
-
-    with SDFRead('molecules.sdf',
-                 ignore_stereo=False,      # skip the stereo step (constitution always read)
-                 ) as reader:
-        for mol in reader:
-            pass
-
-
 File Writers
 ------------
 
 SDF / RDF
 ~~~~~~~~~
+
+``SDFWrite(file, *, append=False)`` and ``RDFWrite(...)`` write V2000 records. ``ESDFWrite(...)``
+and ``ERDFWrite(...)`` write V3000 records. An SDF writer accepts a molecule. An RDF writer
+accepts a molecule or reaction and writes the corresponding record tag.
+
+``write(structure, *, meta=None, title=None)`` returns a list of export diagnostics. It uses the
+container's fields and title by default. Pass ``meta={}`` to omit data fields, a mapping or pairs
+to replace them, or ``title=`` to replace the title. SDF writers also accept ``sgroups=`` with an
+``SGroupStore``. An empty store omits the stored S-groups.
+
+For paths, ``append=True`` adds records to the existing file. With a stream, position it where
+you want to write. For RDF, ``append=True`` on a stream assumes the RDF header is already present.
 
 .. testcode::
 
@@ -644,7 +884,7 @@ SDF / RDF
 
     # Write molecules to SDF (V2000)
     with SDFWrite('output.sdf') as writer:
-        writer.write(mol)
+        export_log = writer.write(mol, title='Aspirin', meta={'source': 'example'})
 
     # V3000 extended format
     with ESDFWrite('output_v3000.sdf') as writer:
@@ -669,25 +909,22 @@ SDF / RDF
     f.close()
 
 
-MRV
-~~~
+MRV and CML
+~~~~~~~~~~~
 
-Handed a container, ``mrv()`` returns an XML string:
+``write_mrv(molecules, *, log=None, title=None, indent='  ')`` and ``write_cml(...)`` return XML
+for a molecule or a collection of molecules. ``title=`` sets the document title, and ``indent=''``
+writes compact XML. Pass a list as ``log=`` to collect export diagnostics. Write the returned
+text to a path or stream yourself. ``mrv()`` and ``cml()`` expose the same options on export.
 
 .. testcode::
 
-    from chython import mrv
+    from chython import write_mrv
 
-    mrv_string = mrv(mol)
+    mrv_string = write_mrv(mol, title='Example', indent='')
     with open('output.mrv', 'w') as fh:
         fh.write(mrv_string)
 
-
-CML
-~~~
-
-Chemical Markup Language works the same way through ``cml()``, again with the direction taken from the
-argument:
 
 .. testcode::
 
@@ -699,11 +936,16 @@ argument:
     # Dialect-sniffing entry point (CML or MRV, chosen from the document's root element)
     mols = read_xml(cml_string)
 
-``read_cml`` and ``write_cml`` are the same functions under their direction-stating names.
+Use ``cdx()`` or ``cdxml()`` with a molecule or reaction to get ChemDraw bytes or text, respectively.
 
 
 SMILES Strings
 ~~~~~~~~~~~~~~
+
+``write_smiles(molecule, spec='', return_order=False, log=None)`` and
+``write_reaction_smiles(rxn, spec='', log=None)`` write text and optionally collect export
+diagnostics. Use ``return_order=True`` on the molecule writer to get ``(text, atom_ids)``. The
+IDs are in the traversal order used for that exact string.
 
 .. testcode::
 
@@ -716,8 +958,8 @@ SMILES Strings
 
     C(C)O
 
-``format(mol, spec)`` takes these specifiers. A lowercase letter adds something, and ``!`` withdraws
-something that is on by default; they combine in one string (``'mh'``, ``'h!b'``).
+``format(mol, spec)`` and the writer functions use the same options. Combine them in one string,
+for example ``'mh'`` or ``'h!b'``. ``!`` negates the option that follows it.
 
 =========  ===============================================================
 specifier  effect
@@ -727,7 +969,9 @@ specifier  effect
 ``h``      write implicit hydrogen counts explicitly
 ``a``      asymmetric ring closures
 ``A``      aromaticity on the bonds (``:``) instead of lowercase atoms
+``i``      traverse atoms in stored order
 ``r``      a fresh random atom order instead of the canonical one
+``!c``     preserve molecule order within each reaction side (reaction writer only)
 ``!s``     without stereo
 ``!e``     without enhanced stereo: the ``a:``/``&n:``/``on:`` collections, nothing else
 ``!x``     without CXSMILES extensions, atropisomer axes included (:doc:`stereo`)
@@ -738,6 +982,11 @@ specifier  effect
 ``p`` works on complete molecules and reactions. It requires CXSMILES, stereo, bond orders and
 charges. Combine it with ``m`` to keep atom maps and with ``!c`` on reactions to keep participant
 order. ``!e`` omits enhanced stereo groups even when ``p`` is used.
+
+``normalize_smiles_spec(spec='')`` resolves equivalent molecule specs to the same string, omitting
+default options. Invalid keys and conflicting options raise ``ValueError``. Use it to normalize
+the spec part of a cache key for deterministic writes. Randomized and fragment writes also
+depend on the traversal or attachment inputs.
 
 Only the specifiers a given molecule can actually exercise change its string, so ethanol above is
 unchanged by all of them but ``h``:
@@ -850,8 +1099,11 @@ Data Labels (S-groups)
 ----------------------
 
 A CTfile ``DAT`` S-group is text attached to atoms or bonds -- a stereo descriptor beside a centre, a
-note beside a fragment.  ``mol.add_data_sgroup()`` attaches one in a single call and both emitters write
-it, so the label survives a round trip through either CTAB version:
+note beside a fragment. ``mol.add_data_sgroup(name, data, *, atoms=(), bonds=(), disp=None,
+log=None)`` appends a label and returns an ``SGroup`` snapshot. ``data`` takes text, bytes, or a
+sequence of values. Use stable atom IDs in ``atoms`` and endpoint pairs in ``bonds``. With
+``disp=None``, coordinates of the labelled atoms supply the anchor. Pass ``(x, y)`` to set it
+explicitly or ``disp=False`` to omit it. Both CTAB versions support the label.
 
 .. testcode::
 
@@ -1035,7 +1287,8 @@ Serialization
 Pickle
 ~~~~~~
 
-Full pickle support for all containers. Faster than file formats for temporary storage:
+Use pickle for temporary Python storage of molecules and reactions from trusted sources.
+Use :doc:`pach` for a versioned record format.
 
 .. testcode::
 
@@ -1059,6 +1312,11 @@ bytes back.  :doc:`pach` is its wire specification, every version byte of it; th
 with ``unpack`` as chython 2's spelling of the same function.  Nothing has to be declared about a
 buffer: byte 0 says which era wrote it -- molecule pach, reaction pach, or the arena -- and whether
 anybody compressed it.
+
+``pach(data, *, log=None, compressed=None, drop=None, version=None, strict=False)`` compresses by
+default on write. Set ``compressed=False`` to write raw records. On read, ``compressed=None``
+detects the encoding. ``True`` or ``False`` asserts the expected encoding. The writer's
+``version``, ``drop`` and ``strict`` options are detailed in :doc:`pach`.
 
 .. testcode::
 

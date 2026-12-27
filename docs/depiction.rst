@@ -16,6 +16,16 @@ this page:
 Drawing
 -------
 
+``mol.depict(*, style=None, plane=None, overlays=(), log=None)`` returns SVG text.
+``mol.scene(...)`` takes the same options and returns the ``Scene``. Pass a dictionary
+``{atom_id: (x, y)}`` as ``plane`` to use your own layout for the drawing. With ``plane=None`` the
+renderer uses the stored layout or computes a temporary one. The functions
+``chython.depict.molecule_depict()`` and ``molecule_scene()`` take the molecule first.
+
+``scene.to_svg(*, style=None, standalone=False)`` serializes the drawing. Set ``standalone=True``
+to include an XML declaration. ``scene.to_svgz(*, style=None, standalone=True)`` returns compressed
+bytes for an SVGZ file.
+
 .. testcode::
 
     from chython import smiles
@@ -39,7 +49,10 @@ Carbons are unlabelled, heteroatoms wear the CPK colour, and an aromatic ring ge
 rather than alternating double bonds -- all three are style defaults and all three are changeable.
 
 Reactions draw as one figure, with the arrow and the ``+`` signs belonging to the drawing rather than to
-any molecule:
+any molecule. ``rxn.depict(*, style=None, overlays=None, log=None)`` returns SVG, and ``rxn.scene()``
+takes the same options. Supply an overlay mapping keyed by zero-based position in ``rxn.molecules()``
+(reactants, agents, products). The function forms are ``chython.depict.reaction_depict()`` and
+``reaction_scene()``.
 
 .. testcode::
 
@@ -79,7 +92,10 @@ to decide for itself:
 2D Layout
 ---------
 
-``clean2d()`` and ``layout2d()`` run the same engine and differ in one decision:
+``mol.layout2d(*, engine=None, force=False, chain=None)`` returns a layout. ``mol.clean2d(...)``
+takes the same options and stores it. The function forms in ``chython.depict`` also accept
+``choose=`` with the native engine. The callback receives the current environment and candidate
+steps to choose the engine's next step.
 
 ==================  ===========================  =========================================
 call                returns                      stores

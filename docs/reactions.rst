@@ -55,9 +55,9 @@ them back together -- without it a salt reactant becomes two reactants:
 One ``|...|`` tail applies to the whole string, and its atom indices count every atom of every side in
 written order -- reactants, then agents, then products.
 
-Use ``read_reaction_smiles`` where a reaction is the only acceptable answer; it refuses a string with
-no arrow instead of returning a molecule. Like ``read_smiles``, it takes a ``log`` list, which is the
-only way to see what the reader repaired:
+Use ``read_reaction_smiles(text, log=None)`` to require a reaction arrow. The returned reaction
+carries its diagnostics in ``rxn.log``. An optional list collects reader findings across calls.
+Use ``rxn.log.by_subject('products[0]')`` to inspect findings about one participant.
 
 .. testcode::
 
@@ -260,9 +260,9 @@ Example workflow, with the output each line actually produces:
 The Modelling View
 ------------------
 
-``rxn.modeling_view()`` is a dict assembly over the array views documented in :doc:`ml`, and it is
-what stands in for a CGR; it requires ``chython[ml]``.  There is no ``CGRContainer``: a container is
-a thing you draw and edit, and what a tokenizer wants is per-atom, per-side numbers.
+``rxn.modeling_view()`` returns a ``ReactionModelingView`` with dictionaries keyed by atom map
+number. It requires ``chython[ml]``. The companion ``rxn.transition_view(encoding=None)`` returns
+arrays and accepts a ``TensorEncoding``. See :doc:`ml` for array shapes and examples.
 
 .. testcode::
 
@@ -297,6 +297,15 @@ no separate reactor object to build.  ``template(a, b)`` takes its molecules as 
 unions them into one working container, matches the reactant side and patches, and yields one
 ``ReactionContainer`` per distinct outcome.  A collection is unpacked at the call,
 ``template(*rxn.reactants)``.
+
+``read_smirks(text, log=None, *, rule_id=None)`` returns a ``ReactionTemplate`` and raises
+``IncorrectSmirks`` on invalid syntax. Use ``log`` for parser findings and ``rule_id`` to label
+diagnostics from applying that template. On application, ``automorphism_filter=True`` reduces
+equivalent matches of the template, and ``dedupe=True`` keeps only distinct outcomes. Set
+``dedupe=False`` when you need to inspect outcomes from different embeddings that produce the
+same structure. ``accept(mapping)`` can reject an embedding before the product is built. Its atom
+IDs refer to the combined working molecule. ``report=True`` also yields the product template's
+map-number-to-atom-ID dictionary.
 
 .. testcode::
 
@@ -1599,10 +1608,11 @@ carbonate, and serving the bigger pattern first is what stops it.
 Reconstruct Mapping
 -------------------
 
-``rxn.reconstruct_mapping()`` assigns an atom-atom mapping by rebuilding the recorded product out of the
-recorded inputs, and returns the label of every explanation it found.  It canonicalizes both sides **in
-place** first, so the record comes back normalized as well as mapped: a mapping written over a structure
-the caller is about to normalize is a mapping of something else.
+``rxn.reconstruct_mapping(*, max_size_ratio=5.0, min_filter_size=42, stereo='loose',
+heal_stereo=False)`` assigns a mapping by rebuilding the recorded product from the inputs. It
+canonicalizes the reaction in place and returns a tuple containing the selected explanation, or
+an empty tuple if it could not place a mapping. ``stereo='strict'`` requires stereo agreement.
+``heal_stereo='product'`` or ``'reactant'`` selects the side whose configuration guides the repair.
 
 It offers five kinds of explanation, as an **ordered ladder**, and the first rung that reproduces the
 recorded product is the one applied.  Like the reactor, it hands back a 1-1 mapping numbered from 1 --
@@ -1786,9 +1796,9 @@ components that were not are left unnumbered and the log says so as ``reconstruc
 
 A size filter bounds **the search and not the input**: a recorded product grossly larger than every
 input put together cannot have come out of them, so the rungs that search the corpus are skipped and the
-log says ``reconstruct:unbalanced``.  Purification and protection are exempt, and the record still gets
-its ordinary answer or its ordinary ``reconstruct:unexplained`` line.  ``max_size_ratio`` and
-``min_filter_size`` are the two knobs, and the defaults are meant to be left alone.
+log says ``reconstruct:unbalanced``. Purification and protection are exempt. At or above
+``min_filter_size`` heavy atoms, the filter checks whether the product has at least
+``max_size_ratio`` times the total input heavy atoms. A nonpositive ratio disables the filter.
 
 .. testcode::
 

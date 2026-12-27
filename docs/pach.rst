@@ -22,7 +22,7 @@ Version space
 byte    record                                                status
 ======  ====================================================  ==============================
 0       molecule, first generation                            read
-1       reaction, first generation                            read
+1       reaction, first generation                            read, and written on request
 2       molecule, second generation                           read, and written on request
 3       molecule, third generation, coordinates               read and written
 4       molecule, third generation, coordinate-free           read and written
@@ -58,10 +58,10 @@ and both are the format's job rather than the caller's:
 **Compression is sniffed, not declared.**  ``pack()`` zlib-compresses by default.  A zlib stream's
 first byte is its CMF, whose low nibble is the compression method and is always 8, so no version byte
 above can be mistaken for one — ``0``, ``1``, ``2``, ``3``, ``4`` and ``5`` all have a low nibble that
-is not 8, and so does the arena's own first byte ``0x33``.  Every door therefore accepts a compressed
-record, an uncompressed one, or arena bytes without being told which.  ``compressed=True`` and
-``compressed=False`` are for a caller who wants to be *told* rather than accommodated: either is a
-``ValueError`` when the buffer disagrees.
+is not 8, and so does the arena's own first byte ``0x33``. The readers detect compressed and raw
+records by default. ``unpach()`` additionally accepts arena bytes. Set ``compressed=True`` or
+``compressed=False`` to require a particular encoding and report a mismatch through the selected
+reader's error policy.
 
 **All multi-byte integers in versions 3, 4 and 5 are little-endian.**  Versions 0, 1 and 2 are
 big-endian and bit-packed with no alignment anywhere.
@@ -69,6 +69,17 @@ big-endian and bit-packed with no alignment anywhere.
 
 The API
 -------
+
+``pach_dump(mol, *, compressed=True, drop=None, version=None, strict=False)`` and
+``reaction_pach_dump(rxn, *, compressed=True, drop=None, version=None, strict=False)`` return
+bytes. ``mol.pack()`` and ``rxn.pack()`` expose the same options. Reaction exports default to
+version 5. Use ``version=1`` for a legacy reader. Version 1 stores map numbers in the atom-number
+field and raises on a partially mapped molecule.
+
+``pach_load(data, *, compressed=None)`` and ``reaction_pach_load(data, *, compressed=None)`` return
+``(structure_or_none, problems)``. The reaction loader requires every declared member to be
+readable and reports any recovered damage in those members. ``MoleculeContainer.unpack()`` and
+``ReactionContainer.unpack()`` raise ``ValueError`` if the problems list is nonempty.
 
 .. testcode::
 

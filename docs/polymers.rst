@@ -1,9 +1,10 @@
 HELM and BILN
 =============
 
-``helm()`` and ``biln()`` read a biopolymer notation into a molecule and write a molecule as its
-**canonical** notation: one molecule, one string, whatever order its atoms were drawn in and however the
-notation it came from was spelt.
+``helm(data, *, log=None)`` and ``biln(data, *, log=None)`` read a notation string into a
+``MoleculeContainer`` or write a molecule as its canonical notation. Pass a list as ``log=`` to
+collect import or export findings. Import findings also go on ``mol.log`` in stage ``'read'``.
+BILN writes peptide chains. HELM can also write non-peptide monomers and inline structures.
 
 .. testcode::
 
@@ -38,6 +39,18 @@ symbol overriding an earlier one's, and ``()`` restores the default; the set is 
 
 A HELM string is relative to the library it was written with: adding a monomer can turn an inline SMILES
 piece into a symbol.
+
+Use ``get_monomer_library()`` to inspect the active library. It exposes ``monomers``, the load
+``log``, and ``get(polymer_type, symbol)`` for lookups. ``set_monomer_library(*paths)`` installs a
+stack of paths above the shipped library, in the same order as the setting above.
+
+.. testcode::
+
+    from chython import get_monomer_library
+
+    library = get_monomer_library()
+    alanine = library.get('PEPTIDE', 'A')
+    assert alanine.symbol == 'A'
 
 
 What Is Not a Monomer
@@ -93,3 +106,9 @@ a non-ring aromatic bond is single                     ``c1ccccc1c1ccccc1`` is b
 
 A leaving hydrogen in a library record is read as the attachment, so a configuration it references
 holds: ``[H:1]/C=C\[H:2]`` is ethylene as a molecule and the cis linker as a monomer.
+
+To inspect a peptide backbone, use ``chython.monomers(mol, library=None)``. It returns a ``Peptide``
+with ``residues``, ``main`` (the main-chain residue indices), ``backbone`` (stable atom IDs),
+``branches``, and ``crosslinks``, or ``None`` if the main chain has fewer than four recognized
+residues. The optional ``library`` is a mapping from residue symbols to free amino-acid molecules
+for labelling the recognized residues.

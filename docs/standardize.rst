@@ -30,7 +30,8 @@ pass                      writes                                           retur
 ========================= ================================================ ==========================
 
 The passes work in place and report through ``mol.log``. For example, ``mol.standardize()`` and
-``standardize(mol)`` run the same pass. On 2-hydroxypyridine a single pass through the chemical
+``standardize(mol)`` run the same pass. See :ref:`io-diagnostics` for filtering the log by stage,
+severity, or affected atoms. On 2-hydroxypyridine a single pass through the chemical
 stages suffices. More generally, neutralization and mobile-hydrogen placement can expose another
 repair. ``canonicalize()`` repeats the affected stages and checks stereo after changes to bonds
 and hydrogens. The final ``canonicalize_stereo_groups()`` chooses the group labels and signs.
@@ -195,24 +196,37 @@ where possible. See :doc:`stereo` for examples and limitations.
 Aromaticity
 -----------
 
-``kekule()`` writes definite bond orders, ``thiele()`` writes the aromatic form. Both return a result
-object rather than a bare bool, because both have a third thing to say: which systems they could not
-do:
+Aromatic systems have delocalized electrons. Aromatic SMILES uses lower-case atom symbols to encode
+that representation. A Kekulé form localizes the bonds into one assignment of single and double
+bonds. Chython preserves the input bond representation.
+
+``thiele()`` writes the aromatic form and ``kekule()`` writes definite bond orders. Each returns a
+result object reporting whether anything changed and which systems it could not convert.
+
+``kekule(mol, aromatic_bonds=None, stated_h=None, *, canonical=False)`` is also available as
+``mol.kekule(...)``. Give stable-ID bond pairs in ``aromatic_bonds`` to select an explicit set, or
+use the stored aromatic bonds with the default. ``stated_h`` overrides stored counts for the atom
+IDs in the supplied mapping. ``canonical=True`` chooses the Kekulé form in canonical atom order.
 
 .. testcode::
 
-    mol = smiles('c1ccccc1')
+    aromatic = smiles('c1ccccc1')
+    localized = smiles('C1=CC=CC=C1')
+    print(aromatic == localized)
 
-    r = mol.kekule()
-    print(r.changed, r.unresolved, mol)
+    r = localized.thiele()
+    print(r.changed, r.refused, localized)
+    print(aromatic == localized)
 
-    r = mol.thiele()
-    print(r.changed, r.refused, mol)
+    r = localized.kekule()
+    print(r.changed, r.unresolved, localized)
 
 .. testoutput::
 
-    True [] C1=CC=CC=C1
+    False
     True [] c1ccccc1
+    True
+    True [] C1=CC=CC=C1
 
 Which Kekule form ``kekule()`` writes follows the atom order. ``kekule(canonical=True)`` walks the atoms
 in canonical rank instead and writes one form per compound, whatever the order it was drawn in:
@@ -449,9 +463,13 @@ forms is stored.
 Functional Groups
 -----------------
 
-``standardize()`` normalizes functional groups. Two tables, each row a SMARTS with the atom and bond
-edits to apply, and each recording under its own table-qualified id with the row's own ``why`` as the
-message:
+``standardize(mol, *, fix_hydrogens=True, fix_tautomers=True)`` normalizes functional groups and
+metal–ligand bonds and returns whether it changed the molecule. The equivalent method is
+``mol.standardize(...)``. Set ``fix_hydrogens=False`` to skip recomputing implicit H counts on
+edited atoms. Set ``fix_tautomers=False`` to skip table rules that move hydrogen between heavy
+atoms. Use ``canonicalize()`` for the full pipeline.
+
+Each table row supplies a SMARTS pattern, edits, and a reason reported in ``mol.log``.
 
 ========================== ========== =========================================================
 table                      ids        is
@@ -786,6 +804,8 @@ second copy to disagree with this one.
 Neutralize
 ----------
 
+Adding a proton to a molecule raises its net formal charge by one.
+
 ``neutralize()`` moves a proton from a cation that has one onto an anion that can take one, leaving both
 ends neutral. Only charges and implicit hydrogen counts are written: no bond is cut and no component is
 deleted, which is what separates it from ``split_salts()`` below.
@@ -886,6 +906,10 @@ matched row can still refuse:
 
 Mobile Hydrogens and Charges
 ----------------------------
+
+In prototropic tautomerism, a hydrogen moves from one atom to another and bond orders change with
+it. Tautomer and protonation state can affect substructure matches and descriptors such as
+hydrogen-bond donor and acceptor counts.
 
 ``standardize_isomers()`` places mobile hydrogens and charges in aromatic rings, conjugated rings
 stored in Kekulé form, amidines and guanidines. It also places mobile hydrogens along open
@@ -1014,10 +1038,10 @@ overlaps the local azoalkene rule.
 Resonance
 ---------
 
-**Resonance forms** (mesomers) differ in electron placement. A **meso compound** is achiral
-despite having stereogenic units. When checking for meso symmetry, first bring equivalent ligands
-to the same chemical representation. Different positions of charges or double bonds can obscure
-their equivalence.
+**Resonance forms** (mesomers) differ in electron placement while the nuclei keep their positions.
+A **meso compound** is achiral despite having stereogenic units. When checking for meso symmetry,
+first bring equivalent ligands to the same chemical representation. Different positions of charges
+or double bonds can obscure their equivalence.
 
 ``fix_resonance()`` moves charges and radicals along an alternating path so that a dipolar or
 biradical drawing becomes the covalent one. This pass is separate from ``canonicalize()``.

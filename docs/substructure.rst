@@ -65,8 +65,11 @@ larger than its target passes the screen and fails the search:
 Enumerating Matches
 -------------------
 
-``get_mapping()`` yields all substructure mappings as dicts ``{query_atom: target_atom}``.
-It is a method of ``QueryContainer``, which ``smarts()`` returns:
+``query.get_mapping(molecule, automorphism_filter=False)`` yields embeddings as dicts
+``{query_atom_id: molecule_atom_id}``. Pass ``automorphism_filter=True`` to keep one embedding
+per symmetry orbit of the query. ``query.count()`` takes the same arguments and returns the
+number of embeddings. Use ``query.is_substructure(molecule)`` for an existence check, or
+``query.may_match(molecule)`` for a screen whose ``False`` rules out a match.
 
 .. testcode::
 
@@ -79,13 +82,23 @@ It is a method of ``QueryContainer``, which ``smarts()`` returns:
     mapping = next(query.get_mapping(target))
     assert len(mapping) == 2                       # {query_atom: target_atom}
 
-    # All matches (automorphism_filter=True by default skips symmetric duplicates)
-    filtered = list(query.get_mapping(target))
+    # One embedding per query symmetry orbit
+    filtered = list(query.get_mapping(target, automorphism_filter=True))
 
-    # All symmetry-equivalent matches
-    every = list(query.get_mapping(target, automorphism_filter=False))
+    # All matches, including symmetry-equivalent ones
+    every = list(query.get_mapping(target))
 
-    assert filtered and len(every) >= len(filtered)
+    assert query.count(target) == len(every) == 4
+    assert query.count(target, automorphism_filter=True) == len(filtered) == 2
+
+``query.get_raw_mapping(molecule, automorphism_filter=False)`` yields tuples of molecule atom
+IDs. Use ``query.query_numbers()`` to identify the query atom for each slot. Its order is the
+sealed query's traversal order, which can differ from declaration order.
+
+.. testcode::
+
+    raw = next(query.get_raw_mapping(target))
+    assert dict(zip(query.query_numbers(), raw)) == mapping
 
 ``mol.match_any(queries)`` is the other shape of the same walk: every atom covered by **any** of the
 queries, as a set of stable ids. One query or an iterable of them, the singular call being the common one:
@@ -112,7 +125,9 @@ empty ``queries`` gives an empty set, a union of nothing being empty.
 SMARTS Queries
 --------------
 
-``smarts()`` returns a ``QueryContainer`` with pattern-matching semantics:
+SMARTS describes a pattern of atoms and bonds. A substructure search looks for an arrangement that
+satisfies the pattern, including any charge, hydrogen, ring, or stereo constraints it specifies.
+``smarts()`` returns a ``QueryContainer`` that can be tested against a molecule with ``<=``.
 
 .. testcode::
 
@@ -122,6 +137,7 @@ SMARTS Queries
     query = smarts('[C]=[O]')
     acid = smiles('CC(=O)O')
     assert query <= acid                       # True
+    assert not (query <= smiles('CCO'))         # ethanol has no carbonyl
     assert list(query.get_mapping(acid))       # at least one match
 
     # Aromatic nitrogen — note the explicit aromatic bond :
@@ -538,13 +554,18 @@ Primitive names are ``'element'`` (atomic number), ``'degree'``, ``'hybridizatio
 ``'implicit_h'``, ``'ring_size'``, ``'bond_order'`` and others; the full list is in
 ``PRIM_NAMES`` in ``chython.core._query_boxes``.  For most use cases SMARTS is shorter and clearer.
 
+``atom_primitive()`` and ``bond_primitive()`` take ``negated=True`` for a negated test. Use
+``atom_operator()`` or ``bond_operator()`` with ``'or'``, ``'and_low'`` or ``'and_high'`` between
+tests. The first match or inspection that needs the compiled query seals the journal.
+
 
 Fingerprints
 ------------
 
-Two families, five spellings each. ``morgan_*`` enumerates circular fragments (comparable to
-ECFP); ``linear_*`` enumerates simple paths. The bit values are chython's own — no other
-toolkit's hashes are reproduced.
+A fingerprint summarizes structural features for similarity search. ``morgan_*`` enumerates circular
+neighbourhoods around atoms (comparable to ECFP), and ``linear_*`` enumerates simple paths. Both
+families use Chython-specific hashes. The MACCS keys in :doc:`molecule` record a fixed list of
+structural patterns.
 
 ============================ ======= ======== =========================
 method                       folded  counted  returns
@@ -597,15 +618,27 @@ Every method takes ``invariants=``, a ``(atom_count,)`` uint32 vector in the mol
 order. ``atom_invariants()`` returns the default scheme — element, isotope, charge, radical, total
 hydrogen count, degree and ring membership — and any vector of that shape may be substituted.
 
+``mol.pharmacophore_invariants()`` builds a vector in the same order with one bit per 2D feature.
+The bits are donor (1), acceptor (2), positive (4), negative (8), aromatic (16), and hydrophobe
+(32). An atom with no feature gets zero. Pass this vector as ``invariants=`` to fingerprint the
+arrangement of features with the same Morgan or linear API.
+
 .. testcode::
     :skipif: __import__('importlib').util.find_spec('numpy') is None
 
     labels = mol.atom_invariants()          # shape (atom_count,), dtype uint32
     fp = mol.morgan_fingerprint(invariants=labels)
 
+    features = mol.pharmacophore_invariants()
+    feature_bits = mol.morgan_bit_set(invariants=features)
+
 
 Tanimoto Similarity
 -------------------
+
+For bit fingerprints, Tanimoto similarity is the number of shared set bits divided by the number of
+bits set in either fingerprint. Compare fingerprints made with the same method and settings.
+Different features can fold onto the same bit, so use a SMARTS query to verify a required feature.
 
 .. testcode::
     :skipif: __import__('importlib').util.find_spec('numpy') is None

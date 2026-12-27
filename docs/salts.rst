@@ -91,6 +91,10 @@ does not change, and all 93 metals the core's ``[M]`` accepts are in scope:
 
     True C(C)([O-])=O.[Na+]
 
+``mol.split_salts(*, keep=())`` accepts salt-table row IDs, classes, or element symbols in ``keep``.
+For example, ``keep=('Na',)`` exempts sodium from cutting. ``chython.split_salts(mol, keep=...)``
+runs the same pass. The return value is ``True`` if a bond was cut.
+
 The test is **all-or-nothing per cation atom**, which is what makes generality over 93 metals safe: a
 dative bond, a neighbour that matches no acceptor row, an untabulated resulting charge or an implicit
 hydrogen on the cation refuses the whole atom and logs why. Cisplatin, ferrocene and the metal carbonyls
@@ -134,10 +138,12 @@ the :doc:`standardize` stage decides, and it decides on the metal.
 Reading the Record
 ------------------
 
-``decompose_salts()`` answers what the record is made of. It works on a copy that is
-hydrogen-implicified, salt-split, neutralized and aromatized, which is what makes the answer comparable
-across a corpus rather than across a drawing — the four ways of writing sodium acetate report the same
-components in the same roles:
+``mol.decompose_salts(*, classes=DEFAULT_STABILIZER_CLASSES, max_atoms=None, discardable=())``
+returns a ``SaltComposition``. The same arguments are available on ``chython.decompose_salts``
+after the molecule argument. The `Roles`_ section describes how these options affect eligibility.
+
+The analysis folds explicit hydrogens, splits salts, neutralizes and aromatizes a copy. These four
+ways of writing sodium acetate report the same components in the same roles.
 
 .. testcode::
 

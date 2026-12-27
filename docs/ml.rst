@@ -30,8 +30,9 @@ count as the physical sentinel rather than as ``0``.
 Atom state
 ----------
 
-``state_view()`` is four per-atom columns, one pairwise matrix, and the token column when the encoding
-carries a vocabulary. ``n`` below is the molecule's atom count.
+``mol.state_view(encoding=None)`` returns a ``StateView`` with three per-atom columns, a pairwise
+matrix, and an optional token column. The equivalent function is
+``chython.mol_state_view(molecule, encoding=None)``. ``n`` below is the molecule's atom count.
 
 =============== ============ ==========================================================================
 attribute       shape        contents
@@ -310,9 +311,12 @@ for every atom in a structure that tripped one.
 Transition state
 ----------------
 
-``transition_view`` reports each atom on both sides of a transformation. For a molecule the two sides
-are equal, so molecules and reactions share one layout and one vocabulary. ``n`` below is the union's
-atom count and ``m`` its bond count.
+``mol.transition_view(encoding=None)`` and ``rxn.transition_view(encoding=None)`` return
+``TransitionView``. For a molecule the two sides are equal. The function forms are
+``chython.mol_transition_view(molecule, encoding=None)`` and
+``chython.reaction_transition_view(reactants, products, encoding=None)``. The latter accepts
+iterables of molecules for the two sides. ``n`` below is the union's atom count and ``m`` its
+bond count.
 
 ================================ ============ ============================================================
 attribute                        shape        contents

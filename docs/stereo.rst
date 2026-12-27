@@ -139,6 +139,12 @@ Some rotations are hindered enough that the resulting configurations are isolabl
 an experiment. This is the basis of atropisomerism. Chython's supported stereo classes and detection
 rules are listed under `Stereo units`_.
 
+Read descriptors supplied by a record with ``mol.atom_cip_of(n)`` or ``mol.bond_cip_of(n, m)``.
+``set_atom_cip(n, descriptor)`` stores ``R``, ``S``, ``r``, ``s``, ``M``, ``P``, ``m`` or ``p``.
+``set_bond_cip(n, m, descriptor)`` stores ``E``, ``Z``, ``M`` or ``P`` and accepts the bond in
+either direction. Pass ``None`` to clear a descriptor. These setters record labels as supplied.
+Use ``assign_cip()`` for computed tetrahedral descriptors or ``audit_stereo()`` to review labels.
+
 .. _enhanced-stereo:
 
 Reading an enhanced stereo record

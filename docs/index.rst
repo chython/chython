@@ -3,9 +3,6 @@ Chython
 
 Library for processing molecules and reactions in Python.
 
-Start with :doc:`concepts` for molecular graphs, normalization and search, or :doc:`stereo` for
-configuration, CIP descriptors, and enhanced stereo groups.
-
 .. code-block:: bash
 
    pip install chython          # no numpy; about 7.5 MB of runtime files
@@ -20,12 +17,10 @@ The integration pages list the dependencies for third-party tools.
 - Read and write SMILES, InChI, MDL MOL/SDF/RXN/RDF in both V2000 and V3000,
   CML, Marvin MRV, and ChemDraw CDX/CDXML
 - Read SMARTS, SMIRKS and Tripos MOL2
-- Read PDBx/mmCIF, legacy PDB and XYZ. Each returns a record of atoms and coordinates rather than a
-  molecule; PDB and mmCIF state connectivity and no orders, and :func:`chython.saturate` is the
-  separate, explicitly invoked pass that perceives the orders for a ligand. XYZ states no bond either,
-  and :func:`chython.perceive_bonds` is the explicitly invoked pass that reads the connectivity out of
-  a stored geometry
-- Read IUPAC names through OPSIN
+- Read coordinate records from PDBx/mmCIF, legacy PDB, and XYZ. Build molecules explicitly, with
+  separate passes for inferring missing connectivity or bond orders. See :doc:`io`.
+- Parse IUPAC names with OPSIN and generate them with Openclatura, NISPO, or Orthonym.
+  See :ref:`iupac-names`.
 - Substructure search with chython SMARTS, including component grouping for intramolecular patterns
 - Canonical form, standardization, kekulization and aromatization, resonance repair
 - Salts read as their components: one featurized row each, the role each plays, and the selection put
@@ -74,7 +69,6 @@ Cookbook
 .. toctree::
    :maxdepth: 2
 
-   concepts
    io
    pach
    molecule
