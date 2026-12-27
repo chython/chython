@@ -29,6 +29,12 @@ _build/
 # builds out of `docs/`.
 docs/superpowers/
 
+# Local benchmarks, experiments, and resources.
+/workdirs/
+
+# Local path used by CDK_PATH and OPSIN_PATH.
+/java
+
 # local scratch and benchmark artifacts (keep out of the public repo).
 # broad globs; already-tracked files stay tracked.
 *.pkl
