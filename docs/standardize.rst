@@ -87,6 +87,11 @@ Neutralization and hydrogen placement can also expose new sites. If the molecule
 changes after five extra rounds, ``canonicalize:rounds`` records a ``LOST`` event. Check the log before
 using that result as a deduplication key.
 
+An acyclic enol or imidic acid can interrupt a conjugated chain when it forms a carbonyl.
+In that case ``canonicalize()`` first checks the competing N-H placements on copies and prefers
+those that allow the local rules to form the most C=O or C=S bonds. The local rules then
+transfer the O-H or S-H on the molecule itself.
+
 .. testcode::
 
     mol = smiles('OC(=O)c1ccccc1N(=O)=O')
@@ -178,9 +183,8 @@ The defaults apply local tautomer repairs and canonicalize enhanced stereo group
         recover_racemate=False,
     )
 
-``fix_tautomers=False`` withholds the local repair rules — ``Oc1ccccn1`` and ``O=c1cccc[nH]1`` stop
-hashing equal — and deliberately does **not** reach ``standardize_isomers()``, which picks between two
-valid drawings rather than repairing a wrong one.
+``fix_tautomers=False`` skips local tautomer repairs and open-chain N-H transfers. For instance,
+``Oc1ccccn1`` and ``O=c1cccc[nH]1`` then have different keys. Ring and amidine placements remain active.
 
 ``keep_kekule=True`` requests a final Kekulé form. ``stereo_groups=False`` keeps the stored
 group ids and phases while still validating stereo. ``recover_racemate=True`` lets
@@ -536,10 +540,16 @@ hydroxyls. Each shift is checked on a copy for valence, hydrogen balance, net ch
 stereochemistry. A shift that would consume an explicit deuterium or lose a stated stereogenic
 double bond is declined and logged as ``REFUSED``.
 
+A terminal ``HN=C=C`` transfers its hydrogen to the far carbon to form a nitrile. A terminal
+``HN=C=N`` gives a cyanamide. An ynamine can reach the same nitrile through a ketenimine.
+The transfer requires an available N-H. Fully substituted carbodiimides, isocyanates and
+isothiocyanates keep their cumulated bonds.
+
 .. testcode::
 
     for drawn, target in [('NC1=CCCCC1', 'N=C1CCCCC1'), ('CC=C1C=CC=CN1', 'CCc1ccccn1'),
-                          ('C=C(O)OC', 'CC(=O)OC')]:
+                          ('C=C(O)OC', 'CC(=O)OC'), ('C#CN', 'CC#N'), ('CC=C=N', 'CCC#N'),
+                          ('CN=C=N', 'CNC#N')]:
         a, b = smiles(drawn), smiles(target)
         a.canonicalize()
         b.canonicalize()
@@ -878,8 +888,9 @@ Mobile Hydrogens and Charges
 ----------------------------
 
 ``standardize_isomers()`` places mobile hydrogens and charges in aromatic rings, conjugated rings
-stored in Kekulé form, amidines and guanidines. The same ring placement works for a lactam whose
-carbonyl keeps the ring from being stored as aromatic.
+stored in Kekulé form, amidines and guanidines. It also places mobile hydrogens along open
+conjugated chains. The same ring placement works for a lactam whose carbonyl keeps the ring
+from being stored as aromatic.
 
 .. testcode::
 
@@ -897,12 +908,38 @@ conjugation. In tetrahydronaphthyridine this leaves the pyridine ring and puts t
 it. In creatinine the remaining amidine is placed locally, keeping an N-H beside the carbonyl.
 
 The pass considers competing imines and their conjugated chains together. It checks each hydrogen
-distribution by finding compatible bond orders, preferring more aromatic bonds and then fewer
-exocyclic double bonds. This search preserves a stated hydrazone configuration and the C=N of
-an oxime. The amidine pass also preserves explicit E/Z on an amidoxime or its O-substituted
-derivatives. Without a stated configuration, the amidoxime tautomers share a key.
+distribution by finding compatible bond orders, preferring more aromatic bonds, then fewer
+exocyclic double bonds, then more acyclic amide N-H sites. This search preserves a stated hydrazone
+configuration and the C=N of an oxime. The amidine pass preserves explicit E/Z on amidrazones,
+amidoximes and their O-substituted derivatives. It treats a C=N on a guanidine carbon with
+three nitrogen neighbours as labile. Without a stated configuration, the amidoxime tautomers
+share a key.
 ``isomers:exocyclic-imine`` records a shift. A system with more than 512 candidate distributions
 skips this search and records ``isomers:placement-budget`` as ``LOST``.
+
+On an open chain, a proton can move between neutral nitrogens along alternating single and
+double bonds. The same 512-distribution limit applies to branched and linear systems, with
+no cutoff on path length. The search favours an N-H on an amide, thioamide or sulfonamide,
+then an oxime C=N, a hydrazone C=N and a terminal amino group, in that order. Amidines use
+the same oxime and hydrazone preferences. Ties use canonical ranks with mobile hydrogens
+and bond orders removed, then the canonical bytes of the candidate.
+These preferences choose a reproducible representation for registration. They do not predict
+tautomer populations in a solvent. ``isomers:chain`` records the transfer.
+
+In a monosubstituted carbohydrazide or thiocarbohydrazide, two hydrogens can move between
+the N-N groups through an imidic or thioimidic acid form. The final C=O or C=S stays in place.
+In the quinoline derivative below this gives the aromatic hydrazone.
+
+.. testcode::
+
+    for drawn, preferred in [('N=CC=CNC', 'NC=CC=NC'), ('NC=CC=NC(=O)C', 'N=CC=CNC(=O)C'),
+                             ('CN=NC=CN', 'CNN=CC=N'), ('CN=CC=CNO', 'CNC=CC=NO'),
+                             ('N=C(O)C=CNC', 'NC(=O)CC=NC'),
+                             ('N=NC(=S)NNC=C1C=Cc2ccccc2N1', 'NNC(=S)NN=Cc1ccc2ccccc2n1')]:
+        m = smiles(drawn)
+        m.canonicalize()
+        assert m == smiles(preferred) and not m.check_valence()
+        assert not m.canonicalize()
 
 Placement checks the requested hydrogen counts, charges and valences on the localised bonds.
 It leaves azides, nitriles and cumulated groups such as isocyanates intact beside a mobile N-H.
@@ -969,7 +1006,9 @@ preserves each component's formula and net charge.
    a mis-drawing, so the records are ``INFO`` and the choice is only about which one both drawings of
    this compound store.
 
-``fix_tautomers=False`` leaves this placement stage active. Successful placements are logged as ``INFO``.
+Successful placements are logged as ``INFO``. Calling ``standardize_isomers()`` directly includes
+open chains. In ``canonicalize()``, the open-chain search respects ``fix_tautomers`` because it
+overlaps the local azoalkene rule.
 
 
 Resonance

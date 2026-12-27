@@ -95,7 +95,7 @@ def test_check_mode_passes():
 
 def test_row_counts():
     """A change in either table's size must agree with the rule inventory in gen_standardize_rules."""
-    assert len(GROUPS) == 101
+    assert len(GROUPS) == 102
     assert len(METALS) == 19
 
 
@@ -143,9 +143,8 @@ def test_z3_is_gone_where_the_port_ruled_it_z5_or_z6():
     assert sum(r.smarts.count('z3') for r in GROUPS) == 12, (
         'group A is 14 primitives, three of them on rows that merged into two; the twelfth is the sp '
         'nitrogen of groups:85, a diazonium')
-    assert sum(r.smarts.count('z5') for r in GROUPS) == 18, (
-        'group C is 15, one of them duplicated and the duplicate absorbed by a merge; the other three are the '
-        'cumulated nitrogens of groups:88 (diazo), groups:89 (hydrazoic acid) and groups:90 (azaallenium)')
+    assert sum(r.smarts.count('z5') for r in GROUPS) == 20, (
+        'The pattern inventory includes cumulated nitrogen in groups:88–90 and two carbon sites in groups:101')
     assert sum(r.smarts.count('z6') for r in GROUPS) == 7
     for rule in METALS:
         assert 'z3' not in rule.smarts
@@ -171,7 +170,7 @@ def test_no_metal_rule_is_a_tautomer_fix():
     assert not any(rule.tautomer for rule in METALS)
 
 
-# The 37 rows whose repair moves a hydrogen from one heavy atom to another, which is what the column
+# The 38 rows whose repair moves a hydrogen from one heavy atom to another, which is what the column
 # means -- see the TSV header.  Listed rather than counted because the flag is consumed:
 # `standardize(fix_tautomers=False)` withholds exactly these, so a row joining or leaving the set is a
 # behaviour change for every caller who passes the flag.
@@ -181,7 +180,7 @@ TAUTOMER_ROWS = frozenset((
     'groups:52', 'groups:53', 'groups:54', 'groups:55', 'groups:56', 'groups:57', 'groups:62',
     'groups:64', 'groups:70', 'groups:71', 'groups:72', 'groups:73', 'groups:86', 'groups:87',
     'groups:92', 'groups:93', 'groups:94', 'groups:95', 'groups:96', 'groups:97', 'groups:98', 'groups:99',
-    'groups:100',
+    'groups:100', 'groups:101',
 ))
 
 # The two rows the port flags differently from V2, deliberately: both are diazo repairs that move a

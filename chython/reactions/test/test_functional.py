@@ -78,3 +78,15 @@ def test_every_row_matches_its_own_example_canonicalized(group):
     molecule.canonicalize()
     assert next(group.query.get_mapping(molecule), None), (
         f'{group.id} ({group.name}) does not match its own example canonicalized, {molecule}: {group.smarts}')
+
+
+@pytest.mark.parametrize('drawing', ['N=C(NO)c1ccccc1', 'NC(=NO)c1ccccc1'])
+def test_both_amidoxime_drawings_retain_the_substituent_in_oxadiazole_formation(drawing):
+    """Benzamidoxime from reactions 1160 and 1161 has the same reacting atoms in both drawings."""
+    molecule = read_smiles(drawing)
+    assert molecule.functional_groups()['amidoxime'] == 1
+    outcomes = molecule.react(read_smiles('CC(=O)O'), reaction='oxadiazole')
+    product, = (r.reaction.products[0] for r in outcomes if r.rule_id == 'reactions:2121')
+    product.kekule()     # fill the hydrogens on the newly formed ring
+    product.thiele()
+    assert product == read_smiles('n1c(onc1-c1ccccc1)C')

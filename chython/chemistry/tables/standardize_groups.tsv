@@ -36,7 +36,7 @@
 # `tautomer` = 0/1, AND THE DEFINITION IS MECHANICAL: 1 when the repair moves a hydrogen from one heavy atom to
 # another.  Since no row writes a hydrogen count, a displacement is a CONSEQUENCE of the bond and charge edits
 # and cannot be read off the patch columns -- which is why it is a column and not something the engine infers.
-# 37 rows carry it and `standardize(fix_tautomers=False)` withholds exactly those 37.
+# 38 rows carry it and `standardize(fix_tautomers=False)` withholds exactly those 38.
 #
 # WITHHOLDING A FLAGGED ROW CAN LEAVE AN ILLEGAL VALENCE.  Measured: the hypervalent sulfur of `OS(=N)(=N)O` and
 # `OS(=N)(=N)C` is repaired by `groups:71` and by no other row, so with the flag off nothing fires and the
@@ -179,3 +179,4 @@ groups:97	[O;D1;z2]=[N;D2;z2][C;z2;r6]1=[C;z2][C;z2]=[C;z2]([O;D1;h1;z1])[C;z2]=
 groups:98	[N;D2;z2;!R]=[N;D2;z2;!R][C;z2;!R]=[C;z2;!R][N;D2;h1;z1;!R][N,O;z1]	-	1:2:1;2:3:2;3:4:1;4:5:2	1	-	CN=NC=CNN>>CNN=CC=NN;CN=NC=CNO>>CNN=CC=NO	An acyclic azoalkene bearing a hydrazino or hydroxylamino group transfers N-H across the alkene to form two C=N bonds
 groups:99	[N;D1;h1;z2]=[C;z2;r5]1[C;z1;h2][C;z2](=[O;D1])[N;z1][N;z1;h1]1	-	1:2:1;2:3:2	1	-	N=C1CC(=O)N(C)N1>>NC1=CC(=O)N(C)N1	An iminopyrazolone transfers a methylene hydrogen to the exocyclic nitrogen, forming the conjugated aminopyrazolone
 groups:100	[O;D1;h1;z1][C;D3;z2;!R]([O,N;z1])=[C;z2;x0;!R]	-	1:2:2;2:4:1	1	-	C=C(O)O>>CC(=O)O;C=C(O)OC>>CC(=O)OC;C=C(O)N>>CC(=O)N	An acyclic enol of a carboxylic acid, ester or amide transfers its O-H to carbon. Both alkene carbons must be outside rings and the receiving carbon must have no heteroatom neighbour
+groups:101	[N;D1;h1;z2]=[C;D2;z5]=[C&z2,C&z5,N&z2]	-	1:2:3;2:3:1	1	-	C=C=N>>CC#N;C=C=C=N>>C=CC#N;CN=C=N>>CNC#N	A terminal HN=C=C or HN=C=N transfers its hydrogen to the far carbon or nitrogen to give a nitrile or cyanamide

@@ -325,6 +325,126 @@ def test_only_the_amidine_double_bond_moves_in_reaction_forms(group):
     assert a == b and not a.check_valence()
 
 
+@mark.parametrize('canonical, spellings', [
+    ('CC#N', ('C=C=N', 'C#CN')),                      # acetonitrile
+    ('CCC#N', ('CC=C=N', 'CC#CN')),                   # propionitrile
+    ('CC(C)C#N', ('CC(C)=C=N',)),                     # isobutyronitrile
+    ('C=CC#N', ('C=C=C=N',)),                         # acrylonitrile
+    ('N#CCC#N', ('N#CC=C=N', 'N=C=C=C=N')),          # malononitrile
+    ('NC#N', ('N=C=N',)),                             # cyanamide
+    ('CNC#N', ('CN=C=N',)),                           # methylcyanamide
+    ('N#CNc1ccccc1', ('N=C=Nc1ccccc1',)),             # phenylcyanamide
+    ('N#CNC#N', ('N=C=NC#N',)),                       # dicyanamine
+    ('N#CC(C#N)N=[N+]=[N-]', ('N=C=C(C#N)N=[N+]=[N-]',)),
+    ('[15N]#C[13CH3]', ('[15NH]=C=[13CH2]',)),
+])
+def test_terminal_ketenimines_and_carbodiimides_recover_the_nitrile(canonical, spellings):
+    assert _one_form((canonical, *spellings)) == smiles(canonical)
+    for text in spellings:
+        m = smiles(text)
+        canonicalize(m, fix_tautomers=False)
+        assert m != smiles(canonical)
+
+
+@mark.parametrize('text', [
+    'CN=C=C', 'CN=C=NC', 'N=C=O', 'N=C=S', 'COC#N', 'CSC#N', 'C[N+]#[C-]',
+    'CC=N', 'N=C(N)N', 'C=C=[N+]=C', 'C=C=[N-]', '[2H]N=C=C', '[2H]N=C=NC',
+])
+def test_nitrile_formation_requires_a_mobile_terminal_n_h_and_a_carbon_or_nitrogen_acceptor(text):
+    m = smiles(text)
+    assert not m.check_valence()
+    key = m.canonical_bytes
+    assert not canonicalize(m) and m.canonical_bytes == key and not m.check_valence()
+
+
+@mark.parametrize('preferred, other', [
+    ('NC=CC=NC', 'N=CC=CNC'),                        # a terminal amino group
+    ('NC=CC=CC=NC', 'N=CC=CC=CNC'),
+    ('N=CC=CNC(=O)C', 'NC=CC=NC(=O)C'),             # an amide retains its N-H
+    ('N=CC=CNC(=S)C', 'NC=CC=NC(=S)C'),
+    ('N=CC=CNS(=O)(=O)C', 'NC=CC=NS(=O)(=O)C'),
+    ('CNN=CC=N', 'CN=NC=CN'),                       # hydrazone and azoalkene
+    ('CNC=CC=NN', 'CN=CC=CNN'),
+    ('CNC=CC=NO', 'CN=CC=CNO'),                     # oxime and oxime ether
+    ('CNC=CC=NOC', 'CN=CC=CNOC'),
+    ('NC=CC=NC#N', 'N=CC=CNC#N'),                   # a nitrile stays triple
+])
+def test_a_conjugated_chain_has_a_preferred_n_h_distribution(preferred, other):
+    assert _one_form((preferred, other)) == smiles(preferred)
+    m = smiles(other)
+    assert not canonicalize(m, fix_tautomers=False)
+    assert m.standardize_isomers() and m == smiles(preferred)
+    assert [r.rule for r in m.log if r.stage == 'isomers'] == ['isomers:chain']
+    assert not m.standardize_isomers()
+
+
+@mark.parametrize('texts', [
+    ('CCNC=CC=NC', 'CCN=CC=CNC'),
+    ('NC=NC=CC=NC', 'N=CN=CC=CNC', 'N=CNC=CC=NC'),
+    ('N=CC=C(N)C=CNC', 'NC=CC(=N)C=CNC', 'NC=CC(N)=CC=NC'),
+    ('c1ccccc1NC=CC=NC', 'c1ccccc1N=CC=CNC'),
+])
+def test_branches_and_amidines_along_an_open_chain_converge(texts):
+    _one_form(texts)
+
+
+@mark.parametrize('end', ['O', 'OC', 'N'])
+def test_an_amidine_and_its_chain_prefer_the_same_oxime_or_hydrazone(end):
+    preferred = f'NC(=N{end})C=CNCC'
+    assert _one_form((preferred, f'N=C(N{end})C=CNCC', f'NC(N{end})=CC=NCC')) == smiles(preferred)
+
+
+@mark.parametrize('preferred, a, b', [
+    ('NC(=O)CC=NC', 'N=C(O)C=CNC', 'NC(O)=CC=NC'),
+    ('NC(=S)C=CNC', 'N=C(S)C=CNC', 'NC(S)=CC=NC'),
+    ('N=CC(=O)CC=CN', 'N=CC(O)=CC=CN', 'NC=C(O)C=CC=N'),
+    ('CC(=O)NC(=O)C=NNNN', 'CC(=O)N=C(O)C=NNNN', 'CC(=O)NC(O)=CN=NNN'),
+])
+def test_chain_placement_precedes_a_carbonyl_repair_that_would_interrupt_the_chain(preferred, a, b):
+    assert _one_form((preferred, a, b)) == smiles(preferred)
+    for text in a, b:
+        m = smiles(text)
+        assert not canonicalize(m, fix_tautomers=False)
+
+
+@mark.parametrize('ring, quinoid', [
+    ('c1ccc2ccccc2n1', 'C1C=Cc2ccccc2N1'),    # NCI 697
+    ('c1ccnc2ccccc12', 'C1C=CNc2ccccc21'),    # NCI 698
+])
+def test_the_two_arms_of_a_thiocarbohydrazide_recover_the_aromatic_hydrazone(ring, quinoid):
+    preferred = 'NNC(=S)NN=C' + ring
+    forms = ['N=NC(=S)NNC=', 'NNC(=S)N=NC=', 'N=NC(S)=NNC=', 'NN=C(S)N=NC=']
+    assert _one_form([preferred, *(arm + quinoid for arm in forms)]) == smiles(preferred)
+
+
+@mark.parametrize('atom', ['O', 'S'])
+def test_a_carbohydrazide_retains_its_carbonyl_and_prefers_the_hydrazone(atom):
+    preferred = f'NNC(={atom})NN=CC=N'
+    forms = (preferred, f'N=NC(={atom})NNC=CN', f'NNC(={atom})N=NC=CN')
+    assert _one_form(forms) == smiles(preferred)
+
+
+def test_an_imidazole_and_its_chain_use_the_same_ranking_in_all_four_drawings():
+    _one_form([text.format(ring) for ring in ('c1c[nH]cn1', 'c1cnc[nH]1')
+               for text in ('c1cccnc1N=CC({})=CNC', 'c1cccnc1NC=C({})C=NC')])
+
+
+@mark.parametrize('text', [
+    'NC=CCC=NC', 'CCN(C)C=CC=N', 'N=CC=C[NH2+]C', '[2H]N(C)C=CC=N',
+    'N=CC=CN=[N+]=[N-]', 'N=CC=CC#N', 'CNC=CC=NO', 'CNC=CC=NOC',
+    'C/N=N/C=CN', r'C/N=N\C=CN', 'NC=C/C=N/NC', r'NC=C/C=N\NC',
+    'N/N=C(C=CN)/N', r'N/N=C(C=CN)\N', 'N=C/C=C/C=CNC', r'N=C/C=C\C=CNC',
+    'O/N=C/C=CN', r'O/N=C\C=CN', 'NNC(=S)/N=N/C=CN', r'NNC(=S)/N=N\C=CN',
+    'CN=NC(=S)NNC', 'N=NC(=O)NC', 'N=NC(=S)N([2H])NC', 'N=NC(=O)NN(C)C',
+])
+def test_an_open_chain_respects_fixed_sites_and_stated_geometry(text):
+    m = smiles(text)
+    before = m.canonical_bytes
+    assert not m.check_valence()
+    assert not m.standardize_isomers()
+    assert not canonicalize(m) and m.canonical_bytes == before
+
+
 def test_an_exocyclic_imine_on_a_conjugated_ring_is_logged():
     m = smiles('N=C1C=CC=CN1')
     canonicalize(m)
@@ -387,6 +507,7 @@ def test_an_amino_heterocycle_needs_no_carbon_carbon_double_bond(amine, imine):
     ('C=C1C=CNc2ccccc21', 'Cc1ccnc2ccccc12'),                      # lepidine
     ('C=C1c2ccccc2Nc2ccccc21', 'Cc1c2ccccc2nc2ccccc12'),           # 9-methylacridine
     ('C=C1C=C(O)Nc2[nH]c(=N)ccc21', 'C=C1C=C(O)Nc2nc(N)ccc21',   # NCI 21
+     'CC1=C2C=CC(=N)N=C2N=C(O)C1', 'CC1=C2C=CC(=N)N=C2NC(=O)C1',
      'C=c1cc(O)nc2c1=CC=C(N)N2', 'Cc1cc(=O)[nH]c2nc(N)ccc12'),
 ])
 def test_an_alkylidene_shift_can_require_one_or_two_fused_double_bonds(texts):
@@ -411,6 +532,14 @@ def test_an_alkylidene_shift_can_require_one_or_two_fused_double_bonds(texts):
 ])
 def test_quinonoid_and_heteroaryl_imines_agree_across_the_whole_conjugated_system(nci, texts):
     assert _one_form(texts).aromatic_rings_count, nci
+
+
+@mark.parametrize('group', ['C(C)=O', 'C(C)=S', 'S(=O)(=O)C'])
+def test_equally_aromatic_imine_placements_preserve_the_amide_n_h(group):
+    # Synthetic variants of the triarylmethane skeleton of NCI 5006.
+    amide = f'N=C1C=CC(=C(c2ccc(N{group})cc2)c2ccccc2)C=C1'
+    imine = f'Nc1ccc(C(=C2C=CC(=N{group})C=C2)c2ccccc2)cc1'
+    assert _one_form((amide, imine)) == smiles(amide)
 
 
 @mark.parametrize('name, enol', [

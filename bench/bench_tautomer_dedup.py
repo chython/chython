@@ -2,6 +2,7 @@
 """Tautomer deduplication and separation controls for Chython, RDKit and Standard InChI.
 
 Run from the repository root with `python -m bench.bench_tautomer_dedup --nci --orders --audit`.
+Use `--chains` to exercise both directions of synthetic N-H transfers on open chains.
 Use `--all-shifts` for the slower three-way comparison over every multi-form NCI group.
 Use `--details` for disagreements and `--repeat 20` to time the hand-written groups.
 
@@ -228,6 +229,100 @@ def audit_nitrogen_rings(label, rings, details):
           f'{unstable} unstable, {changed} with changed substituents')
 
 
+def _chain_pair(middle, left, right):
+    """Same chain with the double bonds on alternate edges and one H transferred between the ends."""
+    return [left + 'N' + ''.join(('=' if i % 2 == phase else '') + x for i, x in enumerate([*middle, 'N'])) + right
+            for phase in (0, 1)]
+
+
+def _linear_pairs():
+    rng = random.Random(471658)
+    ends = [('', 'C'), ('C', 'CC'), ('CC(=O)', ''), ('N#C', 'C'), ('c1ccccc1', ''), ('', 'C(=O)N'),
+            ('N', 'C'), ('', 'NC'), ('[2H]', 'C'), ('NC(=N)', 'C'), ('C', 'C(=N)N'), ('CS(=O)(=O)', 'C')]
+    for size in (1, 3, 5, 7, 9, 11, 15, 27):
+        chains = (product('CN', repeat=size) if size < 8 else
+                  (rng.choices('CN', weights=[7, 3], k=size) for _ in range(60)))
+        for middle in chains:
+            for left, right in ends:
+                yield _chain_pair(middle, left, right)
+
+
+def _branched_pairs(*, oxygen=False):
+    chains = ('CCC', 'CNC', 'NCC', 'CCN', 'CCCCC', 'NCCNC', 'CNCCN', 'NNCNN', 'CCNCC', 'NNCCC', 'CNCNC', 'CCCCNCC')
+    if oxygen:
+        # Oximes, amidoximes and hydroxyl groups competing for the same double bonds.
+        chains = ('C', *chains)
+        branches = ('N', 'NC', 'NO', 'NOC', 'NC(=O)C', 'NC#N', 'NN', 'NC(=N)N', 'C(=NO)N', 'NC(=N)NO',
+                    'N=C(N)NO', 'C', 'O')
+        ends = [('O', tail) for tail in ('C', 'C(=O)C', 'N', '', 'CC', 'C(=N)N', 'C(=S)C', 'NC', 'c1ccccc1',
+                                         'CS', 'C#N')]
+        ends += [('OC', 'C'), ('OC', ''), ('CS(=O)(=O)', 'O'), ('CC(=O)', 'C(=N)N'), ('CC(=O)', 'NC'),
+                 ('CC(=S)', 'NC'), ('CC(=O)', 'N'), ('CC(=O)', 'NN'), ('N', 'O'), ('CO', ''), ('CO', 'C'),
+                 ('CC(=O)N', 'C(=O)C')]
+    else:
+        branches = ('N', 'NC', 'NN', 'NNC', 'N=NC', 'C=NC', 'C=N', 'C=NN', 'N=C(N)N', 'NC#N', 'N=[N+]=[N-]',
+                    'C#N', 'C(=O)N', 'N=C=NC', 'N(C)C', 'NC(=O)C', 'C=CNC', 'N=CC=CN', 'c1ccccc1', 'c1c[nH]cn1',
+                    'CC', 'C=NOC', 'C=NO')
+        ends = [('', 'C'), ('C', 'CC'), ('N#C', ''), ('c1cccnc1', 'C'), ('N', 'C'), ('CC(=O)', ''), ('NC(=N)', ''),
+                ('N=C', 'C')]
+    for chain in chains:
+        for i, atom in enumerate(chain):
+            if atom == 'C':
+                for branch in branches:
+                    middle = list(chain)
+                    middle[i] = f'C({branch})'
+                    for left, right in ends:
+                        yield _chain_pair(middle, left, right)
+
+
+def _fixed_chain_atoms(mol):
+    """Atoms of the nitrile, azide and disubstituted carbodiimide controls in the generated pairs."""
+    fixed = set()
+    for n in mol.atom_numbers:
+        if mol.element_of(n) in (6, 7) and mol.hybridization_of(n) in (3, 5):
+            fixed.add(n)
+            fixed.update(m for m in mol.neighbors_of(n) if mol.order_of(n, m) in (2, 3))
+    return sorted(fixed)
+
+
+def audit_chains(label, pairs, details):
+    random.seed(45463)
+    total = protected = failed = 0
+    for pair in pairs:
+        total += 1
+        try:
+            keys = set()
+            for text in pair:
+                mol = chython_smiles(text)
+                before = mol.brutto_formula, int(mol)
+                if _localised(mol) is None:
+                    raise ValueError('invalid input')
+                placed = mol.copy()
+                shuffle = chython_smiles(format(mol, 'r'))
+                for m, fn in ((placed, placed.standardize_isomers), (mol, mol.canonicalize),
+                              (shuffle, shuffle.canonicalize)):
+                    fixed = _fixed_chain_atoms(m)
+                    if m is mol and fixed:
+                        protected += 1
+                    state = _group_state(m, fixed)
+                    fn()
+                    if _localised(m) is None or (m.brutto_formula, int(m)) != before:
+                        raise ValueError(f'valence or composition changed on {m}')
+                    if fixed and state != _group_state(m, fixed):
+                        raise ValueError(f'changed a fixed nitrogen group on {m}')
+                    if fn() or m.log.lost():
+                        raise ValueError(f'unstable or incomplete placement on {m}')
+                _rdmol(str(mol))
+                keys.update((mol.canonical_bytes, shuffle.canonical_bytes))
+            if len(keys) != 1:
+                raise ValueError('different canonical keys')
+        except Exception as exc:
+            failed += 1
+            if details:
+                print(f'Chain failed  {pair}  {exc}')
+    print(f'{label}  {total} generated pairs, {protected} drawings with fixed nitrogen groups, {failed} failures')
+
+
 def chython_key(smi):
     mol = chython_smiles(smi)
     mol.canonicalize()
@@ -362,13 +457,36 @@ def _audit_nitrogen(source, result, counts, details):
                 print(f'Changed triple bond on nitrogen  {source}  {result}')
 
 
+def _valence_sites(mol):
+    probe = mol.copy()
+    result = probe.kekule(canonical=True)
+    sites = [f'{probe.atom(n).atomic_symbol}({probe.charge_of(n):+d}) {kind}' for n, kind in probe.check_valence()]
+    if result.unresolved or any(r.severity != INFO for r in result.log):
+        sites.append('unresolved or repaired Kekule form')
+    return ', '.join(sorted(sites)) or 'valid'
+
+
+def _audit_finding(text, result):
+    """Compare each affected drawing with the run omitting local and open-chain tautomer shifts."""
+    raw = chython_smiles(text)
+    control = raw.copy()
+    control.canonicalize(fix_tautomers=False)
+    source = raw.brutto_formula, int(raw)
+    product = result.brutto_formula, int(result)
+    change = f'{source} -> {product}' if source != product else ''
+    after = _valence_sites(result)
+    same = control == result and (control.brutto_formula, int(control)) == product and _valence_sites(control) == after
+    rules = ' '.join(r.rule for r in result.log if r.stage in ('standardize', 'isomers', 'neutralize'))
+    return f'{_valence_sites(raw)} -> {after}', change, rules, same
+
+
 def nci(*, nitrogen, audit, orders, all_shifts, details):
     """Use the public NCI First 5,000 file distributed with RDKit."""
     path = Path(RDConfig.RDDataDir) / 'NCI' / 'first_5K.smi'
     groups, all_groups = [], []
     rejected = checked = unstable = errors = losses = 0
     invalid_inputs = invalid_outputs = newly_invalid = changed_composition = 0
-    nitrogen_checks = Counter()
+    nitrogen_checks, findings = Counter(), Counter()
     for line in path.read_text().splitlines():
         smi, identifier = line.split()[:2]
         mol = Chem.MolFromSmiles(smi)
@@ -404,12 +522,16 @@ def nci(*, nitrogen, audit, orders, all_shifts, details):
                     key = m.canonical_bytes
                     if source is not None:
                         _audit_nitrogen(source, m, nitrogen_checks, details)
-                    if _localised(m) is None:
+                    invalid = _localised(m) is None
+                    changed = (m.brutto_formula, int(m)) != before
+                    if invalid or changed:
+                        findings[identifier, _audit_finding(text, m)] += 1
+                    if invalid:
                         invalid_outputs += 1
                         newly_invalid += source is not None
                         if details:
                             print(f'NCI {identifier} invalid output, input valid={source is not None}  {text}  {m}')
-                    if (m.brutto_formula, int(m)) != before:
+                    if changed:
                         changed_composition += 1
                         if details:
                             print(f'NCI {identifier} changed formula or charge  {text}  {m}')
@@ -437,6 +559,12 @@ def nci(*, nitrogen, audit, orders, all_shifts, details):
               f'{unstable} changed on repetition, {losses} reported a loss, {errors} errors')
         print(f'Chython valence  {invalid_inputs} invalid inputs, {invalid_outputs} invalid outputs, '
               f'{newly_invalid} newly invalid, {changed_composition} formula or charge changes')
+        same = sum(count for (_, finding), count in findings.items() if finding[-1])
+        print(f'Affected drawings with the same key, valence and composition at fix_tautomers=False  '
+              f'{same}/{sum(findings.values())}')
+        if details:
+            for (identifier, (sites, change, rules, same)), count in findings.items():
+                print(f'NCI {identifier}  {count}x  {sites}  {change}  {rules}  same with shifts off={same}')
         print(f"Multiply bonded nitrogen  {nitrogen_checks['drawings']} valid inputs, "
               f"{nitrogen_checks['unreadable']} RDKit read failures, {nitrogen_checks['triples']} with triple bonds, "
               f"{nitrogen_checks['changed']} with changed triple bonds")
@@ -452,6 +580,7 @@ def main():
     parser.add_argument('--nci', action='store_true', help='compare neutral nitrogen shifts from NCI')
     parser.add_argument('--orders', action='store_true', help='include --nci and check SMILES and atom order')
     parser.add_argument('--audit', action='store_true', help='check Chython stability, valences and charged rings')
+    parser.add_argument('--chains', action='store_true', help='test linear and branched N-H shifts in both directions')
     parser.add_argument('--all-shifts', action='store_true', help='compare all NCI shifts, including protected forms')
     parser.add_argument('--details', action='store_true', help='list missed groups and errors')
     parser.add_argument('--repeat', type=int, default=0, help='number of timing runs on the hand-written groups')
@@ -461,6 +590,10 @@ def main():
     report('Hand-written groups giving one key', GROUPS, details=args.details)
     report('Pairs kept separate', MUST_NOT_MERGE, separate=True, details=args.details)
     report('Additional separation controls', GUARDS, separate=True, details=args.details)
+    if args.chains:
+        audit_chains('Linear N-H shifts', _linear_pairs(), args.details)
+        audit_chains('Branched N-H shifts', _branched_pairs(), args.details)
+        audit_chains('N-H shifts with competing oxygen groups', _branched_pairs(oxygen=True), args.details)
     if args.nci or args.orders or args.audit or args.all_shifts:
         nci(nitrogen=args.nci or args.orders, audit=args.audit, orders=args.orders,
             all_shifts=args.all_shifts, details=args.details)

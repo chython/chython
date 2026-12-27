@@ -754,9 +754,9 @@ def test_an_amidine_c_n_with_a_choice_of_acceptor_carries_no_e_z():
         assert '/' in str(m) or '\\' in str(m), kept
 
 
-@pytest.mark.parametrize('tail', ['O', 'OC', 'OC(C)=O'])
-def test_a_stated_amidoxime_configuration_pins_the_c_n_bond(tail):
-    """Keep E/Z on the oxime and its derivatives even when an amino group could take the C=N."""
+@pytest.mark.parametrize('tail', ['O', 'OC', 'OC(C)=O', 'N', 'NC(=O)C'])
+def test_a_stated_amidoxime_or_amidrazone_configuration_pins_the_c_n_bond(tail):
+    """Keep E/Z on the oxime or hydrazone even when an amino group could take the C=N."""
     keys = set()
     for text in (f'C/C(N)=N/{tail}', f'C/C(N)=N\\{tail}'):
         m = read_smiles(text)
@@ -798,6 +798,17 @@ def test_an_imine_budget_is_per_system_and_excludes_partial_answers(monkeypatch)
     m = read_smiles(f'{small}.{large}')
     assert standardize_isomers(m)
     assert m == read_smiles(f'Nc1ccncc1.{large}')
+    assert [r.rule for r in m.log.lost()] == ['isomers:placement-budget']
+
+
+def test_the_open_chain_budget_limits_placements_independently_of_path_length(monkeypatch):
+    monkeypatch.setattr(_isomers, '_TRIALS_MAX', 2)
+    long_chain = 'N=' + 'CC=' * 510 + 'CNC'
+    branched = 'N=CC=C(N)C=CNC'
+    m = read_smiles(f'{long_chain}.{branched}')
+    assert standardize_isomers(m)
+    assert m == read_smiles('N' + 'C=C' * 510 + 'C=NC.' + branched)
+    assert not check_valence(m)
     assert [r.rule for r in m.log.lost()] == ['isomers:placement-budget']
 
 

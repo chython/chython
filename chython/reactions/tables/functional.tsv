@@ -213,7 +213,7 @@ id	name	smarts	precursor	example	decoys	site	description
 148	o_aminothiophenol	[N;D1;z1;x0:1]-[C;a:2]:[C;a:3]-[S;D1:4]		Nc1ccccc1S	Nc1ccc(S)cc1		2-aminothiophenol
 149	o_aminobenzaldehyde	[N;D1;z1;x0:1]-[C;a:2]:[C;a:3]-[C;D2;z2;x1:4]=[O:5]		Nc1ccccc1C=O	Nc1ccc(C=O)cc1		2-aminobenzaldehyde, the Friedlander partner
 150	anthranilic_acid	[N;D1;z1;x0:1]-[C;a:2]:[C;a:3]-[C;z2;x2;D3:4](=[O:5])-[O;D1]	[N:1]-[C:2]:[C:3]-[C:4](=[O:5])-[O]	Nc1ccccc1C(=O)O	Nc1ccc(C(=O)O)cc1		2-aminobenzoic acid
-151	amidoxime	[N;D1;z2;x0:1]=[C;D3;x2:2]-[N;D2;z1;x1:3]-[O;D1:4]	[N:1]=[C:2]-[N:3]-[O:4]	CC(=N)NO	CC(N)=N		RC(=NH)NHOH, the 1,2,4-oxadiazole precursor
+151	amidoxime	[N;D1;x0:1]-,=[C;D3;z2;x2:2](-,=[N;D2;x1:3]-[O;D1:4])-[C;M]	[N:1]=[C:2]-[N:3]-[O:4]	CC(=N)NO	CC(N)=N,C=C(N)NO,CC(N)=NOC,CC(=N)NOC,CC(N)NO		RC(=NOH)NH2 or RC(=NH)NHOH. The single bond to R leaves the double bond on one nitrogen
 152	amidine	[N;D1;z1;x0:1]-[C;D3;z2;x2:2]=[N;D1:3]		NC(C)=N	CC(=N)NO		RC(=NH)NH2, the pyrimidine partner
 153	urea	[N;z1:1]-[C;D3;z2;x3:2](=[O:3])-[N;z1:4]	[N:1]-[C:2](=[O:3])-[N:4]	NC(N)=O	NC(N)=S		R2N-CO-NR2
 154	thiourea	[N;z1:1]-[C;D3;z2;x3:2](=[S;D1:3])-[N;z1:4]	[N:1]-[C:2](=[S:3])-[N:4]	NC(N)=S	NC(N)=O		R2N-CS-NR2

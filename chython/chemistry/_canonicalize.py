@@ -27,7 +27,7 @@ A repair, neutralization or mobile-hydrogen placement can expose a site to an ea
 Steps 3 to 8 therefore run to a fixed point in step 9.
 """
 from ._hydrogens import implicify_hydrogens
-from ._isomers import standardize_isomers
+from ._isomers import _orient_enols, _place_isomers
 from ._kekule_form import standardize_kekule
 from ._protomers import neutralize
 from ._standardize import standardize
@@ -112,6 +112,12 @@ def _pin_tautomer(molecule: MoleculeContainer) -> bool:
     return False
 
 
+def _repair(molecule: MoleculeContainer, fix_tautomers: bool) -> bool:
+    """Choose the N-H distribution while the enol still connects the chain."""
+    oriented = fix_tautomers and _orient_enols(molecule)
+    return standardize(molecule, fix_tautomers=fix_tautomers) or oriented
+
+
 def canonicalize(molecule: MoleculeContainer, *, fix_tautomers: bool = True,
                  keep_kekule: bool = False, stereo_groups: bool = True,
                  recover_racemate: bool = False) -> bool:
@@ -122,9 +128,8 @@ def canonicalize(molecule: MoleculeContainer, *, fix_tautomers: bool = True,
 
     `molecule.log` gets one record per thing done or declined, tagged with the stage that wrote it, so
     `mol.log.by_stage('standardize')`, `mol.log.repaired()` and `mol.log.lost()` all answer afterwards.
-    `fix_tautomers` is forwarded to `standardize()`, and switching it off gives up part of the guarantee
-    (`Oc1ccccn1` and `O=c1cccc[nH]1` stop hashing equal); it deliberately does not reach
-    `standardize_isomers()`, which picks between two valid annular forms rather than repairing one.
+    `fix_tautomers=False` withholds local tautomer repairs and open-chain N-H shifts. Ring and
+    amidine placements stay active. For example, `Oc1ccccn1` and `O=c1cccc[nH]1` stop hashing equal.
     `keep_kekule=True` costs a second kekulisation rather than a skipped `thiele()`, the placement stage
     needing the aromatic form.  `stereo_groups=False` skips step 11 and keeps the stored collection
     labels and AND phases, which a reaction needs for a collection joined across its arrow.
@@ -184,7 +189,7 @@ def canonicalize(molecule: MoleculeContainer, *, fix_tautomers: bool = True,
     implicify_hydrogens(molecule)
 
     # 4. Repair the drawing.
-    repaired = standardize(molecule, fix_tautomers=fix_tautomers)
+    repaired = _repair(molecule, fix_tautomers)
 
     # 5. Pair off the charges an acid/base row can pair off, so a zwitterion and its neutral drawing
     #    hash equal.  AFTER step 3, because `acids.tsv` reads implicit hydrogens: a cation drawn with
@@ -214,9 +219,9 @@ def canonicalize(molecule: MoleculeContainer, *, fix_tautomers: bool = True,
     molecule.thiele()
 
     # 8. Canonical placement of mobile hydrogens and charges -- what makes the two N-H forms of
-    #    4-methylimidazole hash equal.  Not gated by `fix_tautomers`: that flag withholds local repair
-    #    rules, and this picks which of two valid drawings to keep rather than repairing one.
-    moved = standardize_isomers(molecule)
+    #    4-methylimidazole hash equal. Open-chain shifts include the azoalkene transfer of groups:98
+    #    and must respect the same switch.
+    moved = _place_isomers(molecule, chains=fix_tautomers)
 
     # 9. Steps 3 to 8 again while a stage can unblock a repair. A late row can expose an earlier
     #    one, and two enols may overlap in a single pass of groups:86. `Oc1[nH]cnc2nncc1-2` is
@@ -244,14 +249,14 @@ def canonicalize(molecule: MoleculeContainer, *, fix_tautomers: bool = True,
             molecule.kekule(canonical=True)
         elif not (fix_tautomers and _pin_tautomer(molecule)):
             break
-        repaired = standardize(molecule, fix_tautomers=fix_tautomers)
+        repaired = _repair(molecule, fix_tautomers)
         if repaired:
             implicify_hydrogens(molecule)
         neutralized = neutralize(molecule)
         molecule.validate_stereo(recover_racemate=recover_racemate)     # the placement moved a hydrogen
         standardize_kekule(molecule)
         molecule.thiele()
-        moved = (repaired or neutralized) and standardize_isomers(molecule)
+        moved = (repaired or neutralized) and _place_isomers(molecule, chains=fix_tautomers)
     else:
         with recording(molecule, stage='canonicalize') as log:
             log.append(LogRecord(_RULE_ROUNDS, (), f'repair and placement were still changing the '

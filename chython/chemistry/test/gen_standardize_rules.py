@@ -214,6 +214,7 @@ ADDED = {
     'groups:98': 'an azoalkene tautomer of a bis-hydrazone or hydrazone oxime',
     'groups:99': 'an iminopyrazolone',
     'groups:100': 'an acyclic enol of a carboxylic acid, ester or amide',
+    'groups:101': 'a terminal ketenimine or carbodiimide with an N-H',
 }
 
 

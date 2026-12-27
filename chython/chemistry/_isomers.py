@@ -18,14 +18,14 @@
 #
 """Canonical placement of mobile hydrogens and charges in conjugated nitrogen systems.
 
-* Exocyclic imines share N-H donors with the conjugated rings and chains they connect.
-  `_choose_imines` finds the bond orders for each hydrogen distribution and favours aromatic rings.
+* Exocyclic imines and open conjugated chains share N-H donors.
+  `_choose_imines` finds the bond orders for each distribution and favours aromatic rings and amides.
 * Aromatic rings and conjugated rings stored in Kekule form use the same placement algorithm.
   `_aromatized` spells lactams aromatic on a copy and `_ring_orders` recovers their bond orders.
 * Amidines and guanidines outside these rings include partially saturated cyclic amidines.
   `_amidine_systems` joins units sharing a nitrogen, which can accept only one double bond.
 
-Ring and amidine placements use a common ranking with mobile hydrogens, charges and bond orders
+Ring, chain and amidine placements use a common ranking with mobile hydrogens, charges and bond orders
 removed. Hydrogen and charge can move independently. In 1-methylimidazolium (`Cn1cc[nH+]c1` or
 `C[n+]1cc[nH]c1`) the substituted nitrogen may take the charge alone. Each placement preserves the
 formula and net charge. Local tautomer repairs are rows of `standardize_groups.tsv`.
@@ -36,6 +36,7 @@ from math import comb
 from ._implicit import check_valence
 from ._kekule_form import _stated
 from ._protomers import _dipolar_nitrogen
+from ._standardize import standardize
 from ..core import INFO, LOST, AutomorphismBudgetExceeded, LogRecord, MoleculeContainer, recording
 
 
@@ -50,6 +51,7 @@ _RULE_KEKULE = 'isomers:kekule-placement'
 _RULE_AMIDINE = 'isomers:amidine'
 _RULE_AMIDINE_EZ = 'isomers:amidine-ez'
 _RULE_IMINE = 'isomers:exocyclic-imine'
+_RULE_CHAIN = 'isomers:chain'
 _RULE_BUDGET = 'isomers:placement-budget'
 _RULE_REFUSED = 'isomers:placement-refused'
 
@@ -133,7 +135,7 @@ def _groups(molecule: MoleculeContainer, sites: list[int]) -> list[list[int]]:
 
 
 def _ranks(molecule: MoleculeContainer, sites: Iterable[int],
-           bonds: Sequence[tuple[int, int]] = ()) -> dict[int, int]:
+           bonds: Iterable[tuple[int, int]] = ()) -> dict[int, int]:
     """`atoms_order` of a copy with every site stripped -- the spelling-independent frame.
 
     Ranking the molecule as written cannot decide where a hydrogen goes, since the ranks depend on where
@@ -532,10 +534,14 @@ def _amidine_site(molecule: MoleculeContainer, n: int, carbon: int, carbons: set
     neighbors = tuple(molecule.neighbors_of(n))
     if len(neighbors) > 3 or molecule.order_of(n, carbon) not in (1, 2):
         return False
-    # A configured C=N-O retains its oxime geometry even on an amidine carbon.
-    if (molecule.order_of(n, carbon) == 2 and (molecule.parity_of(n) or molecule.parity_of(carbon))
-            and any(molecule.element_of(m) == 8 for m in neighbors)):
-        return False
+    # A configured oxime or amidrazone pins the C=N even when another nitrogen could take it.
+    # A guanidine carbon has three nitrogen neighbours and retains its labile assignment.
+    if molecule.order_of(n, carbon) == 2 and (molecule.parity_of(n) or molecule.parity_of(carbon)):
+        if any(molecule.element_of(m) == 8 for m in neighbors):
+            return False
+        if (molecule.element_of(carbon) == 6 and any(molecule.element_of(m) == 7 for m in neighbors)
+                and sum(molecule.element_of(m) == 7 for m in molecule.neighbors_of(carbon)) < 3):
+            return False
     # Adjacent opposite charges in an azide, nitrile imine or nitrone belong to the dipole.
     # A single N-N bond in R-[N-]-[N+]#N does not make the first nitrogen an amidine site.
     if charge and _dipolar_nitrogen(molecule, n):
@@ -570,7 +576,28 @@ def _amidines(molecule: MoleculeContainer, ring_path: frozenset[int] = frozenset
         carbons -= dropped
 
 
-def _chain_atom(molecule: MoleculeContainer, n: int) -> bool:
+def _carbohydrazide(molecule: MoleculeContainer, carbon: int, neighbors, partner: int) -> bool:
+    """Couple the N-N groups of a monosubstituted carbohydrazide or thiocarbohydrazide.
+
+    HN=N-C(=S)-NH-NH-R can pass through HN=N-C(SH)=N-NH-R and H2N-N=C(SH)-N=N-R.
+    The net transfer of two hydrogens leaves the C=S and both C-N bonds fixed.
+    """
+    if len(neighbors) != 3 or molecule.implicit_h_of(carbon) != 0 or len(tuple(molecule.neighbors_of(partner))) != 1:
+        return False
+    ends = []
+    for n in neighbors:
+        if n == partner:
+            continue
+        if molecule.element_of(n) != 7 or molecule.order_of(carbon, n) != 1:
+            return False
+        outer = [m for m in molecule.neighbors_of(n) if m != carbon]
+        if len(outer) != 1 or molecule.element_of(outer[0]) != 7:
+            return False
+        ends.append(len(tuple(molecule.neighbors_of(outer[0]))))
+    return sorted(ends) == [1, 2]
+
+
+def _chain_atom(molecule: MoleculeContainer, n: int, *, open_chain: bool = False) -> bool:
     """A carbon or nitrogen that can pass a double bond along a conjugated chain."""
     element = molecule.element_of(n)
     if element not in (6, 7) or molecule.charge_of(n) or molecule.radical_of(n):
@@ -583,8 +610,12 @@ def _chain_atom(molecule: MoleculeContainer, n: int) -> bool:
         # A fixed double bond cannot relay a hydrogen. Leave azides, diazo groups and the ends
         # of cumulated systems such as N=C=O outside the placement search.
         partner = neighbors[orders.index(2)]
-        if (molecule.element_of(partner) not in (6, 7) or molecule.charge_of(partner)
-                or molecule.radical_of(partner) or molecule.hybridization_of(partner) not in (2, 4)):
+        if (molecule.charge_of(partner) or molecule.radical_of(partner)
+                or molecule.hybridization_of(partner) not in (2, 4)):
+            return False
+        if element == 6 and molecule.element_of(partner) in _DONOR:
+            return _carbohydrazide(molecule, n, neighbors, partner)
+        if molecule.element_of(partner) not in (6, 7):
             return False
     if element == 6:
         return orders.count(2) == 1 and molecule.implicit_h_of(n) == 3 - len(neighbors)
@@ -596,11 +627,38 @@ def _chain_atom(molecule: MoleculeContainer, n: int) -> bool:
         if molecule.element_of(m) == 16:     # sulfonamide
             if sum(molecule.element_of(x) == 8 and molecule.order_of(m, x) == 2 for x in molecule.neighbors_of(m)) == 2:
                 continue
-        # An N-hydroxylamine can give H to form an oxime. An oxime keeps its C=N.
-        if molecule.element_of(m) == 8 and molecule.implicit_h_of(m) == 1 and molecule.implicit_h_of(n) == 1:
-            continue
+        if molecule.element_of(m) == 8 and not molecule.charge_of(m) and not molecule.radical_of(m):
+            # An exocyclic oxime keeps its C=N. On an open chain both drawings must expose
+            # the same sites, including an oxime ether drawn as an alkoxyamine.
+            if open_chain or (molecule.implicit_h_of(m) == 1 and molecule.implicit_h_of(n) == 1):
+                continue
         return False
     return True
+
+
+def _open_chains(molecule: MoleculeContainer):
+    """The acyclic C/N trees that can carry an N-H shift beyond a local amidine.
+
+    Begin at an imine or azo nitrogen. Ring atoms belong to the exocyclic and ring passes.
+    """
+    seen = set()
+    for n in molecule.atom_numbers:
+        if (n in seen or molecule.element_of(n) != 7 or molecule.hybridization_of(n) != 2
+                or molecule.in_ring_of(n) or not _chain_atom(molecule, n, open_chain=True)):
+            continue
+        queue, links = [n], []
+        seen.add(n)
+        for u in queue:
+            for v in molecule.neighbors_of(u):
+                if v in seen or molecule.in_ring_of(v) or not _chain_atom(molecule, v, open_chain=True):
+                    continue
+                seen.add(v)
+                queue.append(v)
+                links.append((u, v, molecule.order_of(u, v)))
+        # Alternating C-N bonds alone belong to the amidine pass, including chains of biguanides.
+        if (any(molecule.element_of(u) == 7 and molecule.hybridization_of(u) == 1 for u in queue)
+                and any(molecule.element_of(u) == molecule.element_of(v) for u, v, _ in links)):
+            yield queue, (), links, {}
 
 
 def _imine_systems(molecule: MoleculeContainer, rings):
@@ -673,11 +731,57 @@ def _link_orders(molecule: MoleculeContainer, owner, links, counts):
             delta[parent] = delta.get(parent, 0) + 3 - 2 * order
         if d and v not in owner:
             return None
+    if not owner and delta.get(links[0][0]):
+        return None                       # the root of an open chain also has a fixed valence
     return flips
 
 
-def _choose_imines(molecule: MoleculeContainer, atoms, bonds, links, owner):
-    """Maximise aromaticity, then minimise exocyclic double bonds, over complete H placements."""
+def _amide_sites(molecule: MoleculeContainer, sites: Iterable[int]):
+    """Nitrogens bonded to a carbonyl, thiocarbonyl or sulfonyl group."""
+    def acyl_or_sulfonyl(c):
+        return molecule.element_of(c) in (6, 16) and any(
+            molecule.element_of(x) in _DONOR and molecule.order_of(c, x) == 2 for x in molecule.neighbors_of(c))
+
+    return {n for n in sites if any(acyl_or_sulfonyl(c) for c in molecule.neighbors_of(n))}
+
+
+def _imine_ends(molecule: MoleculeContainer, sites: Iterable[int]):
+    """Nitrogens which form an oxime or a hydrazone when assigned a C=N."""
+    oxime, hydrazone = set(), set()
+    for n in sites:
+        for m in molecule.neighbors_of(n):
+            if molecule.element_of(m) == 8:
+                oxime.add(n)
+            elif molecule.element_of(m) == 7:
+                hydrazone.add(n)
+    return oxime, hydrazone
+
+
+def _chain_key(trial: MoleculeContainer, sites: Iterable[int], oxime: set[int], hydrazone: set[int], targets):
+    """Keep amide N-H, then oxime and hydrazone C=N, then terminal amino groups."""
+    carbonyls = 0
+    if targets:
+        # Score the amide or ketone the table can produce. Only the N-H shift is written
+        # to the original. The functional group rule owns the O-H or S-H shift.
+        trial = trial.copy()
+        standardize(trial)
+        carbonyls = sum(trial.order_of(c, x) == 2 for c, x in targets)
+        if not carbonyls:
+            return None
+    amino = 0
+    amines = set()
+    imines = set()
+    for n in sites:
+        if trial.hybridization_of(n) == 1:
+            amino += trial.total_h_of(n) == 2
+            amines.add(n)
+        elif any(trial.element_of(m) == 6 and trial.order_of(n, m) == 2 for m in trial.neighbors_of(n)):
+            imines.add(n)
+    return -carbonyls, -len(_amide_sites(trial, amines)), -len(imines & oxime), -len(imines & hydrazone), -amino
+
+
+def _choose_imines(molecule: MoleculeContainer, atoms, bonds, links, owner, ranks, enols):
+    """Resolve all the competing N-H sites of one chain or ring system together."""
     fixed = {n: 2 - len(tuple(molecule.neighbors_of(n))) for n in atoms if molecule.element_of(n) == 7}
     fixed = {n: h for n, h in fixed.items() if h >= 0 and molecule.implicit_h_of(n) in (h, h + 1)}
     total = sum(molecule.implicit_h_of(n) - h for n, h in fixed.items())
@@ -688,6 +792,13 @@ def _choose_imines(molecule: MoleculeContainer, atoms, bonds, links, owner):
 
     stated = _stated(molecule)
     expected = {n: (molecule.implicit_h_of(n), molecule.charge_of(n)) for n in atoms}
+    if bonds:
+        # A lactam may need to give up its N-H to let a ring C=N take a methylene hydrogen.
+        # The ring pass places it after the repair. Only pendant amides break this tie.
+        amides = _amide_sites(molecule, (n for n in fixed if not molecule.in_ring_of(n)))
+    else:
+        oxime, hydrazone = _imine_ends(molecule, fixed)
+        targets = [(c, x) for c, x in enols if c in atoms]
     best = chosen = None
     for occupied in combinations(fixed, total):
         counts = {n: h + (n in occupied) for n, h in fixed.items()}
@@ -700,36 +811,48 @@ def _choose_imines(molecule: MoleculeContainer, atoms, bonds, links, owner):
                 trial.set_order(u, v, order)
             for n, h in counts.items():
                 trial.set_hydrogens(n, h)
-        result = trial.kekule(aromatic_bonds=bonds, canonical=True)
-        if result.unresolved or any(r.severity != INFO for r in result.log):
-            continue
+        if bonds:
+            result = trial.kekule(aromatic_bonds=bonds, canonical=True)
+            if result.unresolved or any(r.severity != INFO for r in result.log):
+                continue
         expected.update((n, (h, 0)) for n, h in counts.items())
         if not _valid_placement(trial, expected):
             continue
-        trial.thiele()
+        if bonds:
+            trial.thiele()
+            exocyclic = sum(trial.order_of(u, v) == 2 for u, v, _ in links if u in owner or v in owner)
+            preference = -trial.aromatic_bond_count, exocyclic, -sum(n in amides for n in occupied)
+            moved = any(u in owner or v in owner for u, v, _ in flips)
+        else:
+            score = _chain_key(trial, counts, oxime, hydrazone, targets)
+            if score is None:
+                continue
+            preference = score, sorted(ranks[n] for n in occupied)
+            # The amidine pass owns the remaining C-N choices at a fixed C-C and N-N pattern.
+            moved = any(molecule.element_of(u) == molecule.element_of(v) for u, v, _ in flips)
+        if best is not None and preference > best[0]:
+            continue
         if stated and not stated <= _stated(trial):
             continue
-        exocyclic = sum(trial.order_of(u, v) == 2 for u, v, _ in links if u in owner or v in owner)
-        moved = any(u in owner or v in owner for u, v, _ in flips)
-        key = (-trial.aromatic_bond_count, exocyclic, trial.canonical_bytes, moved)
+        key = (preference, trial.canonical_bytes, moved)
         if best is None or key < best:
             best = key
             chosen = (counts, flips, trial) if moved else None
     return chosen
 
 
-def _imine_handover(molecule: MoleculeContainer, rings, lines: list) -> bool:
-    """Place exocyclic imines together before placing the remaining ring N-Hs."""
+def _imine_handover(molecule: MoleculeContainer, systems, lines: list, ranks=None, enols=()) -> bool:
+    """Write the selected exocyclic or open-chain shifts one system at a time."""
     changed = False
-    for atoms, bonds, links, owner in _imine_systems(molecule, rings):
+    for atoms, bonds, links, owner in systems:
         try:
-            answer = _choose_imines(molecule, atoms, bonds, links, owner)
+            answer = _choose_imines(molecule, atoms, bonds, links, owner, ranks, enols)
         except AutomorphismBudgetExceeded:
             answer = 'budget'
         if answer is None:
             continue
         if answer == 'budget':
-            lines.append((_RULE_BUDGET, tuple(sorted(atoms)), 'exocyclic imine placement exceeded its search budget'))
+            lines.append((_RULE_BUDGET, tuple(sorted(atoms)), 'conjugated imine placement exceeded its search budget'))
             continue
 
         counts, flips, trial = answer
@@ -742,7 +865,8 @@ def _imine_handover(molecule: MoleculeContainer, rings, lines: list) -> bool:
                 molecule.set_order(u, v, order)
             for n, h in counts.items():
                 molecule.set_hydrogens(n, h)
-        lines.append((_RULE_IMINE, tuple(gained + carbons + donors), f'nitrogen(s) {tuple(gained)} took hydrogen '
+        rule = _RULE_IMINE if bonds else _RULE_CHAIN
+        lines.append((rule, tuple(gained + carbons + donors), f'nitrogen(s) {tuple(gained)} took hydrogen '
                       f'from nitrogen(s) {tuple(donors)} in the conjugated system'))
         changed = True
     return changed
@@ -791,10 +915,9 @@ def _choose_amidines(molecule: MoleculeContainer, unit: list[tuple[int, list[int
     a perfect matching of the carbons onto their sites.
 
     A ring makes the candidate graph cyclic, so two assignments can share an acceptor set; the canonical
-    bytes that close the key tell them apart.  The key is the count of nitrogens beside a C=O or C=S
-    carbon that keep their hydrogen, most first -- a lactam N-H stays by its carbonyl, the one chemical
-    preference -- then the sorted ranks of the nitrogens that KEEP their hydrogen, then the sorted ranks
-    holding each charge, then the canonical bytes of the assigned molecule (`_placed`).
+    bytes that close the key tell them apart. Keep a lactam N-H beside its carbonyl and prefer
+    oxime and hydrazone C=N as on open chains. Break ties by the sorted ranks of the nitrogens
+    keeping a hydrogen, the ranks holding each charge, then the canonical bytes (`_placed`).
     """
     carbons = [c for c, _ in unit]
     all_sites = sorted({n for _, sites in unit for n in sites})
@@ -822,6 +945,7 @@ def _choose_amidines(molecule: MoleculeContainer, unit: list[tuple[int, list[int
         c not in carbons and any(molecule.order_of(c, x) == 2 and molecule.element_of(x) in (8, 16)
                                  for x in molecule.neighbors_of(c))
         for c in molecule.neighbors_of(n))}
+    oxime, hydrazone = _imine_ends(molecule, all_sites)
     best = None
     tied: list[tuple[dict[int, int], dict[int, int]]] = []
     for charges in _deal(tuple(all_sites), order):
@@ -832,7 +956,7 @@ def _choose_amidines(molecule: MoleculeContainer, unit: list[tuple[int, list[int
                 continue                  # two carbons cannot share one acceptor
             if any(free[n] < (1 if n in taken else 0) for n in all_sites):
                 continue                  # a nitrogen asked for a hydrogen it cannot carry
-            key = [[-sum(n in lactam for n in all_sites if n not in taken)],
+            key = [[-len(lactam - taken), -len(oxime & taken), -len(hydrazone & taken)],
                    sorted(ranks[n] for n in all_sites if n not in taken)]
             key.extend(sorted(ranks[n] for n in all_sites if charges[n] == charge)
                        for charge, _ in order)
@@ -965,7 +1089,7 @@ def _place_amidines(molecule: MoleculeContainer, groups: list[tuple[int, list[in
                     lines: list[tuple[str, tuple[int, ...], str]]) -> bool:
     """Place the amidines and guanidines outside conjugated rings. Did anything move?
 
-    Configured oximes are excluded by `_amidine_site`. A mobile amidine C=N is labile.
+    Configured oximes and amidrazones are excluded by `_amidine_site`. A mobile amidine C=N is labile.
     """
     if not groups:
         return False
@@ -1025,8 +1149,8 @@ def _place_amidines(molecule: MoleculeContainer, groups: list[tuple[int, list[in
 def standardize_isomers(molecule: MoleculeContainer) -> bool:
     """Put every mobile hydrogen and charge where the canonical order says it goes.  Did it move?
 
-    Resolve exocyclic imines across their conjugated systems first. Then place the ring hydrogens
-    and the amidines and guanidines outside those rings. A lactam can arrive in Kekule form, so
+    Resolve exocyclic imines first. Use common ranks for the remaining rings, open chains,
+    amidines and guanidines. A lactam can arrive in Kekule form, so
     `CC1=CC=NC(=O)N1` and `CC1=NC(=O)NC=C1` land on the same molecule.
 
     `molecule.log` gets one `INFO` record per group whose placement changed -- information and not a
@@ -1034,27 +1158,64 @@ def standardize_isomers(molecule: MoleculeContainer) -> bool:
     arrived, whether for exceeding the trial budget or because the placement could not be written whole.
     Never raises.
     """
+    return _place_isomers(molecule, chains=True)
+
+
+def _orient_enols(molecule: MoleculeContainer) -> bool:
+    """Resolve competing N-H shifts before a local O-H or S-H transfer cuts their path.
+
+    N=C(O)C=CNC and NC(O)=CC=NC can reach different amides via groups:47 and groups:100.
+    Only a chain with an acyclic enol or imidic acid needs this early choice.
+    """
+    enols = [(c, x) for x in molecule.atom_numbers
+             if molecule.element_of(x) in _DONOR and molecule.implicit_h_of(x) == 1
+             and not molecule.charge_of(x) and not molecule.radical_of(x)
+             for c in molecule.neighbors_of(x) if molecule.element_of(c) == 6
+             and molecule.hybridization_of(c) == 2 and not molecule.in_ring_of(c)
+             and _chain_atom(molecule, c, open_chain=True)]
+    if not enols:
+        return False
+    return _place_isomers(molecule, chains=True, enols=enols)
+
+
+def _place_isomers(molecule: MoleculeContainer, *, chains: bool, enols=()) -> bool:
+    """Use a common ranking for all mobile sites, even when only orienting enol-bearing chains."""
     lines: list[tuple[str, tuple[int, ...], str]] = []
     rings = _ring_systems(molecule)
-    handed = _imine_handover(molecule, rings, lines)
+    handed = not enols and _imine_handover(molecule, _imine_systems(molecule, rings), lines)
+    paths = list(_open_chains(molecule)) if chains else []
+    if enols:
+        carbons = {c for c, _ in enols}
+        selected = [path for path in paths if not carbons.isdisjoint(path[0])]
+        if not selected:
+            return False
     work, systems = _aromatized(molecule, rings)
     target = work if work is not None else molecule
     # Reserve the entire conjugated ring, including one with only a single nitrogen. The amidine
     # pass must never take back a C=N the ring just placed.
-    groups = _amidines(molecule, frozenset(n for atoms, _ in rings for n in atoms))
+    ring_path = frozenset(n for atoms, _ in rings for n in atoms)
+    groups = _amidines(molecule, ring_path)
     sites = _sites(target)
 
-    # ONE frame for both paths, and that is what makes them independent -- their gates do not overlap,
-    # an amidine's excluding every ring atom, but their answers would: a ring hydrogen and an amidine's
-    # C=N are both mobile, so a frame holding either ranks the other's placements by where the drawing
-    # happened to put it.  A guanidinyl pyrazole decided in two frames was not idempotent.  The double
-    # bonds are stripped along with the hydrogens, being half of what two amidine spellings differ by,
-    # and the ring systems are read on the aromatic copy where no Kekule order says anything either.
-    ranks = _ranks(target, sites + [n for _, s in groups for n in s],
-                   [(carbon, n) for carbon, s in groups for n in s])
+    # Strip every mobile site in the same frame. The chain on an imidazole must get the same
+    # tie-break whichever nitrogen on the ring has the hydrogen, and conversely.
+    mobile = set(sites)
+    mobile.update(n for _, ns in groups for n in ns)
+    bonds = {(carbon, n) for carbon, ns in groups for n in ns}
+    for atoms, _, links, _ in paths:
+        mobile.update(n for n in atoms if molecule.element_of(n) == 7)
+        bonds.update((u, v) for u, v, _ in links)
+    ranks = _ranks(target, mobile, bonds)
 
-    changed = _place_rings(molecule, work, systems, sites, ranks, lines) or handed
-    changed = _place_amidines(molecule, groups, ranks, lines) or changed
+    if enols:
+        changed = _imine_handover(molecule, selected, lines, ranks, enols)
+    else:
+        changed = _place_rings(molecule, work, systems, sites, ranks, lines) or handed
+        if paths and _imine_handover(molecule, paths, lines, ranks):
+            # A flipped C=C can expose an amidine carbon, or consume its C=N.
+            groups = _amidines(molecule, ring_path)
+            changed = True
+        changed = _place_amidines(molecule, groups, ranks, lines) or changed
 
     with recording(molecule, stage='isomers') as log:
         for rule, atoms, message in lines:
