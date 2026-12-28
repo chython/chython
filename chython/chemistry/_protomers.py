@@ -16,7 +16,7 @@
 #  You should have received a copy of the GNU Lesser General Public License
 #  along with this program; if not, see <https://www.gnu.org/licenses/>.
 #
-"""Protomers: moving a proton between charged sites.  `neutralize()` and nothing else yet.
+"""Proton transfer between charged sites and validation of individual proton changes.
 
 Reads `tables/acids.tsv` -- an `acid` row is a cation holding an implicit hydrogen, a `base` row an
 anion that can take one -- and moves the proton from one to the other, leaving both ends neutral.  No
@@ -28,6 +28,7 @@ That single rule is what stops nitrate's second oxygen being protonated into `H2
 second still gives sulfuric acid, and it is why `keep_charge=False` is one branch rather than a
 different algorithm.
 """
+from collections.abc import MutableSequence
 from ._implicit import environment_of
 from ._tables import AcidRow, acids_rules_by_role
 from ..core import INFO, REFUSED, AutomorphismBudgetExceeded, LogRecord, MoleculeContainer, recording
@@ -84,38 +85,36 @@ def _candidates(molecule: MoleculeContainer, role: str, positions: dict[int, int
     return {n: out[n] for n in sorted(out, key=positions.__getitem__)}
 
 
+def _proton_count(molecule: MoleculeContainer, n: int, delta: int, rule: str, log: MutableSequence) -> int | None:
+    """Check one implicit proton change for neutralization or salt repair. Return the new H count."""
+    count = molecule.implicit_h_of(n)
+    if count is None:
+        log.append(LogRecord(rule, (n,), f'atom {n} has no derivable implicit hydrogen count', REFUSED))
+        return None
+    count += delta
+    if count < 0:
+        log.append(LogRecord(rule, (n,), f'atom {n} has no implicit hydrogen to remove', REFUSED))
+        return None
+    charge = molecule.charge_of(n) + delta
+    order_sum, environment, aromatic = environment_of(molecule, n)
+    # The valence table needs localized bond orders. Aromatic pyridinium can still give up a proton.
+    if not aromatic and valence_check(molecule.element_of(n), charge, molecule.radical_of(n),
+                                      order_sum, count, environment) == 'violation':
+        log.append(LogRecord(rule, (n,), f'atom {n} at charge {charge:+d} with {count} implicit hydrogen(s) '
+                                         f'would be a valence violation', REFUSED))
+        return None
+    return count
+
+
 def _admitted(molecule: MoleculeContainer, candidates: dict[int, AcidRow], delta: int,
               counts: dict[int, int], lines: list[LogRecord]) -> dict[int, AcidRow]:
-    """The candidates whose hydrogen count is derivable and whose neutral form has a valence row.
-
-    Fills `counts` with each admitted site's implicit hydrogen count.  The edit session below writes the
-    new count and cannot read the old one -- a container read inside an open scope answers from the
-    pre-scope arena and raises -- so every site is measured here, before anything is planned.
-    """
+    """Record each admitted site's new hydrogen count before opening the edit scope."""
     out: dict[int, AcidRow] = {}
     for n, row in candidates.items():
-        hydrogens = molecule.implicit_h_of(n)
-        if hydrogens is None:
-            lines.append(LogRecord(row.id, (n,),
-                                   f'atom {n} has no derivable implicit hydrogen count, so a proton '
-                                   f'cannot be counted off or onto it', REFUSED))
-            continue
-        if hydrogens + delta < 0:
-            lines.append(LogRecord(row.id, (n,),
-                                   f'atom {n} holds its proton as a drawn hydrogen atom, and this pass '
-                                   f'writes implicit counts only', REFUSED))
-            continue
-        order_sum, environment, aromatic = environment_of(molecule, n)
-        # an aromatic bond has no valence row, so the question cannot be put -- `check_valence` calls
-        # that `unknown` rather than a violation, and a pyridinium must stay deprotonatable.
-        if not aromatic and valence_check(molecule.element_of(n), 0, molecule.radical_of(n),
-                                         order_sum, hydrogens + delta, environment) == 'violation':
-            lines.append(LogRecord(row.id, (n,),
-                                   f'atom {n} was left charged: neutral with {hydrogens + delta} '
-                                   f'implicit hydrogen(s) is a valence violation', REFUSED))
-            continue
-        out[n] = row
-        counts[n] = hydrogens
+        count = _proton_count(molecule, n, delta, row.id, lines)
+        if count is not None:
+            out[n] = row
+            counts[n] = count
     return out
 
 
@@ -224,14 +223,14 @@ def neutralize(molecule: MoleculeContainer, *, keep_charge: bool = True) -> bool
             log.extend(lines)
         return False
 
-    with molecule.edit():
+    with molecule.edit() as edit:
         for n, m in moves:
             if n is not None:
-                molecule.set_charge(n, site_charges[n] - 1)
-                molecule.set_hydrogens(n, counts[n] - 1)
+                edit.set_charge(n, site_charges[n] - 1)
+                edit.set_hydrogens(n, counts[n])
             if m is not None:
-                molecule.set_charge(m, site_charges[m] + 1)
-                molecule.set_hydrogens(m, counts[m] + 1)
+                edit.set_charge(m, site_charges[m] + 1)
+                edit.set_hydrogens(m, counts[m])
 
     with recording(molecule, stage='neutralize') as log:
         log.extend(lines)

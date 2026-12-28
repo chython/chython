@@ -21,7 +21,7 @@ pass                      writes                                           retur
 ``kekule()``              definite bond orders; **repairs** to find a form ``KekuleResult``
 ``validate_stereo()``     drops the signs the constitution cannot justify  ``list``, the ids it dropped
 ``implicify_hydrogens()`` hydrogen atoms folded into counts                ``int``, the count removed
-``standardize()``         group and metal-ligand tables, reagents rejoined ``bool``
+``standardize()``         groups, metal bonding and missing salt charges   ``bool``
 ``neutralize()``          charges paired off                               ``bool``
 ``standardize_kekule()``  the Kekule form the small rings hold             ``bool``
 ``thiele()``              the aromatic form; **refuses**, never repairs    ``ThieleResult``
@@ -124,6 +124,18 @@ already canonical is ``False`` even though the output SMILES walks the atoms in 
 .. testoutput::
 
     False c1(ccccc1)C(=O)O
+
+Step 4 includes the same salt charge repair as ``fix_salt_charges()``. It can change the net
+charge. For example, a permanent cation drawn with HCl gets the same key as the charged pair.
+
+.. testcode::
+
+    a, b = smiles('C[N+](C)(C)C.Cl'), smiles('C[N+](C)(C)C.[Cl-]')
+    print(a.canonicalize(), a == b, a)
+
+.. testoutput::
+
+    True True C[N+](C)(C)C.[Cl-]
 
 Step 5 runs ``neutralize()`` to pair off charges. Glycine's
 zwitterion and its neutral drawing therefore share a key, while ``neutralize()`` leaves the NET charge
@@ -639,12 +651,11 @@ filter out the halide nobody drew while keeping the ones that were drawn.
     C(C)[Zn+] ['organometallics:charge']
     C(C)[Zn]Cl.C[Zn+] ['organometallics:unite', 'organometallics:charge']
 
-A metal drawn beside a **neutral acid** is the same drawing error one step further on, and the fourth
-stage repairs it. ``CC(=O)O.[Na]`` and ``CC(=O)O.[Na+]`` are both sodium acetate; a free metal carrying no
-charge takes its group number, and the charge is then balanced against the anions already drawn by taking
-a proton from the most acidic site ``chython/chemistry/tables/salts.tsv`` recognizes. The stage runs after
-the organometallic completion above, which bonds a free halide to a one-coordinate metal: counting anion
-equivalents first would count a halide that is about to stop being free.
+The fourth stage repairs missing salt charges for free metals, permanent cations and ammonium.
+It runs after organometallic completion so that only free halides count as available counter-ions.
+For example, ``CC(=O)O.[Na]`` and ``CC(=O)O.[Na+]`` are both sodium acetate. The stage infers a
+missing charge on sodium and selects the most acidic site in ``chython/chemistry/tables/salts.tsv``
+to supply the missing anion.
 
 .. testcode::
 
@@ -807,9 +818,9 @@ Neutralize
 Adding a proton to a molecule raises its net formal charge by one.
 
 ``neutralize()`` moves a proton from a cation that has one onto an anion that can take one, leaving both
-ends neutral. Only charges and implicit hydrogen counts are written: no bond is cut and no component is
-deleted, which is what separates it from ``split_salts()`` below.
-``canonicalize()`` runs it as a stage, so a zwitterion and its neutral drawing share a key:
+ends neutral. Only charges and implicit hydrogen counts change. ``canonicalize()`` runs this step
+so a zwitterion and its neutral drawing share a key. If a salt is missing charges, use
+``fix_salt_charges()`` as described in :doc:`salts`.
 
 .. testcode::
 
@@ -906,7 +917,7 @@ matched row can still refuse:
 .. testoutput::
 
     False [O-]
-    acids:hydroxide atom 1 was left charged: neutral with 1 implicit hydrogen(s) is a valence violation
+    acids:hydroxide atom 1 at charge +0 with 1 implicit hydrogen(s) would be a valence violation
 
 
 Mobile Hydrogens and Charges
@@ -1202,14 +1213,14 @@ valence collection, and one that does not refuses the whole path — nothing is 
 Salts
 -----
 
-Three explicit passes read ``chython/chemistry/tables/salts.tsv``. Each preserves all atoms
+Three passes read ``chython/chemistry/tables/salts.tsv``. Each preserves all atoms
 in the drawing.
 
 ======================== =========================================================== ====================
 pass                     does                                                        returns
 ======================== =========================================================== ====================
 ``split_salts()``        cuts ionic bonds and moves the charge onto the two ends     ``bool``
-``fix_salt_charges()``   supplies missing anionic charges for permanent cations      ``bool``
+``fix_salt_charges()``   runs the salt charge repair stage of standardization        ``bool``
 ``decompose_salts()``    reports each component and its role on a normalized copy    ``SaltComposition``
 ======================== =========================================================== ====================
 
@@ -1222,8 +1233,8 @@ pass                     does                                                   
 
     True C(C)([O-])=O.[Na+]
 
-The free metal stage above runs during ``standardize()``. For a permanent cation drawn beside
-a neutral acid or water, call ``fix_salt_charges()`` explicitly before decomposition.
+Both ``standardize()`` and ``canonicalize()`` include salt charge repair. Call ``fix_salt_charges()``
+to run that stage on its own. Decomposition preserves the drawing as it receives it.
 To remove stabilizers from a copy of the input drawing, use
 ``mol.decompose_salts().without_stabilizers()``. See :doc:`salts` for component selection,
 counter-ions and normalized comparison keys.

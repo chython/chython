@@ -7910,6 +7910,9 @@ cdef class MoleculeContainer:
         outside this pass is what is outside the WORD: a ring-chain tautomer and a tautomer that moves a
         hydrogen between two separate molecules are different compounds by graph and stay different.
 
+        `standardize()` repairs missing salt charges before `neutralize()` moves protons between ions.
+        For example, `C[N+](C)(C)C.Cl` and `C[N+](C)(C)C.[Cl-]` both give the charged pair.
+
         Like `standardize()`, the body lives in `chython.chemistry` and arrives by registration
         rather than import, the return is a bool, and nothing in the library calls this for you.  Every
         record it wrote is on `self.log`, tagged with the stage that wrote it -- `log.by_stage('kekule')`
@@ -8071,11 +8074,11 @@ cdef class MoleculeContainer:
         return _salts_fn('split_salts')(self, keep=keep)
 
     def fix_salt_charges(self):
-        """Supply missing anionic charges for permanent cations. Return whether the drawing changed.
+        """Run the salt charge repair stage of `standardize()`. Return whether the drawing changed.
 
-        `C[N+](C)(C)C.Cl` becomes `C[N+](C)(C)C.[Cl-]`. Drawn anions count first, then neutral
-        acids in order of strength, then water as hydroxide. An ambiguous choice leaves the drawing
-        intact. Only formal charges and implicit hydrogen counts change.
+        `[K+].CCO` becomes `[K+].CC[O-]` and `C[N+](C)(C)C.Cl` becomes `C[N+](C)(C)C.[Cl-]`.
+        Only formal charges and implicit hydrogen counts change. The net charge can change.
+        An ambiguous counter-ion assignment leaves the drawing intact.
         """
         return _salts_fn('fix_salt_charges')(self)
 
@@ -8094,7 +8097,7 @@ cdef class MoleculeContainer:
         SMILES in any atom order. `max_atoms` caps the heavy-atom count of a stabilizer.
 
         Counter-ions stay with intrinsic charges, lone metals and ammonia. If the selection leaves
-        only lone metals, ammonia, recognized solvents or no parents, every component becomes a parent.
+        only unpaired metals, ammonia, recognized solvents or no parents, every component becomes a parent.
         """
         fn = _salts_fn('decompose_salts')
         kw = {'max_atoms': max_atoms, 'discardable': discardable}
@@ -8113,10 +8116,9 @@ cdef class MoleculeContainer:
         zwitterion and its neutral drawing share a key; call it by hand on a molecule you are not
         canonicalizing.
 
-        `keep_charge=True` moves protons in PAIRS and preserves the total charge exactly; a record that
-        cannot be balanced comes back partly neutral rather than not at all.  NOTHING OVERSHOOTS ZERO in
-        either mode: a component is only ever taken closer to neutral, so nitrate takes one proton and
-        sulfate two.
+        `keep_charge=True` moves protons in pairs and preserves the total charge. With
+        `keep_charge=False` a site can gain or lose a proton on its own, even on a counter-ion.
+        Use `fix_salt_charges()` to supply missing charges in an incompletely drawn salt.
 
         The knowledge is `chython/chemistry/tables/acids.tsv`, whose `h` primitive reads implicit
         hydrogens -- `implicify_hydrogens()` first if the molecule carries hydrogen atoms.
@@ -8268,7 +8270,7 @@ cdef class MoleculeContainer:
                                               hydrogens=hydrogens)
 
     def standardize(self, *, fix_hydrogens=True, fix_tautomers=True):
-        """Repair mis-drawn functional groups and metal-organic bonding in place.  Did it change?
+        """Repair functional groups, metal-organic bonding and missing salt charges in place. Did it change?
 
         The body lives in `chython.chemistry`, which owns the 82 functional-group rules and the
         19 metal-organic ones and reads them out of `chython/chemistry/tables/`.  It is reached
@@ -8276,9 +8278,8 @@ cdef class MoleculeContainer:
         `core <- chemistry`, and the core importing the package that imports it would invert that.
         The same shape as the kekuliser `molecule_to_inchi` reaches for.
 
-        A REPAIR THE CALLER ASKED FOR.  Nothing in the library calls this: no reader standardizes
-        what its input said and no writer standardizes what it is about to emit.  A molecule that
-        parsed from a badly drawn record keeps that record's bonding until someone asks for this.
+        `canonicalize()` runs this pass. Readers and writers preserve the drawing. The final stage
+        uses the same rules as `fix_salt_charges()` and can change the net charge.
 
         `self.log` gets one record per patch applied and one per patch refused, whether or not anyone
         asked.  The return type is a bool, always.

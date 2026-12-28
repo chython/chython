@@ -16,12 +16,11 @@
 #  You should have received a copy of the GNU Lesser General Public License
 #  along with this program; if not, see <https://www.gnu.org/licenses/>.
 #
-"""`canonicalize()` -- the pre-pass that makes `canonical_bytes` a compound identity rather than a
-drawing identity, so equal compounds hash equal and a corpus deduplicates by hash.  The stage order
-is a correctness constraint, not taste: `kekule()`, `validate_stereo()`, `standardize()`,
-`implicify_hydrogens()`, `neutralize()`, `standardize_kekule()`, `thiele()`, `standardize_isomers()`,
-`kekule()` again only under `keep_kekule=True`, and `canonicalize_stereo_groups()`.  Each ordering pair
-is justified at its numbered step below.
+"""`canonicalize()` normalizes a drawing before deduplication by `canonical_bytes`.
+
+After localization and stereo validation, the pipeline folds explicit hydrogens, repairs
+the drawing and neutralizes paired charges. It then standardizes the Kekule form, restores
+aromaticity and places mobile hydrogens. The numbered steps explain the order.
 
 A repair, neutralization or mobile-hydrogen placement can expose a site to an earlier rule.
 Steps 3 to 8 therefore run to a fixed point in step 9.
@@ -136,17 +135,11 @@ def canonicalize(molecule: MoleculeContainer, *, fix_tautomers: bool = True,
     `recover_racemate` is forwarded to `validate_stereo()`: a bridgehead pair no bicycle realises is then
     read as the racemate instead of cleared.
 
-    CHARGES ARE PAIRED OFF, not preserved atom by atom: glycine's zwitterion and its neutral drawing
-    share a key, because step 5 runs `neutralize()`.  `neutralize()` leaves the NET charge untouched, so
-    sodium acetate stays sodium acetate -- there is no proton in it to move -- while ammonium acetate
-    becomes acetic acid and ammonia, both drawings of one salt.
-
-    `standardize()` moves the net charge wherever a drawing omitted one: the organometallic completion
-    charges a metal nobody drew a halide for. The metal charge stage pairs each free metal with the acid
-    that belongs to it, deprotonating the acid and charging the metal only when it arrives neutral -- a
-    metal already drawn charged takes the proton and the total falls.  Both say so in the log, and
-    `neutralize()` two steps later leaves the repair alone: `acids.tsv`'s rows are charged sites only,
-    so a sodium cation is no donor to any of them.
+    Step 4 runs `standardize()`, including organometallic completion and salt charge repair. Both
+    can change the net charge. Step 5 runs `neutralize()`, which moves protons between charged
+    sites and preserves the repaired net charge. For example, `[NH4+].Cl` becomes `[NH4+].[Cl-]`
+    and then `N.Cl`. Tetramethylammonium has no proton to give chloride, so `C[N+](C)(C)C.Cl`
+    stays ionic after repair. Glycine's zwitterion and its neutral drawing share a key.
     """
     # A refusal at the answer boundary, which is the only place one belongs.  `smiles()` returns
     # whichever container its string describes, so a `>>` in a structure column arrives here as a
@@ -194,9 +187,8 @@ def canonicalize(molecule: MoleculeContainer, *, fix_tautomers: bool = True,
     # 5. Pair off the charges an acid/base row can pair off, so a zwitterion and its neutral drawing
     #    hash equal.  AFTER step 3, because `acids.tsv` reads implicit hydrogens: a cation drawn with
     #    hydrogen ATOMS is invisible to it until they have been folded in.  `keep_charge` stays at its
-    #    default -- the net charge is part of the compound, so a canonical form may move a proton but
-    #    never create or destroy one.  A quaternary ammonium keeps its counterion: it has no proton to
-    #    give, so the pass finds no donor and declines.  A repair or a pairing moves bonds and hydrogens
+    #    default to preserve the net charge after repair. A quaternary ammonium keeps its counterion
+    #    because it has no proton to give. A repair or a pairing moves bonds and hydrogens
     #    step 2 judged, so it is asked again: a parity a moved hydrogen leaves on an alternating cycle
     #    would be dropped by the next canonicalisation, and the first answer would not be a fixed point.
     neutralized = neutralize(molecule)

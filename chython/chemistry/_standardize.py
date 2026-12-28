@@ -23,20 +23,15 @@ charge delta and an optional absolute radical flag per matched atom, plus a new 
 per matched bond; no rule touches the atom or bond set, an isotope, an aromatic order or a hydrogen
 count.  A patch is validated in full before any of it is written.
 
-`standardize()` closes with two stages that are not table rows.  `_organometallics` completes a
-one-coordinate zinc or magnesium: that adds a bond, and which halide joins which metal is a question
-about every candidate at once, neither of which a rule table can state.  `_salts._fix_metal_charges`
-moves the charges a salt was drawn without, and proton choice across several acidic sites is the same
-kind of question -- an ordering over `salts.tsv`'s rows rather than a set of them.  Each moves net
-charge: a metal nobody drew a halide for is charged, and a metal drawn beside a neutral acid takes its
-proton.  Fourth is not a preference -- the organometallic completion bonds a free halide to a metal, so
-counting anion equivalents before it would count a halide about to stop being free.
+`standardize()` completes one-coordinate zinc or magnesium before running the same salt repair
+as `fix_salt_charges()`. A halide used to complete an organometallic bond is no longer available
+as a counter-ion. Both stages can change the net charge.
 """
 from collections.abc import MutableSequence
 from ._implicit import calc_implicit, check_valence
 from ._kekule_form import _stated
 from ._organometallics import unite_organometallics
-from ._salts import _fix_metal_charges
+from ._salts import _repair_salt_charges
 from ._tables import Rule, groups_rules, metals_rules
 from ..core import REFUSED, LogRecord, MoleculeContainer, recording
 
@@ -193,7 +188,7 @@ def _pass(molecule: MoleculeContainer, rules: tuple[Rule, ...],
 
 def standardize(molecule: MoleculeContainer, *, fix_hydrogens: bool = True,
                 fix_tautomers: bool = True) -> bool:
-    """Repair mis-drawn functional groups and metal-organic bonding in place.  Did anything change?
+    """Repair functional groups, metal-organic bonding and missing salt charges in place. Did anything change?
 
     Runs the functional-group rules, then the metal-organic ones, then completes any organozinc or
     Grignard that arrived one-coordinate -- bonding a free halide to it, or charging it when the drawing
@@ -215,7 +210,7 @@ def standardize(molecule: MoleculeContainer, *, fix_hydrogens: bool = True,
         # it writes.  Stage 4 must follow: counting anion equivalents before this would count a halide
         # about to stop being free.  `CC[Zn].[Cl-].CC(=O)O.[Na]` is the record that forces the order.
         written |= unite_organometallics(molecule, lg)
-        written |= _fix_metal_charges(molecule, lg)
+        written |= _repair_salt_charges(molecule, lg, fix_hydrogens=False)
     if not written:
         return False
     if fix_hydrogens:

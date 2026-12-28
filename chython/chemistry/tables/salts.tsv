@@ -17,7 +17,7 @@
 #                             that one atom -- a lone [Na+].  All 93 metals `[M]` accepts qualify.
 #   charge_acceptor   embed   split_salts (the atom that keeps the electron pair)
 #   protic_acid       embed   identify acids and locate acidic hydrogens for charge repair
-#   metal_protic      embed   additional sites available to a reducing metal during standardization
+#   metal_protic      embed   additional sites available to a reducing metal during salt charge repair
 #   the fourteen species classes  whole   decompose_salts and fix_salt_charges
 #
 # A species key is `format(component, '!x!s')`, canonical SMILES without stereo or the CXSMILES tail,

@@ -891,9 +891,9 @@ matters:
     1
     2
 
-``decompose_salts()`` reports the components on a normalized copy. For a permanent cation
-drawn beside a neutral acid, ``fix_salt_charges()`` can supply the missing anionic charge
-in place. See :doc:`salts` for examples.
+``decompose_salts()`` reports the components on a normalized copy. Both ``standardize()`` and
+``canonicalize()`` repair missing salt charges. Use ``fix_salt_charges()`` to run that step
+on its own. See :doc:`salts` for examples.
 
 
 Enriching from Another Record
