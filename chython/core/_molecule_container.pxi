@@ -794,6 +794,22 @@ cdef object _isomer_forms_fn():
     return _isomer_forms_impl
 
 
+cdef object _enumerate_tautomers_impl = None
+
+
+def _set_enumerate_tautomers_fn(fn):
+    """Register the iterator over verified tautomer variants."""
+    global _enumerate_tautomers_impl
+    _enumerate_tautomers_impl = fn
+
+
+cdef object _enumerate_tautomers_fn():
+    if _enumerate_tautomers_impl is None:
+        raise ImportError('tautomer enumeration is implemented in `chython.chemistry`, which registers it '
+                          'on import. Import `chython.chemistry` or `chython` first.')
+    return _enumerate_tautomers_impl
+
+
 cdef object _kekule_form_impl = None
 
 
@@ -7942,6 +7958,15 @@ cdef class MoleculeContainer:
         `CC1=NNC=C1`.  Reads only.  The body lives in `chython.chemistry` and arrives by registration.
         """
         return _isomer_forms_fn()(self)
+
+    def enumerate_tautomers(self, *, limit=32, max_candidates=256):
+        """Yield the canonical reference, then verified tautomer variants, as independent copies.
+
+        Default `canonicalize()` gives the same canonical structure and implicit hydrogen counts
+        by atom number for every form. `limit` includes the reference, and `max_candidates` bounds
+        the proposals checked. An unavailable canonical target gives an empty iterator.
+        """
+        return _enumerate_tautomers_fn()(self, limit=limit, max_candidates=max_candidates)
 
     def standardize_kekule(self):
         """Store the Kekule form whose double bonds sit inside the small rings.  Did any order move?

@@ -23,6 +23,7 @@ The integration pages list the dependencies for third-party tools.
   See :ref:`iupac-names`.
 - Substructure search with chython SMARTS, including component grouping for intramolecular patterns
 - Canonical form, standardization, kekulization and aromatization, resonance repair
+- :ref:`Tautomer enumeration <tautomer-enumeration>` with verified canonical hydrogen targets
 - Salts read as their components: one featurized row each, the role each plays, and the selection put
   back together — the key that links a compound to its hydrate and its hydrochloride
 - Morgan and linear fingerprints as fragment hashes, folded bits, or counts, with optional
@@ -51,8 +52,6 @@ The integration pages list the dependencies for third-party tools.
 =================================  =========================================================================
 Feature                            What there is instead
 =================================  =========================================================================
-tautomer enumeration               ``standardize_isomers()`` places mobile hydrogens canonically: one
-                                   tautomer per compound, not the set of them
 maximum common substructure        none
 molecule-to-molecule mapping       ``molecule.as_query().get_mapping(other)``; ``MoleculeContainer`` has no
                                    ``get_mapping`` of its own

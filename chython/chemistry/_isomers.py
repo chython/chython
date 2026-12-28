@@ -30,7 +30,7 @@ removed. Hydrogen and charge can move independently. In 1-methylimidazolium (`Cn
 `C[n+]1cc[nH]c1`) the substituted nitrogen may take the charge alone. Each placement preserves the
 formula and net charge. Local tautomer repairs are rows of `standardize_groups.tsv`.
 """
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable, Iterator, Sequence
 from itertools import combinations, product
 from math import comb
 from ._implicit import check_valence
@@ -1225,8 +1225,18 @@ def _place_isomers(molecule: MoleculeContainer, *, chains: bool, enols=()) -> bo
 
 
 # ---------------------------------------------------------------------------------------------------
-# Every placement, not the canonical one: what a reaction template is matched against.
+# Hydrogen placements for reaction matching and tautomer enumeration.
 # ---------------------------------------------------------------------------------------------------
+
+def _ring_assignments(target: MoleculeContainer, group: list[int]) -> Iterator[dict[int, tuple[int, int]]]:
+    """Distribute the ring hydrogens with the charges fixed, before testing any Kekule forms."""
+    hydrogens, _ = _budget(target, group)
+    carriers = [n for n in group if len(tuple(target.neighbors_of(n))) == 2]
+    if comb(len(carriers), hydrogens) > _TRIALS_MAX:
+        return
+    for protonated in combinations(carriers, hydrogens):
+        yield {n: (1 if n in protonated else 0, target.charge_of(n)) for n in group}
+
 
 def _ring_placements(target: MoleculeContainer, group: list[int]) -> list[dict[int, tuple[int, int]]]:
     """Every hydrogen placement of one ring system as aromatic as the best one, charges as drawn.
@@ -1236,13 +1246,8 @@ def _ring_placements(target: MoleculeContainer, group: list[int]) -> list[dict[i
     the one compound.  The charges stay where they are, a `+` placement being `standardize_isomers()`'s
     question and never a reactive site of its own.
     """
-    hydrogens, _ = _budget(target, group)
-    carriers = [n for n in group if len(tuple(target.neighbors_of(n))) == 2]
-    if comb(len(carriers), hydrogens) > _TRIALS_MAX:
-        return []
     best, out = None, []
-    for protonated in combinations(carriers, hydrogens):
-        placement = {n: (1 if n in protonated else 0, target.charge_of(n)) for n in group}
+    for placement in _ring_assignments(target, group):
         aromatic = _admissible(target, group, placement)
         if aromatic is None:
             continue
@@ -1266,16 +1271,43 @@ def _amidine_placements(molecule: MoleculeContainer, unit: list[tuple[int, list[
     for _, s in unit:
         trials *= len(s)
     if trials > _TRIALS_MAX:
-        return []
-    out = []
+        return
     for choice in product(*(s for _, s in unit)):
         if len(set(choice)) != len(choice):
             continue
         accepted = dict(zip((c for c, _ in unit), choice))
         if any((2 if n in accepted.values() else 3) + charges[n] - degrees[n] < 0 for n in sites):
             continue
-        out.append(_amidine_edits(molecule, unit, accepted, charges))
-    return out
+        yield _amidine_edits(molecule, unit, accepted, charges)
+
+
+def _form_systems(molecule: MoleculeContainer):
+    """Find the mobile sites without enumerating their placements."""
+    rings = _ring_systems(molecule)
+    work, systems = _aromatized(molecule, rings)
+    target = work if work is not None else molecule
+    units = _amidine_systems(_amidines(molecule, frozenset(n for atoms, _ in rings for n in atoms)))
+    sites = _sites(target)
+    groups = [group for group in _groups(target, sites) if len(group) > 1] if len(sites) > 1 else []
+    return work, systems, groups, units
+
+
+def _single_forms(molecule: MoleculeContainer) -> Iterator[MoleculeContainer | None]:
+    """Yield one changed placement at a time, including None for each failed Kekule trial."""
+    work, systems, groups, units = _form_systems(molecule)
+    target = work if work is not None else molecule
+
+    def moved(states):
+        return any(molecule.implicit_h_of(n) != h for n, (h, _) in states.items())
+
+    for group in groups:
+        for states in _ring_assignments(target, group):
+            if moved(states):
+                yield _form(molecule, work, systems, (('ring', states),))
+    for unit in units:
+        for states, orders in _amidine_placements(molecule, unit):
+            if moved(states):
+                yield _form(molecule, work, systems, (('amidine', (states, orders)),))
 
 
 def isomer_forms(molecule: MoleculeContainer) -> list[MoleculeContainer]:
@@ -1288,20 +1320,15 @@ def isomer_forms(molecule: MoleculeContainer) -> list[MoleculeContainer]:
     A copy each, keeping the atom numbers and map numbers of `molecule`.  A form that does not kekulise as
     a whole, though each system did alone, is not offered.  Reads only, and logs nothing.
     """
-    rings = _ring_systems(molecule)
-    work, systems = _aromatized(molecule, rings)
+    work, systems, groups, units = _form_systems(molecule)
     target = work if work is not None else molecule
-    units = _amidine_systems(_amidines(molecule, frozenset(n for atoms, _ in rings for n in atoms)))
-    sites = _sites(target)
-
     choices: list[list[tuple[str, object]]] = []
-    for group in (_groups(target, sites) if len(sites) > 1 else ()):
-        if len(group) > 1:
-            placements = _ring_placements(target, group)
-            if len(placements) > 1:
-                choices.append([('ring', p) for p in placements])
+    for group in groups:
+        placements = _ring_placements(target, group)
+        if len(placements) > 1:
+            choices.append([('ring', p) for p in placements])
     for unit in units:
-        placements = _amidine_placements(molecule, unit)
+        placements = list(_amidine_placements(molecule, unit))
         if len(placements) > 1:
             choices.append([('amidine', p) for p in placements])
     if not choices:

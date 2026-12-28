@@ -1035,6 +1035,61 @@ open chains. In ``canonicalize()``, the open-chain search respects ``fix_tautome
 overlaps the local azoalkene rule.
 
 
+.. _tautomer-enumeration:
+
+Tautomer enumeration
+--------------------
+
+``mol.enumerate_tautomers(limit=32, max_candidates=256)`` yields a canonical reference followed
+by distinct prototropic variants. The search proposes ring and amidine placements and hydrogen
+transfers along paths of changing bond orders. Every variant has valid valences and preserves the
+reference's connectivity, formula, formal charges, atom numbers and map numbers. Applying default
+``canonicalize()`` to any returned molecule recovers the reference's ``canonical_bytes`` and
+implicit hydrogen count at every atom number.
+
+The search covers a bounded subset of the forms that canonicalization can unify. ``limit`` includes
+the reference. ``max_candidates`` counts proposed changes across the whole search, including failed
+Kekule trials and duplicate forms. The search skips unchanged placements before counting proposals.
+Canonicalization uses its own internal limits. Reference preparation can fold ordinary explicit
+hydrogen atoms into their neighbours' counts.
+An input without a verified canonical reference gives an empty iterator. The equivalent function
+is ``chython.enumerate_tautomers(mol)``.
+
+For per-atom prediction, ``chython.tautomer_targets(form, reference)`` returns two lists in
+``form.atom_numbers`` order, the same order as the rows of ``form.state_view()``. Take both molecules
+from the same iterator. The first list holds the reference's implicit H counts. The second is a
+boolean mask. Include only rows marked ``True`` in the loss.
+
+.. testcode::
+
+    from chython import smiles, tautomer_targets
+
+    for seed in ('CC(=O)C', 'NC#N'):
+        forms = smiles(seed).enumerate_tautomers()
+        reference = next(forms, None)
+        for form in forms:
+            target_h, mask = tautomer_targets(form, reference)
+            drawn_h = [form.implicit_h_of(n) for n in form.atom_numbers]
+            print(drawn_h, target_h, mask)
+
+.. testoutput::
+
+    [2, 0, 1, 3] [3, 0, 0, 3] [True, True, True, True]
+    [1, 0, 1] [2, 0, 0] [False, True, False]
+
+Acetone supplies unambiguous targets for its enol. In ``N=C=N``, the two nitrogens look identical
+but the reference gives them different targets. The mask excludes both. It keeps equivalent atoms
+when their targets agree. For a loss restricted to mobile sites, also require the H count to vary
+across the forms and skip samples with no eligible sites.
+
+The mask uses the element, drawn H count and connectivity visible in the default ``state_view()``.
+Extra inputs such as bond orders may distinguish some masked atoms. Removing input features can
+introduce further ambiguities. If the exact symmetry search exceeds its budget, the mask uses
+the coarser refined atom classes. Store the labels and mask alongside the input rows. Reading
+a SMILES string back can change atom order and the choice between symmetric sites.
+See :doc:`ml` for the tensor layout.
+
+
 Resonance
 ---------
 

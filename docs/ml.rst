@@ -99,6 +99,29 @@ a conformer is not consulted. A pair in two different components has no path, wh
 
     [[0, 1, 2, -1], [1, 0, 1, -1], [2, 1, 0, -1], [-1, -1, -1, 0]]
 
+Canonical hydrogen targets
+--------------------------
+
+For :ref:`tautomer-enumeration`, keep the entire drawn graph as input and apply the mask to the
+per-atom loss. This example measures the mean absolute error of simply copying the drawn counts.
+In the enol of acetic acid the two oxygens are interchangeable, so the mask excludes both.
+
+.. testcode::
+
+    from chython import tautomer_targets
+
+    reference, enol = smiles('CC(O)=O').enumerate_tautomers()
+    target_h, mask = tautomer_targets(enol, reference)
+    drawn_h = enol.state_view().hydrogens
+    print(drawn_h.tolist(), target_h, mask)
+    if any(mask):
+        print(abs(drawn_h - target_h)[mask].mean())
+
+.. testoutput::
+
+    [2, 0, 1, 1] [3, 0, 1, 0] [True, True, False, False]
+    0.5
+
 Encoding
 --------
 

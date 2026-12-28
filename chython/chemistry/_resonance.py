@@ -50,7 +50,7 @@ _CHARGE_MIN, _CHARGE_MAX = -4, 8
 
 def alternating_paths(molecule: MoleculeContainer, start: int, targets: frozenset[int],
                       allowed: frozenset[int], *, odd_length_only: bool = False,
-                      minimum_length: int = 1,
+                      minimum_length: int = 1, stop_at_target: bool = True,
                       budget: int = _WALK_BUDGET) -> Iterator[list[Flip]]:
     """Yield every simple path from `start` into `targets` whose bond orders can alternate.
 
@@ -59,8 +59,8 @@ def alternating_paths(molecule: MoleculeContainer, start: int, targets: frozense
     orders in 1..3 are produced -- so aromatic (4) and dative (8) bonds are impassable in the walk
     itself, not merely in whatever chose `allowed`.  Nothing here reads a charge, a hydrogen count or
     a valence rule.  `odd_length_only` keeps the paths whose last flip is an increase;
-    `minimum_length` is the shortest path accepted.  Depth-first, so not shortest-first, but the
-    order is a function of the atom numbering alone.
+    `minimum_length` is the shortest path accepted. Set `stop_at_target=False` to continue the
+    walk from a yielded endpoint. Traversal is depth-first and follows atom numbers.
     """
     if start in targets:                     # a zero-length path moves nothing
         return
@@ -89,7 +89,8 @@ def alternating_paths(molecule: MoleculeContainer, start: int, targets: frozense
         if current in targets and len(path) >= minimum_length \
                 and (not odd_length_only or len(path) % 2):
             yield list(path)
-            continue                         # a target is an endpoint, never an interior atom
+            if stop_at_target:
+                continue
 
         seen.add(current)
         delta = -1 if (depth + 1) % 2 else 1

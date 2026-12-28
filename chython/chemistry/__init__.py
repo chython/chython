@@ -56,9 +56,10 @@ from ._tables import (ACID_ROLES, AbbreviationRow, AcidRow, Endpoint, RESONANCE_
                       metals_rules, read_table, resonance_rules, resonance_rules_by_role,
                       resonance_table_text, salts_rows, salts_rows_by_klass, salts_species_keys,
                       salts_table_text, standardize_rules)
+from ._tautomers import enumerate_tautomers, tautomer_targets
 from ._tpsa import tpsa
 from ..core.monomers import PeptideBranch, Peptide, Residue, monomers
-from ..core._core import (_set_canonicalize_fn, _set_featurizer_fns, _set_hydrogens_fns,
+from ..core._core import (_set_canonicalize_fn, _set_enumerate_tautomers_fn, _set_featurizer_fns, _set_hydrogens_fns,
                           _set_isomer_forms_fn, _set_isomers_fn, _set_kekule_form_fn, _set_protomers_fn,
                           _set_resonance_fn, _set_salts_fns, _set_standardize_fn,
                           _set_valence_fn)
@@ -69,19 +70,20 @@ __all__ = ['ACID_ROLES', 'AbbreviationRow', 'ComponentRow', 'DEFAULT_STABILIZER_
            'SALT_CLASSES', 'SALT_MATCHES', 'SaltComposition', 'StereoAudit',
            'abbreviation_row', 'abbreviations_rows', 'alert_count', 'audit_stereo',
            'calc_implicit', 'canonicalize', 'check_valence', 'crippen_logp', 'crippen_mr',
-           'decompose_salts', 'expand_abbreviations', 'explicify_hydrogens', 'fix_resonance',
+           'decompose_salts', 'enumerate_tautomers', 'expand_abbreviations', 'explicify_hydrogens', 'fix_resonance',
            'hydrogen_bond_acceptors_count',
            'hydrogen_bond_donors_count', 'implicify_hydrogens', 'maccs_bit_set', 'maccs_keys',
            'monomers', 'neutralize', 'perceive_bonds', 'pharmacophore_invariants', 'qed', 'qed_properties',
            'rotatable_bonds_count',
            'saturate', 'split_salts', 'standardize', 'standardize_isomers',
-           'standardize_kekule', 'tpsa']
+           'standardize_kekule', 'tautomer_targets', 'tpsa']
 
 _set_standardize_fn(standardize)
 _set_canonicalize_fn(canonicalize)
 _set_hydrogens_fns(implicify_hydrogens, explicify_hydrogens)
 _set_isomers_fn(standardize_isomers)
 _set_isomer_forms_fn(isomer_forms)
+_set_enumerate_tautomers_fn(enumerate_tautomers)
 _set_kekule_form_fn(standardize_kekule)
 _set_valence_fn(check_valence)
 _set_salts_fns(split_salts=split_salts, decompose_salts=decompose_salts)
