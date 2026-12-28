@@ -8,7 +8,8 @@ the record. The analysis leaves the molecule and its log untouched.
 ================================ ============================================================= =====================
 Call                             Purpose                                                       Returns
 ================================ ============================================================= =====================
-``mol.split_salts()``            Cut ionic bonds and move charges in place                      ``bool``
+``mol.split_salts()``            Cut ionic bonds and move charges in place                     ``bool``
+``mol.fix_salt_charges()``       Supply missing anionic charges for permanent cations          ``bool``
 ``r = mol.decompose_salts()``    Identify the components on a normalized copy                  ``SaltComposition``
 ``r.without_stabilizers()``      Copy the drawing and remove whole stabilizer components       ``MoleculeContainer``
 ``r.compose(rows)``              Combine selected normalized components                        ``MoleculeContainer``
@@ -31,7 +32,8 @@ components give the same comparison key for both protonation states.
     [NH4+].[Cl-] {'salts:water': 1}
     N.Cl
 
-The salt-charge stage of :doc:`standardize` handles missing charges separately.
+Call ``fix_salt_charges()`` explicitly to repair a neutral counter-ion drawn beside a permanent
+cation. The salt-charge stage of :doc:`standardize` handles free metals separately.
 
 
 The Table
@@ -72,11 +74,11 @@ The mineral acids include boric, hydrocyanic, sulfamic, sulfurous and phosphorou
 Phosphorous acid has entries for both ``OP(O)O`` and the ``O=[PH](O)O`` form produced by
 ``standardize()``. Trichloroacetic acid belongs to ``short_carboxylic_acid``.
 
-``metal_protic`` is the one class neither pass on this page reads. Water and an alcohol are sites only for
-a free s-block metal — the :doc:`standardize` stage's question and nobody else's — so ``decompose_salts()``
-still reads ``CCN.CCO`` as a solvate, a hydrate stays droppable, and neither is an ``acid_salt``. Sulfur is
-an acid site: a thiol, a thiophenol, a thioacid and a xanthic acid each have a ``protic_acid`` row, so an
-amine beside one is the ``acid_salt`` it is on the shelf.
+The ``order`` column ranks whole species and atom sites separately. Whole species use 1 for strong
+acids, 2 for other acids and 3 for water. These are selection priorities. Acids within one group
+have equal priority. The ``protic_acid`` atom rules locate the most acidic sites within a component.
+The metal stage of :doc:`standardize` also reads ``metal_protic`` for water and alcohols beside
+reducing metals. An amine in ethanol still reads as a solvate.
 
 The acid, base and solvent classes are the **formers** — the species a salt is *made with*, which is the
 word the tags below use. ``quaternary_ammonium`` and ``metal_cation`` are not: they are the cation half of
@@ -151,6 +153,67 @@ ether and a borate ester are not salts:
 
 That is a different question from ``CCO.[Na]``, where nothing is drawn between the two components: there
 the :doc:`standardize` stage decides, and it decides on the metal.
+
+
+Repairing Missing Counter-ion Charges
+-------------------------------------
+
+In SMILES, ``Cl`` denotes HCl. A permanent cation drawn beside ``Cl`` can be missing the negative
+charge on its chloride. ``decompose_salts()`` keeps the acid with the cation and reports
+``charge_unbalanced``. Calling ``mol.fix_salt_charges()`` or ``chython.fix_salt_charges(mol)``
+removes an implicit proton and writes the negative charge in place. Call it before decomposition
+when you want the repaired drawing in the result.
+
+.. testcode::
+
+    quat = 'C[N+](C)(C)C'
+    mol = smiles(f'{quat}.Cl.CC(O)=O.O')
+    print(mol.decompose_salts().without_stabilizers())
+    print(mol.fix_salt_charges(), mol)
+    print(mol.decompose_salts().without_stabilizers())
+    print(mol.fix_salt_charges())
+
+.. testoutput::
+
+    C[N+](C)(C)C.Cl
+    True C[N+](C)(C)C.C(C)(=O)O.[Cl-].O
+    C[N+](C)(C)C.[Cl-]
+    False
+
+Decomposition and repair use the same assignment. Drawn anions count first. For an uncovered permanent
+positive charge in a net positive record, strong acids such as HCl take priority over weaker
+acids such as acetic acid. An unlisted component with a recognized acidic site has the priority
+of an ordinary acid. Water is the last choice. Each water used this way gives one hydroxide,
+and only surplus water counts as a hydrate.
+
+.. testcode::
+
+    for parts in ('O', 'O.O', '[Cl-].O', 'Cl.Br', 'Cl.Cl'):
+        mol = smiles(f'{quat}.{parts}')
+        changed = mol.fix_salt_charges()
+        r = mol.decompose_salts()
+        print(changed, r.without_stabilizers(), r.equivalents_by_species(), 'ambiguous_salt' in r.tags)
+
+.. testoutput::
+
+    True C[N+](C)(C)C.[OH-] {} False
+    True C[N+](C)(C)C.[OH-] {'salts:water': 1} False
+    False C[N+](C)(C)C.[Cl-] {'salts:water': 1} False
+    False C[N+](C)(C)C.Br.Cl {} True
+    True C[N+](C)(C)C.[Cl-] {'salts:hcl': 1} False
+
+If the choice is between HCl and HBr, both stay and the record gets ``ambiguous_salt``.
+Equivalent copies can supply as many counter-ions as needed. At a given priority each copy
+supplies one proton before a second equivalent site on the same acid is used. A charge
+already drawn on an acid counts toward that total. For example, a dication beside
+hydrogen sulfate and water takes sulfate as its counter-ion and keeps the water available
+for removal. Among equivalent sites or copies, the pass prefers an implicit proton.
+
+The pass returns ``True`` only when it changes the drawing. It edits formal charges and implicit
+hydrogen counts together and records the changes under ``fix-salt-charges`` in ``mol.log``.
+An uncertain site, an explicit hydrogen that would have to be removed, or too few donors
+leaves the entire drawing intact. Protonated amines, ammonia and metal salts retain their
+own handling. Neither ``canonicalize()`` nor ``standardize()`` runs this repair.
 
 
 Reading the Record
@@ -362,6 +425,10 @@ sodium sulfonate monohydrate together with the sulfonate. That is the ``C[N+](C)
 the record's intrinsic charge is ``+1``, the chloride is drawn ``-1``, so it stays and the pair is an
 ``ion_pair``.
 
+**An uncovered permanent cation can keep a neutral acid or water.** The same priorities
+apply as in `Repairing Missing Counter-ion Charges`_. Decomposition reserves the component
+and leaves its charge and hydrogen count as drawn.
+
 **A lone metal that lacks its anion** puts every anion and every neutral acid in the record on that duty,
 all of them and with no budget: the missing charge is the one quantity the record does not state, so there
 is nothing to count equivalents against. The metal lacks it two ways — drawn neutral it states no charge
@@ -418,14 +485,14 @@ tag                   the record
 ===================== =========================================================================
 ``single``            has one component
 ``mixture``           has several parents, none a former, a lone metal or on duty
-``hydrate``           has more than one component, one of them water drawn uncharged
+``hydrate``           contains uncharged water available as solvent beside another component
 ``solvate``           has more than one component, one of them an uncharged non-water solvent
 ``acid_salt``         holds an acid or an acidic site beside a component that is not a lone metal
 ``base_salt``         holds a tabulated base beside an acidic site
 ``metal_salt``        pairs a lone-metal parent with an anion or a neutral acid
 ``metal_complex``     contains a metal with a bond remaining after ``split_salts()``
 ``ammonium_salt``     contains ammonia or ammonium paired with an acid or anion
-``ambiguous_salt``    has competing assignments for an acid, solvent or ammonium counter-ion
+``ambiguous_salt``    has competing assignments for an acid, solvent, counter-ion or proton site
 ``elemental_metal``   holds a lone metal drawn neutral with nothing to pair with
 ``ion_pair``          has a parent still charged after neutralization: the charge is intrinsic
 ``competing_formers`` names more than one former species
@@ -505,6 +572,18 @@ selected row and a retained row share a drawn component, removing one would cut 
 ``without_stabilizers()`` then raises ``ValueError``. To work with separated ions, call
 ``split_salts()`` on a copy before decomposition.
 
+Drying a mixture can keep every organic parent. The ``mixture`` tag describes the parents
+and leaves water eligible for removal.
+
+.. testcode::
+
+    r = smiles('CCBr.CCI.O.O').decompose_salts()
+    print('mixture' in r.tags, r.equivalents_by_species(), r.without_stabilizers(classes='water'))
+
+.. testoutput::
+
+    True {'salts:water': 2} BrCC.C(C)I
+
 Charge and hydrogen counts stay as drawn. For example, removing chloride from ``CC[NH3+].[Cl-]``
 leaves ``CC[NH3+]``. To obtain the free base, explicitly call ``neutralize(keep_charge=False)`` on
 the result or use the normalized components below.
@@ -515,6 +594,8 @@ the result or use the normalized components below.
 * A metal or ammonium salt and a separate compound share a removable solvent.
 * Ammonium has more candidate counter-ions than ammonia components, or an eligible acid
   accompanies a retained nitrogen-containing acid.
+* A permanent cation needs a choice between distinct acids of the same priority, the acid
+  has no clear proton site, or a separate base may claim it.
 
 Candidate ammonium counter-ions stay as parents. The tag itself leaves the selected stabilizers
 available for counting or removal. This example also keeps metal complexes and ammonium salts
@@ -615,11 +696,10 @@ counter-ion duty travels with the cation it balances.
     C(C)([O-])=O.[Na+]
     C[N+](C)(C)C.Cl
 
-All four spellings of sodium acetate reach one key — the covalent one, the one that states no charge and
-the one whose charges do not balance included — and tetramethylammonium chloride keeps both halves rather
-than becoming a cation. The charge repair is
-``canonicalize()``'s, not this page's: ``decompose_salts()`` reports a mis-drawn record faithfully and
-tags it ``charges_undrawn``, and a pipeline is what repairs it.
+All four spellings of sodium acetate reach one key because ``canonicalize()`` repairs the metal salt.
+Tetramethylammonium chloride keeps both components. Its normalized key contains neutral HCl.
+For a charge-balanced drawing, use ``fix_salt_charges()`` before ``decompose_salts()`` and select
+with ``without_stabilizers()``.
 
 The other question a corpus asks is which records are a **compound** at all and which are a reagent that
 drove a reaction. ``tags`` and ``klass`` answer it, and the class names a caller counts as a driver are

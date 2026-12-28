@@ -972,9 +972,8 @@ cdef dict _salts_impl = {}
 def _set_salts_fns(**fns):
     """Register the salt passes.  `chython.chemistry` calls this at its own init.
 
-    Two names: `split_salts` edits and answers `bool`, `decompose_salts` reports and edits nothing.
-    Keyword-only and dict-backed rather than positional, so a third pass added here cannot silently take
-    an earlier one's slot -- a keyword cannot be swapped in the way a positional pair can.
+    The two editing passes return a bool. `decompose_salts` only reports the component roles.
+    Register by name so that adding a pass preserves the existing slots.
     """
     global _salts_impl
     _salts_impl = dict(fns)
@@ -8070,6 +8069,15 @@ cdef class MoleculeContainer:
         refusal.
         """
         return _salts_fn('split_salts')(self, keep=keep)
+
+    def fix_salt_charges(self):
+        """Supply missing anionic charges for permanent cations. Return whether the drawing changed.
+
+        `C[N+](C)(C)C.Cl` becomes `C[N+](C)(C)C.[Cl-]`. Drawn anions count first, then neutral
+        acids in order of strength, then water as hydroxide. An ambiguous choice leaves the drawing
+        intact. Only formal charges and implicit hydrogen counts change.
+        """
+        return _salts_fn('fix_salt_charges')(self)
 
     def decompose_salts(self, *, classes=None, max_atoms=None, discardable=()):
         """Return a `SaltComposition` without changing the molecule or its log.

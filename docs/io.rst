@@ -397,7 +397,10 @@ list receives messages from all frames.
 
 Every frame in the string comes back, so a trajectory reads whole rather than first-frame-only.
 
-``chython.formats.xyz.build_molecule(frames, *, log=None)`` accepts a frame or a sequence of frames.
+For XYZ data, import ``build_molecule`` from ``chython.formats.xyz``. The top-level
+``chython.build_molecule`` handles PDB and mmCIF records.
+
+``build_molecule(frames, *, log=None)`` accepts a frame or a sequence of frames.
 The first frame supplies the atoms. Each compatible frame becomes a conformer. The new molecule
 starts with disconnected atoms, and its log includes the reader and builder findings.
 

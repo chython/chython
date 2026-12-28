@@ -16,7 +16,7 @@
 #  You should have received a copy of the GNU Lesser General Public License
 #  along with this program; if not, see <https://www.gnu.org/licenses/>.
 #
-"""`split_salts`, `decompose_salts` and the table behind them.
+"""Salt splitting, charge repair, decomposition and the table behind them.
 
 `split_salts` acts on all 93 `[M]` metals, kept safe by an all-or-nothing test per cation atom, so the
 refusals matter as much as the splits. `decompose_salts` assigns roles on a normalized copy.
@@ -28,7 +28,7 @@ from pytest import mark, raises
 # `test_dependency_direction.py` ratchets against.
 from .. import (ACID_CLASSES, BASE_CLASSES, CATION_CLASSES, ComponentRow, DEFAULT_STABILIZER_CLASSES,
                 SOLVATE_CLASSES, SOLVENT_CLASSES, __all__ as CHEMISTRY_ALL, component_key,
-                decompose_salts, implicify_hydrogens, neutralize, split_salts)
+                decompose_salts, fix_salt_charges, implicify_hydrogens, neutralize, split_salts)
 from .. import _salts
 from .._tables import (SALT_CLASSES, SALT_MATCHES, salts_rows, salts_rows_by_klass,
                        salts_species_keys, salts_table_text)
@@ -294,16 +294,14 @@ def test_decompose_salts_changes_nothing_and_logs_nothing():
         assert not len(log), s
 
 
-def test_the_salt_surface_is_two_methods():
-    """One that edits and one that reports.  The third, which deleted components, asked the same
-    question as the reporter and answered it destructively; a consumer reads `parents` instead."""
+def test_the_salt_methods_are_explicit_and_never_delete_components():
     mol = smiles('CC(=O)O[Na].O')
-    assert callable(mol.split_salts) and callable(mol.decompose_salts)
+    assert callable(mol.split_salts) and callable(mol.decompose_salts) and callable(mol.fix_salt_charges)
     for gone in ('split_ionic', 'strip_salts', 'salt_composition'):
         assert not hasattr(mol, gone), f'{gone} still resolves'
         assert gone not in CHEMISTRY_ALL, f'{gone} is still on the package'
     assert set(_salts.__all__) == {'ComponentRow', 'DEFAULT_STABILIZER_CLASSES', 'SaltComposition',
-                                   'component_key', 'decompose_salts', 'split_salts'}
+                                   'component_key', 'decompose_salts', 'fix_salt_charges', 'split_salts'}
 
 
 def test_two_enantiomers_drawn_together_are_two_parents():
@@ -384,6 +382,219 @@ def test_a_counter_ion_of_an_intrinsic_charge_stays():
     # the same chloride beside an ammonium that HAS a neutral form is a stabilizer
     answer = smiles('CC[NH3+].[Cl-]').decompose_salts()
     assert [row.species for row in answer.stabilizers] == ['salts:hcl']
+
+
+QUAT = 'C[N+](C)(C)C'
+
+
+@mark.parametrize('drawn, fixed, removable', [
+    ('Cl', '[Cl-]', {}),
+    ('CC(O)=O', 'CC([O-])=O', {}),
+    ('C#N', '[C-]#N', {}),
+    ('SC#N', '[S-]C#N', {}),
+    ('Cl.CC(O)=O', '[Cl-].CC(O)=O', {'salts:acetic': 1}),
+    ('Cl.F', '[Cl-].F', {'salts:hf': 1}),
+    ('Cl.Cl', '[Cl-].Cl', {'salts:hcl': 1}),
+    ('O', '[OH-]', {}),
+    ('O.O', '[OH-].O', {'salts:water': 1}),
+    ('Cl.O', '[Cl-].O', {'salts:water': 1}),
+    ('CC(O)=O.O', 'CC([O-])=O.O', {'salts:water': 1}),
+    ('CS(O)(=O)=O.CC(O)=O', 'CS([O-])(=O)=O.CC(O)=O', {'salts:acetic': 1}),
+])
+def test_counter_ion_assignment_precedes_optional_charge_repair(drawn, fixed, removable):
+    mol = smiles(f'{QUAT}.{drawn}')
+    before = mol.to_bytes()
+    original = mol.decompose_salts()
+    assert mol.to_bytes() == before and not mol.log
+    assert {'charge_unbalanced', 'ion_pair'} <= original.tags
+    assert 'ambiguous_salt' not in original.tags
+    assert original.equivalents_by_species() == removable
+    assert ('hydrate' in original.tags) == ('salts:water' in removable)
+    assert len(original.parents) == 2
+    assert int(original.without_stabilizers()) == 1
+    assert mol.fix_salt_charges() is True
+    assert mol == smiles(f'{QUAT}.{fixed}') and int(mol) == 0
+    assert original.drawing.to_bytes() == before
+    assert mol.fix_salt_charges() is False
+    repaired = mol.decompose_salts()
+    assert 'charge_unbalanced' not in repaired.tags
+    assert ('hydrate' in repaired.tags) == ('salts:water' in removable)
+    assert repaired.equivalents_by_species() == removable
+    assert int(repaired.without_stabilizers()) == 0
+    assert {row.atoms for row in original.parents} == {row.atoms for row in repaired.parents}
+
+
+@mark.parametrize('drawn, fixed', [
+    ('CCCC[N+](CCCC)(CCCC)CCCC.OC(=O)C(F)(F)F', 'CCCC[N+](CCCC)(CCCC)CCCC.[O-]C(=O)C(F)(F)F'),
+    ('C[n+]1ccccc1.Cl', 'C[n+]1ccccc1.[Cl-]'),
+    ('C[P+](C)(C)C.Br', 'C[P+](C)(C)C.[Br-]'),
+])
+def test_repair_requires_an_explicit_call(drawn, fixed):
+    mol = smiles(drawn)
+    mol.canonicalize()
+    assert mol == smiles(drawn)
+    assert mol.decompose_salts().without_stabilizers() == mol
+    assert fix_salt_charges(mol) is True
+    assert mol == smiles(fixed)
+    assert mol.decompose_salts().without_stabilizers() == mol
+
+
+def test_counter_ion_priority_is_independent_of_component_order_and_selection():
+    for parts in permutations((QUAT, 'CC(O)=O', 'O', 'Cl')):
+        mol = smiles('.'.join(parts))
+        for classes in ((), ('mineral_acid',), DEFAULT_STABILIZER_CLASSES):
+            result = mol.decompose_salts(classes=classes)
+            assert any(row.species == 'salts:hcl' for row in result.parents)
+        assert mol.fix_salt_charges()
+        assert mol == smiles(f'{QUAT}.CC(O)=O.O.[Cl-]')
+        assert mol.decompose_salts().without_stabilizers() == smiles(f'{QUAT}.[Cl-]')
+
+
+def test_an_unlisted_acid_takes_priority_over_water_even_if_selected_for_removal():
+    mol = smiles(f'{QUAT}.CCC(=O)O.O')
+    result = mol.decompose_salts(discardable='CCC(=O)O')
+    assert result.equivalents_by_species(include_untabulated=True) == {'salts:water': 1}
+    assert mol.fix_salt_charges()
+    assert mol.decompose_salts(discardable='CCC(=O)O').without_stabilizers() == smiles(f'{QUAT}.CCC(=O)[O-]')
+
+
+@mark.parametrize('acids', ['Cl.Br', 'Br.Cl', 'Cl.I', 'Cl.[H]Br', 'CC(O)=O.OC=O'])
+def test_distinct_acids_of_equal_strength_are_ambiguous(acids):
+    mol = smiles(f'{QUAT}.{acids}')
+    result = mol.decompose_salts()
+    assert 'ambiguous_salt' in result.tags and not result.stabilizers
+    assert result.without_stabilizers() == mol
+    assert not mol.log
+    assert not mol.fix_salt_charges() and mol == result.drawing
+    assert mol.log.refused()
+
+
+@mark.parametrize('other', ['CCN.Cl', 'CCN(CC)CC.Cl', 'OC(=O)C(O)CC(O)=O', 'OB(O)O'])
+def test_competing_base_or_uncertain_acid_site_blocks_repair_and_hydroxide_fallback(other):
+    mol = smiles(f'{QUAT}.{other}.O')
+    result = mol.decompose_salts()
+    assert 'ambiguous_salt' in result.tags
+    assert result.equivalents_by_species() == {'salts:water': 1}
+    assert not mol.fix_salt_charges()
+    assert mol == result.drawing and mol.log.refused()
+
+
+@mark.parametrize('acid', ['[H]Cl', '[2H]Cl', '[H]O[H]', '[H]OC(=O)C'])
+def test_charge_repair_never_removes_a_drawn_hydrogen(acid):
+    mol = smiles(f'{QUAT}.{acid}')
+    before = mol.to_bytes()
+    assert not mol.decompose_salts().stabilizers
+    assert not mol.fix_salt_charges()
+    assert mol.to_bytes() == before and mol.log.refused()
+
+
+@mark.parametrize('implicit, explicit, ion', [('Cl', '[H]Cl', '[Cl-]'), ('O', '[H]O[H]', '[OH-]')])
+def test_equivalent_copies_prefer_an_implicit_proton_in_either_order(implicit, explicit, ion):
+    for first, second in permutations((implicit, explicit)):
+        mol = smiles(f'{QUAT}.{first}.{second}')
+        result = mol.decompose_salts()
+        assert result.without_stabilizers() == smiles(f'{QUAT}.{implicit}')
+        assert mol.fix_salt_charges()
+        assert mol == smiles(f'{QUAT}.{ion}.{explicit}')
+        assert mol.decompose_salts().without_stabilizers() == smiles(f'{QUAT}.{ion}')
+
+
+@mark.parametrize('acid', ['[H]OS(=O)(=O)O', 'OS(=O)(=O)O[H]'])
+def test_equivalent_sites_use_the_implicit_proton_without_moving_explicit_hydrogen(acid):
+    mol = smiles(f'{QUAT}.{acid}')
+    assert mol.fix_salt_charges()
+    assert mol == smiles(f'{QUAT}.[H]OS(=O)(=O)[O-]')
+
+
+@mark.parametrize('record', [f'{QUAT}.[Cl-].Cl', f'{QUAT}.[Cl-].O', f'{QUAT}.[Cl-].[Cl-]',
+                             f'{QUAT}.CC([O-])=O.Cl', f'{QUAT}.[OH-].Cl',
+                             f'{QUAT}.[B-](F)(F)(F)F.O', f'{QUAT}.CCO', f'{QUAT}.[Cl-].CC[NH3+].O',
+                             'CCN.Cl', 'CC[NH3+].[Cl-]', 'CC[NH3+].O', '[NH4+].O', 'N.Cl.O',
+                             '[H+].O', 'C[N+]([2H])([2H])[2H].O',
+                             'O.[Na+]', 'CC(=O)O.[Na+]', 'CC[Zn+].Cl', 'CCBr.CCI.O'])
+def test_no_missing_permanent_counter_ion_or_no_suitable_donor(record):
+    mol = smiles(record)
+    before = mol.to_bytes()
+    assert mol.fix_salt_charges() is False
+    assert mol.to_bytes() == before
+
+
+def test_only_unmatched_equivalents_need_a_counter_ion():
+    dication = 'C[N+](C)(C)CC[N+](C)(C)C'
+    for drawn, fixed in [('Cl.Cl', '[Cl-].[Cl-]'), ('[Br-].Cl', '[Br-].[Cl-]'),
+                         ('Cl.O', '[Cl-].[OH-]'), ('[Cl-].O', '[Cl-].[OH-]'),
+                         ('[OH-].O', '[OH-].[OH-]'), ('O.O.O', '[OH-].[OH-].O')]:
+        mol = smiles(f'{dication}.{drawn}')
+        assert len(mol.decompose_salts().parents) == 3
+        assert mol.fix_salt_charges()
+        assert mol == smiles(f'{dication}.{fixed}')
+    for drawn in ('Cl', 'Cl.CC(O)=O.OC=O', 'Cl.[H]Br'):
+        mol = smiles(f'{dication}.{drawn}')
+        before = mol.to_bytes()
+        assert not mol.fix_salt_charges()
+        assert mol.to_bytes() == before
+        assert not mol.decompose_salts().stabilizers
+
+
+def test_an_invalid_second_site_leaves_the_first_unchanged():
+    # This sulfonamide is drawn with an extra H. Removing it would leave a three-coordinate N-.
+    mol = smiles('C[N+](C)(C)CC[N+](C)(C)C.Cl.CS(=O)(=O)[NH](C)C')
+    before = mol.to_bytes()
+    assert not mol.fix_salt_charges()
+    assert mol.to_bytes() == before
+    refusal, = mol.log.by_stage('fix-salt-charges')
+    assert refusal.severity == REFUSED and 'valence' in refusal.message
+
+
+def test_equivalent_acid_sites_take_priority_over_water():
+    dication = 'C[N+](C)(C)CC[N+](C)(C)C'
+    for acid, anion in [('OS(O)(=O)=O', '[O-]S([O-])(=O)=O'),
+                        ('[O-]S(O)(=O)=O', '[O-]S([O-])(=O)=O'),
+                        ('[O-]P(O)(O)=O', '[O-]P([O-])(O)=O'),
+                        ('[O-]S(O)(=O)=O.Cl', '[O-]S(O)(=O)=O.[Cl-]'),
+                        ('OS(O)(=O)=O.OS(O)(=O)=O', '[O-]S(O)(=O)=O.[O-]S(O)(=O)=O')]:
+        mol = smiles(f'{dication}.{acid}.O')
+        assert mol.decompose_salts().equivalents_by_species() == {'salts:water': 1}
+        assert mol.fix_salt_charges() and mol == smiles(f'{dication}.{anion}.O')
+        assert mol.decompose_salts().without_stabilizers() == smiles(f'{dication}.{anion}')
+
+
+def test_every_tabulated_acid_is_reserved_before_water():
+    for row in salts_rows():
+        if row.klass not in ACID_CLASSES:
+            continue
+        mol = smiles(f'{QUAT}.{row.pattern}.O')
+        answer = mol.decompose_salts(classes=ACID_CLASSES + SOLVATE_CLASSES)
+        assert answer.equivalents_by_species() == {'salts:water': 1}, row.id
+        if mol.fix_salt_charges():
+            assert not int(mol) and not mol.check_valence(), row.id
+            repaired = mol.decompose_salts(classes=ACID_CLASSES + SOLVATE_CLASSES)
+            assert repaired.equivalents_by_species() == {'salts:water': 1}, row.id
+            assert [r.key for r in repaired.parents] == [r.key for r in answer.parents], row.id
+            assert repaired.tags == answer.tags - {'charge_unbalanced'}, row.id
+        else:
+            assert mol == answer.drawing and 'ambiguous_salt' in answer.tags, row.id
+
+
+def test_charge_repair_keeps_the_original_ids_and_drawing():
+    mol = smiles('C[C@H](O)C[N+](C)(C)C.[ClH:22] |&1:1|')
+    mol.remap({n: n * 7 for n in mol})
+    chloride, = mol.atoms_of_element(17)
+    mol.set_xy(chloride, 2.5, -1.5)
+    before = mol.copy()
+    assert mol.fix_salt_charges()
+    assert list(mol) == list(before) and mol.stereo_groups() == before.stereo_groups() != {}
+    assert mol.map_number_of(chloride) == 22 and mol.xy_of(chloride) == (2.5, -1.5)
+    assert mol.charge_of(chloride) == -1 and mol.implicit_h_of(chloride) == 0
+    repair, = mol.log.by_stage('fix-salt-charges')
+    assert repair.severity == REPAIRED and repair.atoms == (chloride,)
+
+
+def test_drying_an_organic_mixture_keeps_both_compounds():
+    result = smiles('CCBr.CCI.O.O').decompose_salts()
+    assert {'mixture', 'hydrate'} <= result.tags
+    assert result.equivalents_by_species() == {'salts:water': 2}
+    assert result.without_stabilizers() == smiles('CCBr.CCI')
 
 
 @mark.parametrize('dry', ['N.Cl', '[NH4+].[Cl-]', '[NH4+].[F-]', '[NH4+].CC(=O)[O-]',
@@ -516,7 +727,7 @@ def test_radical_metals_are_recognized_even_when_the_cation_query_excludes_them(
 #: record's drawn charges do not balance either way; the anion it belongs to is then on counter-ion duty and
 #: never leftover -- with a third component present, the guard is not what saves it.  Water is on no duty: it
 #: is neither an anion nor a `protic_acid` site.  `[Mg+]` with two acetates is the record that pins the
-#: negative direction: `fix_salt_charges` calls that magnesium under-charged, so the reader must not answer it
+#: negative direction: the metal stage calls that magnesium under-charged, so the reader must not answer it
 #: one way before `standardize()` and another way after.  The last four rows are the controls: a balanced
 #: sodium chloride beside a free acid, a record with no metal at all, a hydrate of a charged metal, and an
 #: amine hydrochloride, whose HCl leaves because the record balances.
@@ -545,7 +756,7 @@ def test_an_anion_whose_metal_lacks_its_charge_is_never_leftover(spelling, paren
 
 
 def test_an_under_charged_metal_answers_the_same_before_and_after_standardize():
-    """The records `fix_salt_charges` repairs must not partition one way before it and another way after.
+    """The partition stays the same when standardization repairs the metal charges.
 
     The metal's own drawn charge is what the repair moves, so the comparison is over the partition: which
     components are parents, which leave, and every parent that is not the metal.
@@ -667,7 +878,7 @@ def test_the_record_charges_are_both_reported():
 # the container methods, and the table
 
 
-def test_the_two_are_container_methods_and_agree_with_the_functions():
+def test_the_container_methods_agree_with_the_functions():
     """The molecule's facade needs methods, which is why the injection hook exists."""
     for s in ['CC(=O)O[Na]', 'N[Pt](N)(Cl)Cl']:
         a, b = smiles(s), smiles(s)
@@ -676,6 +887,10 @@ def test_the_two_are_container_methods_and_agree_with_the_functions():
     for s in ['CC(=O)O[Na]', 'NCC(=O)O.OC(=O)C(F)(F)F', 'Cl']:
         a, b = smiles(s), smiles(s)
         assert a.decompose_salts() == decompose_salts(b)
+    for s in [f'{QUAT}.O', 'C[n+]1ccccc1.Cl', 'CCN.Cl']:
+        a, b = smiles(s), smiles(s)
+        assert a.fix_salt_charges() == fix_salt_charges(b)
+        assert a.canonical_bytes == b.canonical_bytes
 
 
 def test_the_container_method_forwards_every_keyword():
@@ -879,10 +1094,14 @@ def test_only_the_metal_cation_row_carries_charges():
         assert bool(row.charges) == (row.klass == 'metal_cation'), row.id
 
 
-def test_only_a_runged_row_carries_an_order():
-    """One rung scale over the two classes `fix_salt_charges` ranks together, and no rung anywhere else."""
+def test_only_acid_sites_and_counter_ion_species_carry_an_order():
     for row in salts_rows():
-        assert bool(row.order) == (row.klass in ('protic_acid', 'metal_protic')), row.id
+        if row.match == 'embed':
+            assert bool(row.order) == (row.klass in ('protic_acid', 'metal_protic')), row.id
+        elif row.klass in ACID_CLASSES:
+            assert row.order in (1, 2), row.id
+        else:
+            assert row.order == (3 if row.klass == 'water' else 0), row.id
 
 
 def test_the_metal_row_covers_every_metal_the_core_calls_one():
@@ -1338,7 +1557,7 @@ def test_the_log_carries_one_stage_name_for_one_call():
     assert {record.stage for record in mol.log} == {'standardize'}
 
 
-# fix_salt_charges
+# Metal charge repair during standardization
 
 
 #: §12.2's worked table, one row per case.  `None` as the answer means the record comes back as drawn and
@@ -1380,14 +1599,14 @@ def _fixed(spelling):
     from .. import calc_implicit
     mol = smiles(spelling)
     log = []
-    written = _salts.fix_salt_charges(mol, log)
+    written = _salts._fix_metal_charges(mol, log)
     for n in sorted(written):
         calc_implicit(mol, n)
     return mol, written, log
 
 
 @mark.parametrize('spelling, expected', CHARGE_FIXES)
-def test_fix_salt_charges_is_the_worked_table(spelling, expected):
+def test_metal_charge_repair_is_the_worked_table(spelling, expected):
     mol, written, log = _fixed(spelling)
     if expected is None:
         assert mol.canonical_bytes == smiles(spelling).canonical_bytes, spelling

@@ -46,7 +46,7 @@ from ._residues import (RESIDUE_KINDS, ResidueTemplate, normalize_atom_name, res
                         residue_templates)
 from ._resonance import fix_resonance
 from ._salts import (ComponentRow, DEFAULT_STABILIZER_CLASSES, SaltComposition, component_key,
-                     decompose_salts, split_salts)
+                     decompose_salts, fix_salt_charges, split_salts)
 from ._saturate import saturate
 from ._smarts import SmartsSyntaxError, compile_smarts
 from ._standardize import LogRecord, standardize
@@ -74,7 +74,7 @@ __all__ = ['ACID_CLASSES', 'ACID_ROLES', 'AbbreviationRow', 'BASE_CLASSES', 'CAT
            'abbreviation_row', 'abbreviations_rows', 'alert_count', 'audit_stereo',
            'calc_implicit', 'canonicalize', 'check_valence', 'component_key', 'crippen_logp', 'crippen_mr',
            'decompose_salts', 'enumerate_tautomers', 'expand_abbreviations', 'explicify_hydrogens', 'fix_resonance',
-           'hydrogen_bond_acceptors_count',
+           'fix_salt_charges', 'hydrogen_bond_acceptors_count',
            'hydrogen_bond_donors_count', 'implicify_hydrogens', 'maccs_bit_set', 'maccs_keys',
            'monomers', 'neutralize', 'perceive_bonds', 'pharmacophore_invariants', 'qed', 'qed_properties',
            'rotatable_bonds_count',
@@ -89,7 +89,7 @@ _set_isomer_forms_fn(isomer_forms)
 _set_enumerate_tautomers_fn(enumerate_tautomers)
 _set_kekule_form_fn(standardize_kekule)
 _set_valence_fn(check_valence)
-_set_salts_fns(split_salts=split_salts, decompose_salts=decompose_salts)
+_set_salts_fns(split_salts=split_salts, decompose_salts=decompose_salts, fix_salt_charges=fix_salt_charges)
 _set_protomers_fn(neutralize)
 _set_resonance_fn(fix_resonance)
 _set_featurizer_fns(rotatable_bonds_count=rotatable_bonds_count,

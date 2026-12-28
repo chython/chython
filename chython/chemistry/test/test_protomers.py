@@ -58,6 +58,15 @@ def test_a_salt_becomes_the_free_acid_and_the_free_base():
         assert format(m) == expect, s
 
 
+def test_only_free_cyanide_accepts_a_proton():
+    mol = smiles('[NH4+].[C-]#N')
+    assert neutralize(mol) and mol == smiles('N.C#N')
+    for text in ('N#[C-]~[Fe]', '[C-]#N~[Fe]', 'C[N+]#[C-]'):
+        mol = smiles(text)
+        assert not neutralize(mol, keep_charge=False)
+        assert mol == smiles(text)
+
+
 def test_an_aromatic_cation_is_deprotonatable():
     """An aromatic bond has no valence row, so the post-move question cannot be put and must not be
     read as a violation: a pyridinium that could not give its proton up is the failure this pins."""

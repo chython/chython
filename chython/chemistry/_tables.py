@@ -321,9 +321,8 @@ SALT_CLASSES = ('metal_cation', 'charge_acceptor', 'protic_acid', 'metal_protic'
 #: `match` is a load-time error instead of a row that never fires.
 _EMBED_CLASSES = frozenset({'metal_cation', 'charge_acceptor', 'protic_acid', 'metal_protic'})
 
-#: Which classes carry an acidity rung.  Both, and on one scale: `fix_salt_charges` ranks the two pools
-#: together, so a rung that meant something different per class would decide nothing.
-_RUNGED_CLASSES = frozenset({'protic_acid', 'metal_protic'})
+# Atom rules rank sites within a component. Whole species rank possible counter-ions.
+_RUNGED_CLASSES = frozenset(('protic_acid', 'metal_protic', *ACID_CLASSES, 'water'))
 
 
 class SaltRow(NamedTuple):
@@ -332,8 +331,8 @@ class SaltRow(NamedTuple):
     Exactly one of `query` (an `embed` row) and `key` (a `whole` row) is set.  `anchor` is the stable id
     of the query atom mapped `:1` -- the subject, since a row may name a whole neighbourhood.  `key` is
     `format(species, '!x!s')`, the canonical SMILES without stereo or a CXSMILES tail.  `charges` is
-    the set of charges a cation may end up with, `metal_cation` only.  `order` is the acidity rung on one
-    scale over `protic_acid` and `metal_protic`, low being more acidic; equal values are tied.
+    the set of charges a cation may end up with, `metal_cation` only. Lower `order` takes priority.
+    Atom rules rank proton donors. Whole species rank strong acids, other acids and water in that order.
     `heavy_atoms` is the species' atom count, `0` for an `embed` row -- a size judgement the caller would
     otherwise re-measure per component.
     """
@@ -410,8 +409,7 @@ def _compile_salts() -> tuple[SaltRow, ...]:
         if row['order'] == '-':
             order = 0
             if klass in _RUNGED_CLASSES:
-                raise ValueError(f'{row_id}: a {klass} row must state its acidity rung; without one the '
-                                 'proton fix_salt_charges() moves would be chosen by file position')
+                raise ValueError(f'{row_id}: a {klass} row must state its acidity order')
         else:
             if klass not in _RUNGED_CLASSES:
                 raise ValueError(f'{row_id}: order is the acidity rung and means nothing for a {klass} '
@@ -420,6 +418,8 @@ def _compile_salts() -> tuple[SaltRow, ...]:
             if order < 1:
                 raise ValueError(f'{row_id}: order {order} is not a rung; rungs start at 1, low being '
                                  'more acidic, and 0 is the value a row without one compiles to')
+            if match == 'whole' and order not in ((3,) if klass == 'water' else (1, 2)):
+                raise ValueError(f'{row_id}: use order 1 for strong acids, 2 for other acids and 3 for water')
 
         out.append(SaltRow(row_id, match, klass, row['pattern'], query, key, anchor, charges, order,
                            heavy_atoms, row['comment']))

@@ -142,7 +142,7 @@ def canonicalize(molecule: MoleculeContainer, *, fix_tautomers: bool = True,
     becomes acetic acid and ammonia, both drawings of one salt.
 
     `standardize()` moves the net charge wherever a drawing omitted one: the organometallic completion
-    charges a metal nobody drew a halide for; `fix_salt_charges()` pairs each free metal with the acid
+    charges a metal nobody drew a halide for. The metal charge stage pairs each free metal with the acid
     that belongs to it, deprotonating the acid and charging the metal only when it arrives neutral -- a
     metal already drawn charged takes the proton and the total falls.  Both say so in the log, and
     `neutralize()` two steps later leaves the repair alone: `acids.tsv`'s rows are charged sites only,

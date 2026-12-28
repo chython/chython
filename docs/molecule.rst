@@ -891,9 +891,9 @@ matters:
     1
     2
 
-``split_salts()`` is one of the two passes reading ``chython/chemistry/tables/salts.tsv``, beside
-``decompose_salts()``, which reports the record as one featurized row per component and changes nothing.
-:doc:`standardize` documents both.
+``decompose_salts()`` reports the components on a normalized copy. For a permanent cation
+drawn beside a neutral acid, ``fix_salt_charges()`` can supply the missing anionic charge
+in place. See :doc:`salts` for examples.
 
 
 Enriching from Another Record

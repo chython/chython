@@ -16,10 +16,9 @@
 #   metal_cation      embed   split_salts (the cation); decompose_salts, but only when the component IS
 #                             that one atom -- a lone [Na+].  All 93 metals `[M]` accepts qualify.
 #   charge_acceptor   embed   split_salts (the atom that keeps the electron pair)
-#   protic_acid       embed   decompose_salts (the acid_salt tag), fix_salt_charges (the proton source)
-#   metal_protic      embed   fix_salt_charges ONLY, and only when every free metal is s-block -- a site a
-#                             reducing metal opens and no acid table calls an acid
-#   the fourteen species classes  whole   decompose_salts
+#   protic_acid       embed   identify acids and locate acidic hydrogens for charge repair
+#   metal_protic      embed   additional sites available to a reducing metal during standardization
+#   the fourteen species classes  whole   decompose_salts and fix_salt_charges
 #
 # A species key is `format(component, '!x!s')`, canonical SMILES without stereo or the CXSMILES tail,
 # after `thiele()` on both sides.  Stereo is out because a row names a CONSTITUTION: whether the tartrate
@@ -40,15 +39,14 @@
 # at charge+k; the row lists every value that is allowed to be, and the whole atom is refused before
 # anything is cut -- all-or-nothing, never a partially split molecule.
 #
-# `order` IS THE ACIDITY RUNG AND ONLY A `protic_acid` OR `metal_protic` ROW HAS ONE.  Low is more acidic;
-# rows sharing a value are tied, and a tie is resolved by canonical order and logged rather than by file
-# position.  ONE SCALE FOR BOTH CLASSES, because `fix_salt_charges` ranks them in one pool: a carboxylic
-# acid beside an alcohol and one sodium gives the carboxylate, rung 4 against rung 6.
+# Lower `order` takes priority. Compare whole species and atom sites separately.
+#   whole    1 strong acid, 2 other acid, 3 water. A permanent cation needs a choice of counter-ion.
+#            Distinct species tied for the last place keep their neutral drawings.
+#   embed    1–6 rank acidic sites for deprotonation. The free metal stage compares sites across the
+#            whole record. A carboxylic acid beside an alcohol and sodium gives the carboxylate (4 vs 6).
 #
-# WATER AND ALCOHOL ARE NOT ACIDS, THEY ARE WHAT A FREE S-BLOCK METAL REDUCES.  `CCN.CCO` is a mixture and
-# `CCO` is no acid site, so `decompose_salts` reads neither as a salt and a hydrate stays droppable;
-# `CCO.[Na]` is sodium ethoxide, because sodium does not stand beside a hydroxyl.  That distinction is the
-# whole of `metal_protic`.  Beryllium is the one s-block metal outside it, not reducing water.
+# Water and alcohols are solvents. A free s-block metal other than Be can take a proton from either.
+# A permanent cation missing its anion can claim a whole water molecule as hydroxide.
 #
 # EVERY AZOLE BUT TETRAZOLE IS ABSENT.  Below sulfonamide's rung an N-H needs a hydride or an
 # organolithium, and a metal drawn beside one is reagent chemistry.  An acid with no row refuses, logs, and
@@ -87,71 +85,71 @@ salts:thiol-sh	embed	protic_acid	[S;D1;z1;h1:1]-[C;z1]	-	5	thiol
 salts:water-oh	embed	metal_protic	[O;D0;z1;h2:1]	-	6	water
 salts:alcohol-oh	embed	metal_protic	[O;D1;z1;h1:1]-[C,Si;z1]	-	6	alcohol, silanol.  `D1` and `z1`, so a phenol, a carboxylic acid and an ether are each somebody else's row or nobody's
 # --- species: the acids --------------------------------------------------------------------------- #
-salts:hf	whole	mineral_acid	F	-	-	hydrofluoric
-salts:hcl	whole	mineral_acid	Cl	-	-	hydrochloric
-salts:hbr	whole	mineral_acid	Br	-	-	hydrobromic
-salts:hi	whole	mineral_acid	I	-	-	hydroiodic
-salts:h3bo3	whole	mineral_acid	OB(O)O	-	-	boric
-salts:hcn	whole	mineral_acid	C#N	-	-	hydrocyanic
-salts:hno3	whole	mineral_acid	O[N+](=O)[O-]	-	-	nitric
-salts:hno2	whole	mineral_acid	ON=O	-	-	nitrous
-salts:h3po4	whole	mineral_acid	OP(O)(O)=O	-	-	phosphoric
-salts:h3po3	whole	mineral_acid	OP(O)O	-	-	phosphorous, drawn as P(OH)3
-salts:phosphonic	whole	mineral_acid	O=[PH](O)O	-	-	phosphorous, drawn as HP(O)(OH)2 after groups:96
-salts:dimethyl-phosphate	whole	mineral_acid	COP(O)(=O)OC	-	-	dimethyl phosphate
-salts:h2so4	whole	mineral_acid	OS(O)(=O)=O	-	-	sulfuric
-salts:h2so3	whole	mineral_acid	OS(O)=O	-	-	sulfurous
-salts:sulfamic	whole	mineral_acid	NS(O)(=O)=O	-	-	sulfamic
-salts:mesylic	whole	sulfonic_acid	CS(O)(=O)=O	-	-	methanesulfonic
-salts:triflic	whole	sulfonic_acid	OS(=O)(=O)C(F)(F)F	-	-	trifluoromethanesulfonic
-salts:tosylic	whole	sulfonic_acid	CC1=CC=C(C=C1)S(O)(=O)=O	-	-	p-toluenesulfonic
-salts:h2co3	whole	mineral_acid	OC(O)=O	-	-	carbonic
-salts:formic	whole	short_carboxylic_acid	OC=O	-	-	formic
-salts:acetic	whole	short_carboxylic_acid	CC(O)=O	-	-	acetic
-salts:tfa	whole	short_carboxylic_acid	OC(=O)C(F)(F)F	-	-	trifluoroacetic
-salts:tca	whole	short_carboxylic_acid	OC(=O)C(Cl)(Cl)Cl	-	-	trichloroacetic
-salts:glycolic	whole	short_carboxylic_acid	OCC(O)=O	-	-	glycolic
-salts:lactic	whole	carboxylic_acid	CC(O)C(O)=O	-	-	lactic
-salts:oxalic	whole	short_carboxylic_acid	OC(=O)C(O)=O	-	-	oxalic
-salts:dichloroacetic	whole	short_carboxylic_acid	OC(=O)C(Cl)Cl	-	-	dichloroacetic
-salts:maleic	whole	carboxylic_acid	OC(=O)C=CC(O)=O	-	-	maleic and fumaric -- one row, the key being taken with stereo disabled
-salts:tartaric	whole	carboxylic_acid	OC(C(O)C(O)=O)C(O)=O	-	-	tartaric, any stereoisomer, for the same reason
-salts:hclo4	whole	mineral_acid	O[Cl](=O)(=O)=O	-	-	perchloric
-salts:citric	whole	carboxylic_acid	OC(=O)CC(O)(CC(O)=O)C(O)=O	-	-	citric
-salts:succinic	whole	carboxylic_acid	OC(=O)CCC(O)=O	-	-	succinic
-salts:malic	whole	carboxylic_acid	OC(CC(O)=O)C(O)=O	-	-	malic, any stereoisomer
-salts:malonic	whole	carboxylic_acid	OC(=O)CC(O)=O	-	-	malonic
-salts:glutaric	whole	carboxylic_acid	OC(=O)CCCC(O)=O	-	-	glutaric
-salts:adipic	whole	carboxylic_acid	OC(=O)CCCCC(O)=O	-	-	adipic
-salts:sebacic	whole	carboxylic_acid	OC(=O)CCCCCCCCC(O)=O	-	-	sebacic
-salts:mucic	whole	carboxylic_acid	OC(=O)C(O)C(O)C(O)C(O)C(O)=O	-	-	galactaric (mucic)
-salts:gluconic	whole	carboxylic_acid	OCC(O)C(O)C(O)C(O)C(O)=O	-	-	gluconic
-salts:ascorbic	whole	carboxylic_acid	OCC(O)C1OC(=O)C(O)=C1O	-	-	ascorbic
-salts:mandelic	whole	carboxylic_acid	OC(c1ccccc1)C(O)=O	-	-	mandelic
-salts:benzoic	whole	aromatic_acid	OC(=O)c1ccccc1	-	-	benzoic
-salts:salicylic	whole	aromatic_acid	OC(=O)c1ccccc1O	-	-	salicylic
-salts:gentisic	whole	aromatic_acid	OC(=O)c1cc(O)ccc1O	-	-	gentisic
-salts:xinafoic	whole	aromatic_acid	OC(=O)c1c(O)ccc2ccccc12	-	-	1-hydroxy-2-naphthoic (xinafoic)
-salts:oxynaphthoic	whole	aromatic_acid	OC(=O)c1cc2ccccc2cc1O	-	-	3-hydroxy-2-naphthoic (beta-oxynaphthoic, BON).  Same formula as `salts:xinafoic` and a different constitution, so the key mechanism keeps them apart and both are needed
-salts:pamoic	whole	aromatic_acid	OC(=O)c1c(O)c(Cc2c(O)c(C(O)=O)c3ccccc3c2)cc4ccccc14	-	-	pamoic (embonic)
-salts:hippuric	whole	carboxylic_acid	OC(=O)CNC(=O)c1ccccc1	-	-	hippuric
-salts:nicotinic	whole	carboxylic_acid	OC(=O)c1cccnc1	-	-	nicotinic
-salts:orotic	whole	carboxylic_acid	OC(=O)C1=CC(=O)NC(=O)N1	-	-	orotic
-salts:pyroglutamic	whole	carboxylic_acid	OC(=O)C1CCC(=O)N1	-	-	pyroglutamic
+salts:hf	whole	mineral_acid	F	-	2	hydrofluoric
+salts:hcl	whole	mineral_acid	Cl	-	1	hydrochloric
+salts:hbr	whole	mineral_acid	Br	-	1	hydrobromic
+salts:hi	whole	mineral_acid	I	-	1	hydroiodic
+salts:h3bo3	whole	mineral_acid	OB(O)O	-	2	boric
+salts:hcn	whole	mineral_acid	C#N	-	2	hydrocyanic
+salts:hno3	whole	mineral_acid	O[N+](=O)[O-]	-	1	nitric
+salts:hno2	whole	mineral_acid	ON=O	-	2	nitrous
+salts:h3po4	whole	mineral_acid	OP(O)(O)=O	-	2	phosphoric
+salts:h3po3	whole	mineral_acid	OP(O)O	-	2	phosphorous, drawn as P(OH)3
+salts:phosphonic	whole	mineral_acid	O=[PH](O)O	-	2	phosphorous, drawn as HP(O)(OH)2 after groups:96
+salts:dimethyl-phosphate	whole	mineral_acid	COP(O)(=O)OC	-	2	dimethyl phosphate
+salts:h2so4	whole	mineral_acid	OS(O)(=O)=O	-	1	sulfuric
+salts:h2so3	whole	mineral_acid	OS(O)=O	-	2	sulfurous
+salts:sulfamic	whole	mineral_acid	NS(O)(=O)=O	-	2	sulfamic
+salts:mesylic	whole	sulfonic_acid	CS(O)(=O)=O	-	1	methanesulfonic
+salts:triflic	whole	sulfonic_acid	OS(=O)(=O)C(F)(F)F	-	1	trifluoromethanesulfonic
+salts:tosylic	whole	sulfonic_acid	CC1=CC=C(C=C1)S(O)(=O)=O	-	1	p-toluenesulfonic
+salts:h2co3	whole	mineral_acid	OC(O)=O	-	2	carbonic
+salts:formic	whole	short_carboxylic_acid	OC=O	-	2	formic
+salts:acetic	whole	short_carboxylic_acid	CC(O)=O	-	2	acetic
+salts:tfa	whole	short_carboxylic_acid	OC(=O)C(F)(F)F	-	2	trifluoroacetic
+salts:tca	whole	short_carboxylic_acid	OC(=O)C(Cl)(Cl)Cl	-	2	trichloroacetic
+salts:glycolic	whole	short_carboxylic_acid	OCC(O)=O	-	2	glycolic
+salts:lactic	whole	carboxylic_acid	CC(O)C(O)=O	-	2	lactic
+salts:oxalic	whole	short_carboxylic_acid	OC(=O)C(O)=O	-	2	oxalic
+salts:dichloroacetic	whole	short_carboxylic_acid	OC(=O)C(Cl)Cl	-	2	dichloroacetic
+salts:maleic	whole	carboxylic_acid	OC(=O)C=CC(O)=O	-	2	maleic and fumaric -- one row, the key being taken with stereo disabled
+salts:tartaric	whole	carboxylic_acid	OC(C(O)C(O)=O)C(O)=O	-	2	tartaric, any stereoisomer, for the same reason
+salts:hclo4	whole	mineral_acid	O[Cl](=O)(=O)=O	-	1	perchloric
+salts:citric	whole	carboxylic_acid	OC(=O)CC(O)(CC(O)=O)C(O)=O	-	2	citric
+salts:succinic	whole	carboxylic_acid	OC(=O)CCC(O)=O	-	2	succinic
+salts:malic	whole	carboxylic_acid	OC(CC(O)=O)C(O)=O	-	2	malic, any stereoisomer
+salts:malonic	whole	carboxylic_acid	OC(=O)CC(O)=O	-	2	malonic
+salts:glutaric	whole	carboxylic_acid	OC(=O)CCCC(O)=O	-	2	glutaric
+salts:adipic	whole	carboxylic_acid	OC(=O)CCCCC(O)=O	-	2	adipic
+salts:sebacic	whole	carboxylic_acid	OC(=O)CCCCCCCCC(O)=O	-	2	sebacic
+salts:mucic	whole	carboxylic_acid	OC(=O)C(O)C(O)C(O)C(O)C(O)=O	-	2	galactaric (mucic)
+salts:gluconic	whole	carboxylic_acid	OCC(O)C(O)C(O)C(O)C(O)=O	-	2	gluconic
+salts:ascorbic	whole	carboxylic_acid	OCC(O)C1OC(=O)C(O)=C1O	-	2	ascorbic
+salts:mandelic	whole	carboxylic_acid	OC(c1ccccc1)C(O)=O	-	2	mandelic
+salts:benzoic	whole	aromatic_acid	OC(=O)c1ccccc1	-	2	benzoic
+salts:salicylic	whole	aromatic_acid	OC(=O)c1ccccc1O	-	2	salicylic
+salts:gentisic	whole	aromatic_acid	OC(=O)c1cc(O)ccc1O	-	2	gentisic
+salts:xinafoic	whole	aromatic_acid	OC(=O)c1c(O)ccc2ccccc12	-	2	1-hydroxy-2-naphthoic (xinafoic)
+salts:oxynaphthoic	whole	aromatic_acid	OC(=O)c1cc2ccccc2cc1O	-	2	3-hydroxy-2-naphthoic (beta-oxynaphthoic, BON).  Same formula as `salts:xinafoic` and a different constitution, so the key mechanism keeps them apart and both are needed
+salts:pamoic	whole	aromatic_acid	OC(=O)c1c(O)c(Cc2c(O)c(C(O)=O)c3ccccc3c2)cc4ccccc14	-	2	pamoic (embonic)
+salts:hippuric	whole	carboxylic_acid	OC(=O)CNC(=O)c1ccccc1	-	2	hippuric
+salts:nicotinic	whole	carboxylic_acid	OC(=O)c1cccnc1	-	2	nicotinic
+salts:orotic	whole	carboxylic_acid	OC(=O)C1=CC(=O)NC(=O)N1	-	2	orotic
+salts:pyroglutamic	whole	carboxylic_acid	OC(=O)C1CCC(=O)N1	-	2	pyroglutamic
 salts:aspartic	whole	amino_acid	OC(=O)CC(N)C(O)=O	-	-	aspartic
 salts:glutamic	whole	amino_acid	OC(=O)CCC(N)C(O)=O	-	-	glutamic
-salts:lauric	whole	fatty_acid	CCCCCCCCCCCC(O)=O	-	-	lauric (dodecanoic)
-salts:palmitic	whole	fatty_acid	CCCCCCCCCCCCCCCC(O)=O	-	-	palmitic (hexadecanoic)
-salts:stearic	whole	fatty_acid	CCCCCCCCCCCCCCCCCC(O)=O	-	-	stearic (octadecanoic)
-salts:oleic	whole	fatty_acid	CCCCCCCCC=CCCCCCCCC(O)=O	-	-	oleic
-salts:besylic	whole	sulfonic_acid	OS(=O)(=O)c1ccccc1	-	-	benzenesulfonic (besylic)
-salts:esylic	whole	sulfonic_acid	CCS(O)(=O)=O	-	-	ethanesulfonic (esylic)
-salts:napsylic	whole	sulfonic_acid	OS(=O)(=O)c1ccc2ccccc2c1	-	-	naphthalene-2-sulfonic (napsylic)
-salts:camsylic	whole	sulfonic_acid	CC1(C)C2CCC1(CS(O)(=O)=O)C(=O)C2	-	-	camphor-10-sulfonic (camsylic)
-salts:isethionic	whole	sulfonic_acid	OCCS(O)(=O)=O	-	-	2-hydroxyethanesulfonic (isethionic)
-salts:edisylic	whole	sulfonic_acid	OS(=O)(=O)CCS(O)(=O)=O	-	-	1,2-ethanedisulfonic (edisylic)
-salts:cyclamic	whole	sulfonic_acid	OS(=O)(=O)NC1CCCCC1	-	-	cyclohexylsulfamic (cyclamic)
-salts:thiocyanic	whole	mineral_acid	SC#N	-	-	thiocyanic
+salts:lauric	whole	fatty_acid	CCCCCCCCCCCC(O)=O	-	2	lauric (dodecanoic)
+salts:palmitic	whole	fatty_acid	CCCCCCCCCCCCCCCC(O)=O	-	2	palmitic (hexadecanoic)
+salts:stearic	whole	fatty_acid	CCCCCCCCCCCCCCCCCC(O)=O	-	2	stearic (octadecanoic)
+salts:oleic	whole	fatty_acid	CCCCCCCCC=CCCCCCCCC(O)=O	-	2	oleic
+salts:besylic	whole	sulfonic_acid	OS(=O)(=O)c1ccccc1	-	1	benzenesulfonic (besylic)
+salts:esylic	whole	sulfonic_acid	CCS(O)(=O)=O	-	1	ethanesulfonic (esylic)
+salts:napsylic	whole	sulfonic_acid	OS(=O)(=O)c1ccc2ccccc2c1	-	1	naphthalene-2-sulfonic (napsylic)
+salts:camsylic	whole	sulfonic_acid	CC1(C)C2CCC1(CS(O)(=O)=O)C(=O)C2	-	1	camphor-10-sulfonic (camsylic)
+salts:isethionic	whole	sulfonic_acid	OCCS(O)(=O)=O	-	1	2-hydroxyethanesulfonic (isethionic)
+salts:edisylic	whole	sulfonic_acid	OS(=O)(=O)CCS(O)(=O)=O	-	1	1,2-ethanedisulfonic (edisylic)
+salts:cyclamic	whole	sulfonic_acid	OS(=O)(=O)NC1CCCCC1	-	2	cyclohexylsulfamic (cyclamic)
+salts:thiocyanic	whole	mineral_acid	SC#N	-	2	thiocyanic
 # --- species: the bases --------------------------------------------------------------------------- #
 salts:ammonia	whole	amine_base	N	-	-	ammonia, which the cation rows do not reach: `[M]` is 93 metals and nitrogen is not one
 salts:diethylamine	whole	amine_base	CCNCC	-	-	diethylamine
@@ -177,7 +175,7 @@ salts:procaine	whole	amine_base	CCN(CC)CCOC(=O)c1ccc(N)cc1	-	-	procaine
 salts:arginine	whole	amino_acid	NC(CCCNC(N)=N)C(O)=O	-	-	arginine, any stereoisomer
 salts:lysine	whole	amino_acid	NCCCCC(N)C(O)=O	-	-	lysine, any stereoisomer
 # --- species: the solvents ------------------------------------------------------------------------ #
-salts:water	whole	water	O	-	-	water of crystallization
+salts:water	whole	water	O	-	3	water of crystallization
 salts:methanol	whole	alcohol	CO	-	-	methanol
 salts:ethanol	whole	alcohol	CCO	-	-	ethanol
 salts:isopropanol	whole	alcohol	CC(C)O	-	-	2-propanol

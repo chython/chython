@@ -34,4 +34,5 @@ acids:alkoxide	base	[O,S,Se;D1;z1;-:1]-[C,N]	[O-]c1ccccc1	alkoxide, phenolate, t
 acids:nitrate	base	[O;D1;z1;-:1]-[N+](-[O-])=O	[O-][N+](=O)[O-]	nitrate, drawn charge-separated as standardize() leaves it.  Both oxygens match; the second is refused by the overshoot guard, not by this row
 acids:amide	base	[N;D1,D2;z1;-:1]	CC(=O)[NH-]	amide, imide, sulfonamide and dialkylamide anions
 acids:halide	base	[F,Cl,Br,I;D0;-:1]	[Cl-]	a lone halide ion, the counterion of a hydrohalide salt
+acids:cyanide	base	[C;D1;-:1]#[N;D1]	[C-]#N	free cyanide accepts a proton at carbon. Exclude coordination at either end in _protomers.py
 acids:hydroxide	base	[O,S,Se;D0;-:1]	[OH-]	hydroxide, hydrosulfide and their Se analogue, as a lone ion

@@ -77,6 +77,9 @@ def _candidates(molecule: MoleculeContainer, role: str, positions: dict[int, int
             # [N-] beside [N+]#X matches the degree and bond orders of an amide anion.
             if role == 'base' and _dipolar_nitrogen(molecule, n):
                 continue
+            # SMARTS D1 ignores coordination. A cyanide ligand can bind through either end.
+            if row.id == 'acids:cyanide' and any(molecule.degree_of(i) != 1 for i in mapping.values()):
+                continue
             out.setdefault(n, row)
     return {n: out[n] for n in sorted(out, key=positions.__getitem__)}
 

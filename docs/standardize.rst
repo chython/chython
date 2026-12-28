@@ -665,8 +665,8 @@ the metal. The zinc record is stored as drawn and ``decompose_salts()`` tags it 
 population stays countable. A covalent ``CC(=O)O[Na]`` stays covalent — a missing charge is a drawing error
 and this stage repairs errors, while a metal–oxygen bond is a representation choice ``split_salts()`` owns.
 
-**Water and an alcohol are sites only for an s-block metal.** Neither is an acid and the table calls
-neither one: they are its ``metal_protic`` class, which joins the acidity ladder only when every free metal
+**The free metal stage considers water and alcohols only for s-block metals.** These sites belong
+to the ``metal_protic`` class, which joins the acidity ladder only when every free metal
 in the record is group 1 or group 2 and none is beryllium. So ``CCO.[Na]`` is sodium ethoxide, ``O.[Na]``
 is sodium hydroxide, and ``CCO.[Zn]`` is left as drawn. Their rung is 6, below every acid, which is what
 spends a single metal on the acid when one record holds both:
@@ -882,10 +882,15 @@ The negative nitrogen of an azide or nitrile imine belongs to the charge-separat
 It cannot take an ammonium proton as an amide anion would. A protonated imine can still
 donate its own hydrogen to an adjacent anionic nitrogen.
 
+Free cyanide accepts a proton at carbon. This gives ``[C-]#N`` and ``C#N`` the same
+normalized salt key. A cyanide ligand coordinated through carbon or nitrogen stays charged.
+
 .. testcode::
 
     m = smiles('[NH3+]CC#[N+][N-]C.[Cl-]')
     assert m.neutralize() and m == smiles('NCC#[N+][N-]C.Cl')
+    m = smiles('[NH4+].[C-]#N')
+    assert m.neutralize() and m == smiles('N.C#N')
 
 The sites are ``chython/chemistry/tables/acids.tsv``, whose ``h`` primitive reads implicit hydrogens —
 call ``implicify_hydrogens()`` first on a molecule that carries hydrogen atoms. Whether the neutral form
@@ -1197,15 +1202,16 @@ valence collection, and one that does not refuses the whole path — nothing is 
 Salts
 -----
 
-Two passes read ``chython/chemistry/tables/salts.tsv``, and both act on all 93 metals the core's ``[M]``
-accepts. One edits and one reports; **neither deletes a component**.
+Three explicit passes read ``chython/chemistry/tables/salts.tsv``. Each preserves all atoms
+in the drawing.
 
-===================== ============================================================= ====================
-pass                  does                                                          returns
-===================== ============================================================= ====================
-``split_salts()``     cuts the ionic bond, moving the charge onto the two ends       ``bool``
-``decompose_salts()`` reads the record as one featurized row per component           ``SaltComposition``
-===================== ============================================================= ====================
+======================== =========================================================== ====================
+pass                     does                                                        returns
+======================== =========================================================== ====================
+``split_salts()``        cuts ionic bonds and moves the charge onto the two ends     ``bool``
+``fix_salt_charges()``   supplies missing anionic charges for permanent cations      ``bool``
+``decompose_salts()``    reports each component and its role on a normalized copy    ``SaltComposition``
+======================== =========================================================== ====================
 
 .. testcode::
 
@@ -1216,7 +1222,9 @@ pass                  does                                                      
 
     True C(C)([O-])=O.[Na+]
 
-Both passes are explicit. To remove stabilizers from a copy of the input drawing, use
+The free metal stage above runs during ``standardize()``. For a permanent cation drawn beside
+a neutral acid or water, call ``fix_salt_charges()`` explicitly before decomposition.
+To remove stabilizers from a copy of the input drawing, use
 ``mol.decompose_salts().without_stabilizers()``. See :doc:`salts` for component selection,
 counter-ions and normalized comparison keys.
 

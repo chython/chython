@@ -85,7 +85,7 @@ def test_valence_electrons_is_zero_for_the_r_marker_and_the_f_block():
 
 
 def test_valence_electrons_separates_the_s_and_p_block_metals():
-    # the `<= 3` test fix_salt_charges() rests on: Na 1, Ca 2, Al 3, and Fe 8 above the line
+    # The metal charge stage uses the <= 3 test. Na 1, Ca 2 and Al 3 qualify, Fe 8 does not.
     for spelling, expected in (('[Na]', 1), ('[Ca]', 2), ('[Al]', 3), ('[Fe]', 8)):
         mol = smiles(spelling)
         assert mol.atom(next(iter(mol))).valence_electrons == expected, spelling
