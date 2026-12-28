@@ -1216,9 +1216,9 @@ pass                  does                                                      
 
     True C(C)([O-])=O.[Na+]
 
-Neither is a ``canonicalize()`` stage: which half of a salt is the compound is a claim about a collection
-rather than a fact about a molecule. :doc:`salts` is the chapter — the table, the roles a component plays,
-the tags a record carries, and how the rows key one compound across sources.
+Both passes are explicit. To remove stabilizers from a copy of the input drawing, use
+``mol.decompose_salts().without_stabilizers()``. See :doc:`salts` for component selection,
+counter-ions and normalized comparison keys.
 
 
 Stereo and Isotopes

@@ -26,15 +26,17 @@ from collections.abc import Sequence
 from importlib.resources import files
 from typing import Any, NamedTuple
 from ._smarts import compile_smarts
-from ..core import QueryContainer, read_smarts, read_smiles
+from ..core import MoleculeContainer, QueryContainer, read_smarts, read_smiles
 
 
-__all__ = ['ACID_ROLES', 'AbbreviationRow', 'AcidRow', 'AuditCode', 'CRIPPEN_CATCH_ALLS',
+__all__ = ['ACID_CLASSES', 'ACID_ROLES', 'AbbreviationRow', 'AcidRow', 'AuditCode',
+           'BASE_CLASSES', 'CATION_CLASSES', 'CRIPPEN_CATCH_ALLS',
            'CRIPPEN_ROLES', 'CRIPPEN_TYPES', 'CrippenRow', 'Endpoint', 'HBOND_ROLES', 'HBondRow',
            'MACCS_KINDS', 'MACCS_PREDICATES', 'MACCS_UNSET_KEYS',
            'MaccsRow', 'PHARMACOPHORE_ROLES', 'PharmacophoreRow', 'QedAlertRow',
            'RESONANCE_ROLES', 'ROTATABLE_ROLES', 'Rule',
-           'RotatableRow', 'SALT_CLASSES', 'SALT_MATCHES', 'SaltRow', 'SybylType', 'TPSA_CLASSES',
+           'RotatableRow', 'SALT_CLASSES', 'SALT_MATCHES', 'SOLVATE_CLASSES', 'SOLVENT_CLASSES',
+           'SaltRow', 'SybylType', 'TPSA_CLASSES',
            'TpsaRow',
            'abbreviation_row', 'abbreviations_by_label', 'abbreviations_rows',
            'acids_rules', 'acids_rules_by_role', 'acids_table_text',
@@ -301,12 +303,19 @@ def resonance_table_text() -> str:
 #: The closed match vocabulary.  Two mechanisms and no third.
 SALT_MATCHES = ('embed', 'whole')
 
+ACID_CLASSES = ('mineral_acid', 'sulfonic_acid', 'short_carboxylic_acid', 'carboxylic_acid',
+                'aromatic_acid', 'fatty_acid')
+BASE_CLASSES = ('amino_acid', 'amine_base')
+# Water is already in DEFAULT_STABILIZER_CLASSES. Add SOLVENT_CLASSES to include organic solvents.
+SOLVENT_CLASSES = ('alcohol', 'hydrocarbon', 'halo_solvent', 'aprotic_solvent')
+SOLVATE_CLASSES = ('water',) + SOLVENT_CLASSES
+# Component classes for reporting cations, including amines in their neutralized form.
+CATION_CLASSES = ('metal_cation', 'amine_base', 'quaternary_ammonium')
+
 #: The closed class vocabulary.  A row naming anything else is a load-time error, because a class the
 #: passes never ask for is a row that silently does nothing.
 SALT_CLASSES = ('metal_cation', 'charge_acceptor', 'protic_acid', 'metal_protic',
-                'mineral_acid', 'sulfonic_acid', 'short_carboxylic_acid', 'carboxylic_acid',
-                'aromatic_acid', 'fatty_acid', 'amino_acid', 'amine_base', 'quaternary_ammonium',
-                'water', 'alcohol', 'hydrocarbon', 'halo_solvent', 'aprotic_solvent')
+                *ACID_CLASSES, *BASE_CLASSES, 'quaternary_ammonium', *SOLVATE_CLASSES)
 
 #: Which classes are matched by embedding.  Pinned here rather than trusted from the row so a typo in
 #: `match` is a load-time error instead of a row that never fires.
@@ -322,7 +331,7 @@ class SaltRow(NamedTuple):
 
     Exactly one of `query` (an `embed` row) and `key` (a `whole` row) is set.  `anchor` is the stable id
     of the query atom mapped `:1` -- the subject, since a row may name a whole neighbourhood.  `key` is
-    `format(species, '!s')`, the stereo-free canonical SMILES a species row is matched by.  `charges` is
+    `format(species, '!x!s')`, the canonical SMILES without stereo or a CXSMILES tail.  `charges` is
     the set of charges a cation may end up with, `metal_cation` only.  `order` is the acidity rung on one
     scale over `protic_acid` and `metal_protic`, low being more acidic; equal values are tied.
     `heavy_atoms` is the species' atom count, `0` for an `embed` row -- a size judgement the caller would
@@ -344,10 +353,12 @@ class SaltRow(NamedTuple):
 _SALTS_CACHE: dict[str, object] = {}
 
 
-def _compile_salts() -> tuple[SaltRow, ...]:
-    # deferred only to keep the module import cheap; still `chython.core`, not a layering exception.
-    from ..core import read_smiles
+def _species_key(component: MoleculeContainer) -> str:
+    """Constitution of a normalized salt component or an aromaticized species from the table."""
+    return format(component, '!x!s')
 
+
+def _compile_salts() -> tuple[SaltRow, ...]:
     out = []
     seen = set()
     for row in read_table('salts.tsv'):
@@ -381,7 +392,7 @@ def _compile_salts() -> tuple[SaltRow, ...]:
         else:
             species = read_smiles(row['pattern'])
             species.thiele()
-            key = format(species, '!s')
+            key = _species_key(species)
             heavy_atoms = len(species)
 
         if row['charges'] == '-':
@@ -437,7 +448,7 @@ def salts_rows_by_klass() -> dict[str, tuple[SaltRow, ...]]:
 
 
 def salts_species_keys() -> dict[str, SaltRow]:
-    """The `whole` rows keyed by `format(species, '!s')`.
+    """The `whole` rows keyed by `format(species, '!x!s')`.
 
     One dict lookup per component is the whole match: the key is a stereo-free canonical SMILES, so a
     component either IS a tabulated species or is not, and there is no candidate list to walk.

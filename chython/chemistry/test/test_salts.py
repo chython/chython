@@ -19,15 +19,16 @@
 """`split_salts`, `decompose_salts` and the table behind them.
 
 `split_salts` acts on all 93 `[M]` metals, kept safe by an all-or-nothing test per cation atom, so the
-refusals matter as much as the splits.  `decompose_salts` returns one `ComponentRow` per component: a
-stabilizer is eligible, never leftover -- the guard fires when no parent is a non-lone-metal outside the
-recognized solvents, so water alone answers water and a THF monohydrate reports both as parents.
+refusals matter as much as the splits. `decompose_salts` assigns roles on a normalized copy.
+`without_stabilizers` selects whole components from the original drawing.
 """
+from itertools import permutations
 from pytest import mark, raises
 # `__all__` and not the package object: `from ... import chemistry` would execute the facade, which
 # `test_dependency_direction.py` ratchets against.
-from .. import (ComponentRow, DEFAULT_STABILIZER_CLASSES, __all__ as CHEMISTRY_ALL, decompose_salts,
-                implicify_hydrogens, neutralize, split_salts)
+from .. import (ACID_CLASSES, BASE_CLASSES, CATION_CLASSES, ComponentRow, DEFAULT_STABILIZER_CLASSES,
+                SOLVATE_CLASSES, SOLVENT_CLASSES, __all__ as CHEMISTRY_ALL, component_key,
+                decompose_salts, implicify_hydrogens, neutralize, split_salts)
 from .. import _salts
 from .._tables import (SALT_CLASSES, SALT_MATCHES, salts_rows, salts_rows_by_klass,
                        salts_species_keys, salts_table_text)
@@ -76,7 +77,7 @@ def test_an_alkoxide_drawn_with_the_metal_bonded_splits():
 
 
 def test_the_atom_count_never_changes():
-    """The atom count is a contract of this pass; nothing in this module deletes a component."""
+    """Splitting an ionic bond preserves every atom."""
     for s in ['CC(=O)O[Na]', 'CC(=O)O[Zn]OC(C)=O', '[Al](OC(C)=O)(OC(C)=O)OC(C)=O', '[Na][Cl]']:
         m = smiles(s)
         n = len(m)
@@ -301,8 +302,8 @@ def test_the_salt_surface_is_two_methods():
     for gone in ('split_ionic', 'strip_salts', 'salt_composition'):
         assert not hasattr(mol, gone), f'{gone} still resolves'
         assert gone not in CHEMISTRY_ALL, f'{gone} is still on the package'
-    assert set(_salts.__all__) == {'ComponentRow', 'DEFAULT_STABILIZER_CLASSES',
-                                   'SaltComposition', 'decompose_salts', 'split_salts'}
+    assert set(_salts.__all__) == {'ComponentRow', 'DEFAULT_STABILIZER_CLASSES', 'SaltComposition',
+                                   'component_key', 'decompose_salts', 'split_salts'}
 
 
 def test_two_enantiomers_drawn_together_are_two_parents():
@@ -385,6 +386,132 @@ def test_a_counter_ion_of_an_intrinsic_charge_stays():
     assert [row.species for row in answer.stabilizers] == ['salts:hcl']
 
 
+@mark.parametrize('dry', ['N.Cl', '[NH4+].[Cl-]', '[NH4+].[F-]', '[NH4+].CC(=O)[O-]',
+                         '[NH4+].[NH4+].[O-]S(=O)(=O)[O-]', 'N.N.OS(=O)(=O)O',
+                         'N.CCCCC(=O)O', '[15NH3].Cl', '[2H]N([2H])[2H].Cl',
+                         '[2H][N+]([2H])([2H])[2H].[Cl-]', '[2H][N+]([2H])([2H])[2H].[B-](F)(F)(F)F'])
+def test_ammonium_hydrates_keep_the_acid_before_and_after_neutralization(dry):
+    mol = smiles(dry + '.O.O')
+    salt = smiles(dry)
+    for canonical in (False, True):
+        if canonical:
+            mol.canonicalize()
+            salt.canonicalize()
+        answer = mol.decompose_salts(classes=DEFAULT_STABILIZER_CLASSES + BASE_CLASSES)
+        assert {'ammonium_salt', 'hydrate'} <= answer.tags
+        assert not {'ambiguous_salt', 'stabilizer_only'} & answer.tags
+        assert any(row.is_ammonia and row.heavy_atoms == 1 for row in answer.parents)
+        assert answer.equivalents_by_species() == {'salts:water': 2}
+        assert answer.without_stabilizers() == salt
+        assert not salt.decompose_salts().stabilizers
+
+
+@mark.parametrize('record', ['N.O', 'N.CO', 'N.C1CCOC1', '[NH4+].[OH-]'])
+def test_ammonia_in_solvent_has_no_salt_to_dry(record):
+    mol = smiles(record)
+    answer = mol.decompose_salts(classes=DEFAULT_STABILIZER_CLASSES + SOLVENT_CLASSES)
+    assert 'ammonium_salt' not in answer.tags and 'stabilizer_only' in answer.tags
+    assert not answer.stabilizers and answer.without_stabilizers() == mol
+
+
+@mark.parametrize('cation', ['[NH4+]', '[2H][N+]([2H])([2H])[2H]'])
+def test_charged_hydroxide_or_alkoxide_cannot_leave_ammonium_unbalanced(cation):
+    for anion in ('[OH-]', 'CC[O-]'):
+        dry = f'{cation}.{anion}.CCN'
+        answer = smiles(dry + '.O').decompose_salts(classes=DEFAULT_STABILIZER_CLASSES + SOLVENT_CLASSES)
+        assert 'ammonium_salt' not in answer.tags
+        assert answer.equivalents_by_species() == {'salts:water': 1}
+        assert answer.without_stabilizers() == smiles(dry)
+
+
+def test_ammonia_does_not_claim_an_anion_already_balancing_a_metal():
+    for record in ('N.[Na+].[Cl-]', 'N.[K+].CC[B-](F)(F)F'):
+        answer = smiles(record).decompose_salts()
+        assert 'ammonium_salt' not in answer.tags
+    assert 'ammonium_salt' in smiles('[NH4+].[B-](F)(F)(F)F').decompose_salts().tags
+
+
+def test_ammonium_and_sodium_chloride_each_keep_one_chloride():
+    for cation in ('[NH4+]', '[2H][N+]([2H])([2H])[2H]'):
+        dry = f'{cation}.[Cl-].[Na+].[Cl-]'
+        answer = smiles(dry + '.O').decompose_salts()
+        assert {'ammonium_salt', 'metal_salt'} <= answer.tags
+        assert 'ambiguous_salt' not in answer.tags
+        assert answer.without_stabilizers() == smiles(dry)
+
+
+def test_amines_and_atomic_nitrogen_are_not_ammonia():
+    for record in ('CN.Cl', 'C[NH3+].[Cl-]', 'NN.Cl', 'NO.Cl', '[N].Cl', 'C[N+](C)(C)C.[Cl-]'):
+        answer = smiles(record).decompose_salts()
+        assert not any(row.is_ammonia for row in answer.components)
+        assert 'ammonium_salt' not in answer.tags
+
+
+@mark.parametrize('record', ['N.Cl.Cl.O', '[NH4+].[Cl-].Cl.O', 'N.NCC(=O)O.Cl.O', 'N.N.NCC(=O)O.Cl.O'])
+def test_competing_ammonium_counter_ions_are_ambiguous(record):
+    answer = smiles(record).decompose_salts()
+    assert {'ammonium_salt', 'ambiguous_salt'} <= answer.tags
+    assert [row.klass for row in answer.stabilizers] == ['water']
+
+
+def test_two_equivalents_of_an_ammonium_salt_do_not_compete():
+    for acid in ('Cl', 'C#N', 'NCC(=O)O'):
+        answer = smiles(f'N.N.{acid}.{acid}.O').decompose_salts()
+        assert 'ammonium_salt' in answer.tags and 'ambiguous_salt' not in answer.tags
+        assert answer.equivalents_by_species() == {'salts:water': 1}
+
+
+def test_a_metal_salt_beside_a_removable_acid_is_ambiguous():
+    mol = smiles('CCN.Cl.[Na+].[Cl-].O')
+    answer = mol.decompose_salts()
+    assert {'metal_salt', 'ambiguous_salt', 'hydrate'} <= answer.tags
+    assert answer.equivalents_by_species() == {'salts:hcl': 1, 'salts:water': 1}
+    assert 'ambiguous_salt' not in mol.decompose_salts(classes=()).tags
+    dry = smiles('CCN.Cl.[Na+].[Cl-]')
+    assert 'ambiguous_salt' not in dry.decompose_salts(classes=('water',)).tags
+    for record in ('[Na+].[Cl-].O', 'CCN.Cl.O', 'CC(=O)O[Na].O', 'N.Cl.C1COCCO1'):
+        assert 'ambiguous_salt' not in smiles(record).decompose_salts().tags
+
+
+@mark.parametrize('record, species', [('CCN.Cl.CCN(CC)CC', 'salts:hcl'), ('CCN.[Li]Cl.O', 'salts:water'),
+                                      ('CCN.N.Cl.O', 'salts:water'), ('CCN.[Na+].[Cl-].CCO', 'salts:ethanol')])
+def test_a_stabilizer_with_competing_parents_is_ambiguous(record, species):
+    mol = smiles(record)
+    answer = mol.decompose_salts(classes=DEFAULT_STABILIZER_CLASSES + SOLVENT_CLASSES)
+    assert 'ambiguous_salt' in answer.tags
+    assert answer.equivalents_by_species() == {species: 1}
+    assert 'ambiguous_salt' not in mol.decompose_salts(classes=()).tags
+
+
+def test_a_counter_ion_or_unselected_solvent_is_not_a_competing_parent():
+    for record in ('C[N+](C)(C)C.[Cl-].Cl.O', 'CCN.Cl.CCO', '[Na+].[Cl-].CCO.O', 'N.Cl.O.CCO',
+                   '[Mg+2].[Cl-].[Cl-].O', 'CC(=O)O.[Na].O', '[Na+].[Cl-].[Na+].[Cl-].O'):
+        assert 'ambiguous_salt' not in smiles(record).decompose_salts().tags, record
+
+
+@mark.parametrize('record, organic', [('CC[Mg]Cl.C1CCOC1', True), ('N[Pt](N)(Cl)Cl.ClCCl', False),
+                                     ('[Fe]~N(C)(C)C.O', False)])
+def test_metal_complex_means_a_metal_still_bonded_after_splitting(record, organic):
+    answer = smiles(record).decompose_salts(classes=DEFAULT_STABILIZER_CLASSES + SOLVENT_CLASSES)
+    assert 'metal_complex' in answer.tags and 'metal_salt' not in answer.tags
+    metal, = answer.parents
+    assert metal.is_metal_complex and not metal.is_lone_metal
+    assert metal.is_organometallic is organic
+
+
+def test_a_split_metal_and_a_borate_are_not_complexes():
+    for record in ('CC(=O)O[Pd]OC(C)=O.O', '[K+].CC[B-](F)(F)F', '[Na]Cl'):
+        answer = smiles(record).decompose_salts()
+        assert any(row.is_lone_metal for row in answer.parents)
+        assert not any(row.is_metal_complex for row in answer.components)
+        assert 'metal_complex' not in answer.tags
+
+
+def test_radical_metals_are_recognized_even_when_the_cation_query_excludes_them():
+    assert smiles('[Na] |^1:0|').decompose_salts().parents[0].is_lone_metal
+    assert smiles('[Na]~N |^1:0|').decompose_salts().parents[0].is_metal_complex
+
+
 #: A lone metal states no charge when it is drawn neutral, and one the drawing does not account for when the
 #: record's drawn charges do not balance either way; the anion it belongs to is then on counter-ion duty and
 #: never leftover -- with a third component present, the guard is not what saves it.  Water is on no duty: it
@@ -465,6 +592,47 @@ def test_classes_and_max_atoms_and_discardable_widen_the_split():
     assert [row.species for row in named.stabilizers] == ['salts:benzene']
 
 
+def test_discardable_uses_the_same_normalization_as_the_probe():
+    record = smiles('CCN.CCCO.C(O)CC')
+    for selector in ('CCCO', 'C(O)CC', '[H]OCCC', 'CCC[OH:7]'):
+        answer = record.decompose_salts(discardable=(selector,))
+        assert [row.key for row in answer.stabilizers] == ['C(O)CC'] * 2
+        assert not answer.equivalents_by_species()
+        assert answer.equivalents_by_species(include_untabulated=True) == {'C(O)CC': 2}
+        assert answer.without_stabilizers() == smiles('CCN')
+    assert not record.decompose_salts(discardable=('CCCO',), max_atoms=3).stabilizers
+    for selector in ('mineral_acid', 'salts:hcl', '[Cl-]', 'Cl'):
+        answer = smiles('CCN.Cl').decompose_salts(classes=(), discardable=(selector,))
+        assert answer.equivalents_by_species() == {'salts:hcl': 1}
+
+
+def test_component_key_ignores_stereo_and_cxsmiles_and_preserves_isotopes():
+    source = smiles('[CH3:2][C@H](N)C(=O)[O-] |&1:1|')
+    before = str(source)
+    assert component_key(source) == component_key('C[C@@H](N)C(=O)O')
+    assert str(source) == before and int(source) == -1
+    assert component_key('C1=CC=CC=C1C') == component_key('Cc1ccccc1')
+    assert component_key('O |$water$|') == 'O' != component_key('[2H]O[2H]')
+
+
+def test_an_isotopic_hydrogen_does_not_count_towards_max_atoms():
+    answer = smiles('CCN.[2H]O[2H]').decompose_salts(discardable='[2H]O[2H]', max_atoms=1)
+    water, = answer.stabilizers
+    assert water.heavy_atoms == 1
+    assert answer.without_stabilizers() == smiles('CCN')
+
+
+@mark.parametrize('item', ['salts:missing', 'wrong_class', '', 'C.C', 'CCO[Na]', 'C>>C', 'CCCO extra'])
+def test_invalid_discardable_selectors_fail_at_the_boundary(item):
+    with raises(ValueError, match='discardable'):
+        smiles('CCN.O').decompose_salts(discardable=(item,))
+
+
+def test_discardable_requires_string_selectors():
+    with raises(TypeError, match='discardable'):
+        smiles('CCN.O').decompose_salts(discardable=(123,))
+
+
 def test_equivalents_counts_repeated_components():
     answer = smiles('CCN.Cl.Cl').decompose_salts()
     assert {row.equivalents for row in answer.stabilizers} == {2}
@@ -480,6 +648,13 @@ def test_equivalents_counts_by_role_not_just_by_structure():
     answer = smiles('C[N+](C)(C)C.[Cl-].Cl').decompose_salts()
     assert answer.equivalents_by_species() == {'salts:hcl': 1}
     assert any(row.species == 'salts:hcl' and row.role == 'parent' for row in answer.components)
+
+
+def test_counter_ion_selection_is_independent_of_component_order():
+    for order in permutations(('C[N+](C)(C)C', '[Cl-]', 'Cl', 'O')):
+        answer = smiles('.'.join(order)).decompose_salts()
+        assert answer.equivalents_by_species() == {'salts:hcl': 1, 'salts:water': 1}
+        assert answer.without_stabilizers() == smiles('C[N+](C)(C)C.[Cl-]')
 
 
 def test_the_record_charges_are_both_reported():
@@ -555,6 +730,23 @@ def test_every_row_of_the_table_round_trips_through_its_own_key():
         probe = smiles(row.pattern)
         probe.thiele()
         assert salts_species_keys()[format(probe, '!s')].id == row.id, row.id
+        assert component_key(row.pattern) == component_key(probe) == row.key
+
+
+@mark.parametrize('acid, species', [('B(O)(O)O', 'salts:h3bo3'), ('C#N', 'salts:hcn'),
+                                    ('ClC(C(O)=O)(Cl)Cl', 'salts:tca'), ('NS(=O)(O)=O', 'salts:sulfamic'),
+                                    ('O=S(O)O', 'salts:h2so3'), ('OP(O)O', 'salts:h3po3'),
+                                    ('O=[PH](O)O', 'salts:phosphonic')])
+def test_simple_acids_are_tabulated_and_obey_counter_ion_duty(acid, species):
+    acid_key = component_key(acid)
+    assert salts_species_keys()[acid_key].id == species
+    mol = smiles(f'CCN.{acid}')
+    stabilizer, = mol.decompose_salts().stabilizers
+    assert (stabilizer.key, stabilizer.species) == (acid_key, species)
+    mol.canonicalize()
+    assert mol.decompose_salts().without_stabilizers() == smiles('CCN')
+    for cation in ('N', '[Na]'):
+        assert not smiles(f'{cation}.{acid}.CCBr').decompose_salts().stabilizers
 
 
 def test_pyridine_is_tabulated_as_an_amine_base_not_a_solvent():
@@ -651,13 +843,35 @@ def test_classes_are_grouped_and_none_is_missing():
 
 
 def test_the_class_census_matches_the_table():
-    expected = {'mineral_acid': 12, 'sulfonic_acid': 10, 'short_carboxylic_acid': 6,
+    expected = {'mineral_acid': 18, 'sulfonic_acid': 10, 'short_carboxylic_acid': 7,
                 'carboxylic_acid': 18, 'aromatic_acid': 6, 'fatty_acid': 4, 'amino_acid': 4,
                 'amine_base': 20, 'quaternary_ammonium': 1, 'water': 1, 'alcohol': 5,
                 'hydrocarbon': 6, 'halo_solvent': 3, 'aprotic_solvent': 14}
     grouped = salts_rows_by_klass()
     assert {k: len(grouped[k]) for k in expected} == expected
-    assert sum(expected.values()) == 110
+    assert sum(expected.values()) == 117
+
+
+def test_class_groups_cover_the_component_vocabulary():
+    assert not set(SOLVENT_CLASSES) & set(DEFAULT_STABILIZER_CLASSES)
+    assert SOLVATE_CLASSES == ('water',) + SOLVENT_CLASSES
+    assert set(ACID_CLASSES + BASE_CLASSES + SOLVATE_CLASSES + ('quaternary_ammonium',)) == \
+        {row.klass for row in salts_rows() if row.match == 'whole'}
+    assert set(CATION_CLASSES) == {'metal_cation', 'amine_base', 'quaternary_ammonium'}
+
+
+def test_tabulated_acids_pair_with_ammonia_and_solvates_can_leave_an_amine():
+    wide = DEFAULT_STABILIZER_CLASSES + SOLVENT_CLASSES
+    for row in salts_rows():
+        if row.klass in ACID_CLASSES:
+            answer = smiles(f'N.{row.pattern}.O').decompose_salts(classes=wide)
+            assert 'ammonium_salt' in answer.tags and 'ambiguous_salt' not in answer.tags, row.id
+            assert answer.equivalents_by_species() == {'salts:water': 1}, row.id
+            assert answer.without_stabilizers() == smiles(f'N.{row.pattern}'), row.id
+        elif row.klass in SOLVATE_CLASSES:
+            answer = smiles(f'CCN.{row.pattern}').decompose_salts(classes=wide)
+            assert answer.equivalents_by_species() == {row.id: 1}, row.id
+            assert answer.without_stabilizers() == smiles('CCN'), row.id
 
 
 def test_only_the_metal_cation_row_carries_charges():
@@ -982,6 +1196,71 @@ def test_compose_unions_two_stereo_parents():
     assert len(answer.parents) == 2                          # or the copy path would carry the test
     assert answer.compose(answer.parents).canonical_bytes == \
         _normalized('C[C@H](N)C(=O)O.C[C@@H](O)c1ccccc1').canonical_bytes
+
+
+# Selecting original drawn components
+
+
+@mark.parametrize('wet, dry', COMPOSABLE + (
+    ('O.CC(=O)O[Na]', 'CC(=O)O[Na]'),
+    ('O.CC(=O)[O-].[Na+]', 'CC(=O)[O-].[Na+]'),
+    ('O.C[N+](C)(C)C.[Cl-].Cl', 'C[N+](C)(C)C.[Cl-]'),
+    ('[H]O[H].[H]NCC.[H]Cl', '[H]NCC'),
+    ('CC[NH3+].[Cl-]', 'CC[NH3+]'),
+))
+def test_without_stabilizers_preserves_the_drawn_form(wet, dry):
+    mol = smiles(wet)
+    answer = mol.decompose_salts()
+    out = answer.without_stabilizers()
+    assert out == smiles(dry)
+    assert mol == smiles(wet) and not mol.log
+    assert out is not mol and out is not answer.drawing
+
+
+def test_without_stabilizers_preserves_atom_identity_stereo_and_coordinates():
+    mol = smiles('O.CC[C@H](C)S(=O)(=O)[O-].[Na+] |&1:3|')
+    mol.remap({n: 11 * n for n in mol})
+    water, *kept = mol
+    with mol.edit() as edit:
+        for n in kept:
+            edit.set_map_number(n, n + 10)
+            edit.set_xy(n, n / 2, -n / 2)
+            edit.set_xyz(n, n, -n, n / 2)
+        edit.set_wedge(44, 33, 1)
+    answer = mol.decompose_salts()
+    out = answer.without_stabilizers()
+    assert out == smiles('CC[C@H](C)S(=O)(=O)[O-].[Na+] |&1:2|')
+    assert list(out) == kept and water in mol
+    assert out.stereo_groups() == mol.stereo_groups() != {}
+    assert out.wedges() == mol.wedges() == [(44, 33, 1)]
+    for n in kept:
+        assert out.map_number_of(n) == n + 10
+        assert out.xy_of(n) == (n / 2, -n / 2)
+        assert out.xyz_of(n) == (n, -n, n / 2)
+
+
+def test_removal_and_stoichiometry_can_select_the_same_classes():
+    mol = smiles('CCN.Cl.Cl.O.O.CCO')
+    answer = mol.decompose_salts(classes=DEFAULT_STABILIZER_CLASSES + SOLVENT_CLASSES)
+    with mol.edit() as edit:
+        edit.delete_atom(1)
+    assert answer.equivalents_by_species(classes=ACID_CLASSES) == {'salts:hcl': 2}
+    assert answer.equivalents_by_species(classes=SOLVATE_CLASSES) == {'salts:water': 2, 'salts:ethanol': 1}
+    assert answer.without_stabilizers(classes=SOLVATE_CLASSES) == smiles('CCN.Cl.Cl')
+    assert answer.without_stabilizers(classes='water') == smiles('CCN.Cl.Cl.CCO')
+    assert answer.without_stabilizers(classes=()) == smiles('CCN.Cl.Cl.O.O.CCO')
+    assert answer.without_stabilizers() == smiles('CCN')
+    assert answer.drawing == smiles('CCN.Cl.Cl.O.O.CCO')
+
+
+def test_without_stabilizers_never_cuts_an_original_bond():
+    # The first chloride balances sodium in canonical order. The other is still bonded in the drawing.
+    mol = smiles('[Cl-].CC[NH3+].[Na]Cl.O')
+    answer = mol.decompose_salts()
+    with raises(ValueError, match='split_salts'):
+        answer.without_stabilizers()
+    assert answer.without_stabilizers(classes=('water',)) == smiles('[Cl-].CC[NH3+].[Na]Cl')
+    assert mol == smiles('[Cl-].CC[NH3+].[Na]Cl.O')
 
 
 # standardize integration

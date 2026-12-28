@@ -1,33 +1,44 @@
 Salts
 =====
 
-A record with several components is the normal case, not the exception: a hydrate, an amine
-hydrochloride, a sodium carboxylate, a solvate a crystallization left behind, and a reagent drawn beside
-the compound it acted on all arrive as one record of several parts. This page is the surface that reads
-them.
+For a hydrate, a solvate or a salt, start with ``mol.decompose_salts()``. It returns a
+``SaltComposition`` with a row for each component, the roles of those components, and tags describing
+the record. The analysis leaves the molecule and its log untouched.
 
-Three entry points, and **none of them deletes a component**:
+================================ ============================================================= =====================
+Call                             Purpose                                                       Returns
+================================ ============================================================= =====================
+``mol.split_salts()``            Cut ionic bonds and move charges in place                      ``bool``
+``r = mol.decompose_salts()``    Identify the components on a normalized copy                  ``SaltComposition``
+``r.without_stabilizers()``      Copy the drawing and remove whole stabilizer components       ``MoleculeContainer``
+``r.compose(rows)``              Combine selected normalized components                        ``MoleculeContainer``
+================================ ============================================================= =====================
 
-=============================== ============================================================ ====================
-surface                         does                                                         returns
-=============================== ============================================================ ====================
-``split_salts()``               cuts the ionic bond, moving the charge onto the two ends      ``bool``
-``decompose_salts()``           reads the record as one featurized row per component          ``SaltComposition``
-``SaltComposition.compose()``   puts a chosen selection back together                        ``MoleculeContainer``
-=============================== ============================================================ ====================
+For example, drying an ammonium chloride hydrate preserves the original ions. The normalized
+components give the same comparison key for both protonation states.
 
-The first edits, the second only reports — it **changes nothing and logs nothing**, the return value
-being the whole report. A fourth surface is not on this page: the charges a salt was drawn without are
-moved by a ``standardize()`` stage, and :doc:`standardize` documents it beside the other stages.
+.. testcode::
+
+    from chython import smiles, component_key, DEFAULT_STABILIZER_CLASSES, SOLVENT_CLASSES
+
+    mol = smiles('[NH4+].[Cl-].O')
+    r = mol.decompose_salts()
+    print(r.without_stabilizers(), r.equivalents_by_species())
+    print(r.compose(r.parents))
+
+.. testoutput::
+
+    [NH4+].[Cl-] {'salts:water': 1}
+    N.Cl
+
+The salt-charge stage of :doc:`standardize` handles missing charges separately.
 
 
 The Table
 ---------
 
-``chython/chemistry/tables/salts.tsv`` holds all of it: 134 rows, of which 110 name a whole species. Two
-columns carry two different questions — ``match`` is *how* a row is recognized, ``klass`` is *what* the
-row is — and a pass selects rows by ``klass`` and never by ``match``, which is what makes a new class
-invisible to a pass that did not name it.
+``chython/chemistry/tables/salts.tsv`` contains atom rules and whole species. The ``match`` column
+specifies how to recognize a row. The ``klass`` column groups rows by chemical function.
 
 ========= ======== ====================================================================================
 ``match`` pattern  recognized by
@@ -49,8 +60,17 @@ solvents            ``water``, ``alcohol``, ``hydrocarbon``, ``halo_solvent``, `
 cations             ``quaternary_ammonium``
 =================== ======================================================================================
 
-``SALT_CLASSES`` and ``SALT_MATCHES`` are that vocabulary at runtime, so a caller comparing a row's
-``klass`` against a name it typed can check the name exists.
+``SALT_CLASSES`` and ``SALT_MATCHES`` list the vocabulary. Several tuples are available from
+``chython`` and ``chython.chemistry`` for selecting and reporting components.
+
+* ``ACID_CLASSES`` and ``BASE_CLASSES`` contain the acid and base groups above.
+* ``SOLVENT_CLASSES`` contains the four organic solvent classes. ``SOLVATE_CLASSES`` also includes water.
+* ``CATION_CLASSES`` groups ``metal_cation``, ``amine_base`` and ``quaternary_ammonium`` for reports
+  that count neutralized amines with cations. Use ``row.charge`` for the actual charge.
+
+The mineral acids include boric, hydrocyanic, sulfamic, sulfurous and phosphorous acids.
+Phosphorous acid has entries for both ``OP(O)O`` and the ``O=[PH](O)O`` form produced by
+``standardize()``. Trichloroacetic acid belongs to ``short_carboxylic_acid``.
 
 ``metal_protic`` is the one class neither pass on this page reads. Water and an alcohol are sites only for
 a free s-block metal — the :doc:`standardize` stage's question and nobody else's — so ``decompose_salts()``
@@ -81,8 +101,6 @@ Splitting the Ionic Bond
 does not change, and all 93 metals the core's ``[M]`` accepts are in scope:
 
 .. testcode::
-
-    from chython import smiles, DEFAULT_STABILIZER_CLASSES
 
     mol = smiles('CC(=O)O[Na]')
     print(mol.split_salts(), mol)
@@ -158,8 +176,9 @@ ways of writing sodium acetate report the same components in the same roles.
     2 1 ()
     2 1 ()
 
-What converges is what each component *is* — molecule, species, class and role. ``charge`` is the charge
-as drawn and keeps the drawing's own answer, and so do the tags.
+The four examples agree on molecule, species, class and role. The probe records each component's
+charge after splitting ionic bonds and before neutralization. A covalent sodium acetate therefore
+reports charges of −1 and +1, while ``r.drawing`` still holds the original metal–oxygen bond.
 
 
 The row
@@ -170,18 +189,21 @@ Each component is one ``ComponentRow``:
 ===================== =======================================================================
 field                 is
 ===================== =======================================================================
-``atoms``             the atom ids in the **caller's** molecule, a back-pointer
+``atoms``             original atom IDs, excluding hydrogens folded into implicit counts
 ``molecule``          the **normalized** component
+``key``               the normalized species key, including for unlisted components
 ``species``           the row id it matched, ``salts:water``, or ``None``
 ``klass``             that row's class, or ``None``
 ``equivalents``       how many rows share this canonical key **and** this role
-``heavy_atoms``       count
+``heavy_atoms``       number of non-hydrogen atoms, excluding deuterium and tritium
 ``carbon_count``      count
 ``ring_count``        count
-``charge``            the charge as drawn
+``charge``            the charge after splitting, before neutralization
 ``residual_charge``   the charge left after ``neutralize(keep_charge=False)``
 ``is_lone_metal``     the component is one metal atom, whatever its charge
 ``is_organometallic`` a carbon bonded to a metal, or to boron
+``is_metal_complex``  a metal still bonded after splitting ionic bonds, including coordination
+``is_ammonia``        ammonia or ammonium, including isotope-labelled forms
 ``role``              ``'parent'`` or ``'stabilizer'``
 ===================== =======================================================================
 
@@ -196,10 +218,8 @@ field                 is
     parent None None 13 9 1
     stabilizer salts:water water 1 0 0
 
-``molecule`` and ``atoms`` are the answer to "which one is it": the normalized copy costs chemistry and
-not identity, so a caller that needs comparability has the form that compares, and one that needs its own
-drawing has the ids to find it. **One drawn component can yield two rows**, because the probe splits the
-ionic bond first, and then the two rows' ``atoms`` partition the one component the caller drew:
+**One drawn component can yield two rows**. The probe splits the ionic bond first. Both rows refer
+to atom IDs in the original drawing.
 
 .. testcode::
 
@@ -229,19 +249,20 @@ record each count only their own kind:
     parent None 1 1 1
     {'salts:hcl': 1}
 
-``equivalents_by_species()`` regroups the **stabilizer** rows only, which is the stoichiometry a name like
-"hydrochloride monohydrate" states, and it omits an untabulated row rather than keying it on ``None``.
+``equivalents_by_species()`` counts only **stabilizer** rows. Use ``classes=`` to restrict the count
+and ``include_untabulated=True`` to count unlisted stabilizers under their normalized keys.
 
 
 Roles
 ~~~~~
 
-``components`` splits into ``parents`` and ``stabilizers``. **A stabilizer is eligible, never leftover:**
-a component leaves only when its residual charge is zero — the charge it still carries after
-``neutralize(keep_charge=False)``, which separates a protonation state from an intrinsic charge — and it
-is neither a lone metal nor organometallic nor on counter-ion duty, and its class is one ``classes``
-names. The default is narrow on purpose: water, the mineral acids, the sulfonic acids and the C1–C2
-carboxylic acids, which are the species a hydrate or an ``-HCl`` is made of and nothing else.
+``components`` splits into ``parents`` and ``stabilizers``. By default, water, mineral acids, sulfonic
+acids and C1–C2 carboxylic acids are eligible stabilizers. The following components stay as parents
+even if selected.
+
+* Components with residual charge after ``neutralize(keep_charge=False)`` and their counter-ions
+* Lone metals, bonded metal complexes and organometallics
+* Ammonia and the acids paired with it
 
 .. testcode::
 
@@ -256,10 +277,9 @@ carboxylic acids, which are the species a hydrate or an ``-HCl`` is made of and 
     ['C(C)(=O)O', 'O']
     ['Cl', 'C[N+](C)(C)C']
 
-The second line is the one guard: the parents must contain a row that is neither a lone metal nor a
-recognized solvent, and when they do not, every component is a parent — acetic acid is itself one of the
-C1–C2 acids, so acetic acid monohydrate answers both its components rather than nothing. The third line is
-counter-ion duty, below.
+If the selection would leave only lone metals, ammonia, recognized solvents or nothing at all,
+every component becomes a parent and the record gets the ``stabilizer_only`` tag. This keeps
+acetic acid monohydrate whole. The chloride in the third example stays on counter-ion duty.
 
 Three keywords widen or narrow what may leave, and nothing else does:
 
@@ -268,7 +288,7 @@ keyword          is
 ================ ==================================================================================
 ``classes``      which ``klass`` values may be a stabilizer
 ``max_atoms``    heavy-atom ceiling on a stabilizer; ``None`` is no ceiling
-``discardable``  species keys, row ids or class names that are eligible on top of ``classes``
+``discardable``  single-component SMILES, species row IDs or additional class names
 ================ ==================================================================================
 
 .. testcode::
@@ -290,13 +310,29 @@ A benzoate is tabulated, classified and a parent by default: which of an amine a
 the compound is a question about a collection, so widening it is the caller's decision and never the
 pass's.
 
+**SMILES in** ``discardable`` **can use any atom order.** ``component_key()`` accepts a molecule
+or SMILES and applies the same normalization as the probe. The resulting canonical SMILES excludes
+stereo, atom maps and the CXSMILES tail. Isotope labels remain significant. Invalid selectors,
+unknown species IDs and SMILES that give multiple components after splitting raise ``ValueError``.
+
+.. testcode::
+
+    r = smiles('CCN.CCCO.C(O)CC').decompose_salts(discardable=('CCCO',))
+    print(component_key('CCCO'), component_key(smiles('[Cl-]')))
+    print(r.equivalents_by_species(include_untabulated=True))
+
+.. testoutput::
+
+    C(O)CC Cl
+    {'C(O)CC': 2}
+
 **A widening needs no caller-side pre-check.** A registry that treats solvent of crystallization as
 packaging rather than substance widens by the four solvent classes, and needs no "is this record nothing
 but solvent?" test in front of it:
 
 .. testcode::
 
-    wide = DEFAULT_STABILIZER_CLASSES + ('alcohol', 'hydrocarbon', 'halo_solvent', 'aprotic_solvent')
+    wide = DEFAULT_STABILIZER_CLASSES + SOLVENT_CLASSES
     for s in ['CC(=O)Oc1ccccc1C(=O)O.Cc1ccccc1', 'CC(=O)Oc1ccccc1C(=O)O.CS(C)=O.CCO',
               'Cc1ccccc1', 'CCO.O']:
         r = smiles(s).decompose_salts(classes=wide)
@@ -317,8 +353,7 @@ wrote it, so a record left with no parent promotes every component back and says
 Counter-ion duty
 ~~~~~~~~~~~~~~~~
 
-Two clauses keep a component that would otherwise be eligible, both of them about a charge the rest of the
-record needs.
+The following rules protect counter-ions that would otherwise be eligible stabilizers.
 
 **An intrinsic charge keeps its counter-ion.** A component whose residual charge is zero but whose drawn
 charge opposes the record's intrinsic charge stays, up to that many equivalents of it. Residual charge
@@ -352,12 +387,31 @@ stabilizer:
     ['C(C)(=O)O', '[Na]', 'C(C)Br'] {'salts:water': 1}
     ['Cl', 'C(C)Br', '[Na+]'] {'salts:acetic': 1}
 
+**Ammonia keeps its acid.** Neutralization turns ``[NH4+].[Cl-]`` into ``N.Cl``. In both spellings
+the chloride belongs to the salt. The probe looks for anions and neutral acids, including acidic
+sites on unlisted molecules. It excludes solvent classes and ions already balancing another
+charge. Water can leave an ammonium salt. Ammonia alone in water stays whole. A drawn hydroxide
+or alkoxide stays with ammonium even if its normalized key names a solvent.
+
+.. testcode::
+
+    for s in ('N.Cl.O', '[NH4+].CC(=O)[O-].O', 'N.O', 'CCN.Cl.O'):
+        r = smiles(s).decompose_salts()
+        print('ammonium_salt' in r.tags, r.without_stabilizers())
+
+.. testoutput::
+
+    True N.Cl
+    True C(C)([O-])=O.[NH4+]
+    False N.O
+    False C(C)N
+
 
 Tags
 ~~~~
 
-``tags`` says what the record **is** — never what this pass did with it, which is what ``role`` says. A
-record carries every tag that applies:
+``tags`` contains every applicable description. Some tags, including ``ambiguous_salt`` and
+``stabilizer_only``, depend on which components are eligible for removal.
 
 ===================== =========================================================================
 tag                   the record
@@ -369,6 +423,9 @@ tag                   the record
 ``acid_salt``         holds an acid or an acidic site beside a component that is not a lone metal
 ``base_salt``         holds a tabulated base beside an acidic site
 ``metal_salt``        pairs a lone-metal parent with an anion or a neutral acid
+``metal_complex``     contains a metal with a bond remaining after ``split_salts()``
+``ammonium_salt``     contains ammonia or ammonium paired with an acid or anion
+``ambiguous_salt``    has competing assignments for an acid, solvent or ammonium counter-ion
 ``elemental_metal``   holds a lone metal drawn neutral with nothing to pair with
 ``ion_pair``          has a parent still charged after neutralization: the charge is intrinsic
 ``competing_formers`` names more than one former species
@@ -399,6 +456,11 @@ tag                   the record
     [OH-].[Na+] ['ion_pair', 'metal_salt', 'stabilizer_only']
     CC(C)(C)[O-].[K+] ['ion_pair', 'metal_salt', 'stabilizer_only']
 
+**The tags describe different properties.** For example, a lone permanent cation can have
+``ion_pair`` even when its counter-ion is missing. A neutralized ammonium chloride record
+has two parents and neither ``mixture`` nor ``ion_pair``. To check charge balance after a selection,
+sum ``row.charge`` over the retained rows.
+
 **The two solvent tags read the drawn charge, where ``klass`` reads the neutralized form.** The two last
 lines are why: a conjugate is not a row, so hydroxide keys as ``water`` and an alkoxide as ``alcohol`` —
 right for identity, and the wrong question for a tag that claims solvent of crystallization. Sodium
@@ -413,8 +475,77 @@ drawing states, while the base half is recognized from a tabulated species, and 
 where triethylamine is.
 
 
-Putting a Selection Back
-------------------------
+Keeping the Drawing
+-------------------
+
+``r.without_stabilizers()`` returns a new molecule from ``r.drawing``, a snapshot of the input at
+decomposition time. It deletes whole components in one edit. Retained atoms keep their IDs, map
+numbers, charges, explicit hydrogens, stereo groups, wedges and coordinates. As with ``split()``,
+deletion invalidates cached CIP descriptors. The normalized rows and the input stay unchanged.
+
+.. testcode::
+
+    from chython import ACID_CLASSES, SOLVATE_CLASSES
+
+    r = smiles('CCN.Cl.CCO.O.O').decompose_salts(classes=wide)
+    print(r.equivalents_by_species(classes=ACID_CLASSES))
+    print(r.equivalents_by_species(classes=SOLVATE_CLASSES))
+    print(r.without_stabilizers(classes=SOLVATE_CLASSES))
+    print(r.without_stabilizers())
+
+.. testoutput::
+
+    {'salts:hcl': 1}
+    {'salts:ethanol': 1, 'salts:water': 2}
+    C(C)N.Cl
+    C(C)N
+
+The optional ``classes=`` filter selects a subset of the stabilizers already identified. If a
+selected row and a retained row share a drawn component, removing one would cut a bond.
+``without_stabilizers()`` then raises ``ValueError``. To work with separated ions, call
+``split_salts()`` on a copy before decomposition.
+
+Charge and hydrogen counts stay as drawn. For example, removing chloride from ``CC[NH3+].[Cl-]``
+leaves ``CC[NH3+]``. To obtain the free base, explicitly call ``neutralize(keep_charge=False)`` on
+the result or use the normalized components below.
+
+**Use tags to decide when to keep the whole drawing.** The ``ambiguous_salt`` tag flags these cases.
+
+* A removable acid accompanies a metal salt or has more than one possible parent.
+* A metal or ammonium salt and a separate compound share a removable solvent.
+* Ammonium has more candidate counter-ions than ammonia components, or an eligible acid
+  accompanies a retained nitrogen-containing acid.
+
+Candidate ammonium counter-ions stay as parents. The tag itself leaves the selected stabilizers
+available for counting or removal. This example also keeps metal complexes and ammonium salts
+in organic solvents whole.
+
+.. testcode::
+
+    def select_drawing(mol):
+        r = mol.decompose_salts(classes=wide)
+        if r.tags & {'ambiguous_salt', 'metal_complex'} or {'ammonium_salt', 'solvate'} <= r.tags:
+            return mol.copy()
+        return r.without_stabilizers()
+
+    for s in ('CCN.Cl.[Na+].[Cl-].O', 'CCN.Cl.CCN(CC)CC', 'CCN.[Li]Cl.O', 'CC[Mg]Cl.C1CCOC1',
+              'N.Cl.C1COCCO1', 'N.Cl.O', '[Na+].[Cl-].O'):
+        mol = smiles(s)
+        print(s, select_drawing(mol) == mol)
+
+.. testoutput::
+
+    CCN.Cl.[Na+].[Cl-].O True
+    CCN.Cl.CCN(CC)CC True
+    CCN.[Li]Cl.O True
+    CC[Mg]Cl.C1CCOC1 True
+    N.Cl.C1COCCO1 True
+    N.Cl.O False
+    [Na+].[Cl-].O False
+
+
+Combining Normalized Components
+-------------------------------
 
 ``compose()`` reassembles a chosen selection, over ``union()``, which preserves every parity and stereo
 group the components carried — ``substructure()`` would drop them, a parity being stated in a frame that
@@ -522,7 +653,7 @@ line in the same place:
 and no class covers it. Everything else falls out of a row being tabulated and classified — triethylamine
 is an ``amine_base``, dichloromethane a ``halo_solvent``. Glycine hydrochloride and aspirin monohydrate
 each hold a component **no row matches at all**, whose ``klass`` is ``None``, and that is the shape of a
-compound: a table of 110 species names what a compound is beside, never the compound.
+compound in this example.
 
 What is deliberately absent from both recipes is a threshold: an element allow-list, a cap on how many
 components a record may have, a size above which a component stops being a counterion. Each is a claim

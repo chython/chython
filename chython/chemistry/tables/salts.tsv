@@ -21,7 +21,7 @@
 #                             reducing metal opens and no acid table calls an acid
 #   the fourteen species classes  whole   decompose_salts
 #
-# A SPECIES ROW IS COMPARED BY `format(component, '!s')` -- the canonical SMILES with stereo disabled,
+# A species key is `format(component, '!x!s')`, canonical SMILES without stereo or the CXSMILES tail,
 # after `thiele()` on both sides.  Stereo is out because a row names a CONSTITUTION: whether the tartrate
 # is L, D or meso does not change that it is the counterion.  `thiele()` is in because the writer writes
 # what is stored, so a Kekule toluene and an aromatic one are otherwise two different strings.  NOT
@@ -91,11 +91,17 @@ salts:hf	whole	mineral_acid	F	-	-	hydrofluoric
 salts:hcl	whole	mineral_acid	Cl	-	-	hydrochloric
 salts:hbr	whole	mineral_acid	Br	-	-	hydrobromic
 salts:hi	whole	mineral_acid	I	-	-	hydroiodic
+salts:h3bo3	whole	mineral_acid	OB(O)O	-	-	boric
+salts:hcn	whole	mineral_acid	C#N	-	-	hydrocyanic
 salts:hno3	whole	mineral_acid	O[N+](=O)[O-]	-	-	nitric
 salts:hno2	whole	mineral_acid	ON=O	-	-	nitrous
 salts:h3po4	whole	mineral_acid	OP(O)(O)=O	-	-	phosphoric
+salts:h3po3	whole	mineral_acid	OP(O)O	-	-	phosphorous, drawn as P(OH)3
+salts:phosphonic	whole	mineral_acid	O=[PH](O)O	-	-	phosphorous, drawn as HP(O)(OH)2 after groups:96
 salts:dimethyl-phosphate	whole	mineral_acid	COP(O)(=O)OC	-	-	dimethyl phosphate
 salts:h2so4	whole	mineral_acid	OS(O)(=O)=O	-	-	sulfuric
+salts:h2so3	whole	mineral_acid	OS(O)=O	-	-	sulfurous
+salts:sulfamic	whole	mineral_acid	NS(O)(=O)=O	-	-	sulfamic
 salts:mesylic	whole	sulfonic_acid	CS(O)(=O)=O	-	-	methanesulfonic
 salts:triflic	whole	sulfonic_acid	OS(=O)(=O)C(F)(F)F	-	-	trifluoromethanesulfonic
 salts:tosylic	whole	sulfonic_acid	CC1=CC=C(C=C1)S(O)(=O)=O	-	-	p-toluenesulfonic
@@ -103,6 +109,7 @@ salts:h2co3	whole	mineral_acid	OC(O)=O	-	-	carbonic
 salts:formic	whole	short_carboxylic_acid	OC=O	-	-	formic
 salts:acetic	whole	short_carboxylic_acid	CC(O)=O	-	-	acetic
 salts:tfa	whole	short_carboxylic_acid	OC(=O)C(F)(F)F	-	-	trifluoroacetic
+salts:tca	whole	short_carboxylic_acid	OC(=O)C(Cl)(Cl)Cl	-	-	trichloroacetic
 salts:glycolic	whole	short_carboxylic_acid	OCC(O)=O	-	-	glycolic
 salts:lactic	whole	carboxylic_acid	CC(O)C(O)=O	-	-	lactic
 salts:oxalic	whole	short_carboxylic_acid	OC(=O)C(O)=O	-	-	oxalic

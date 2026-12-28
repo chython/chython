@@ -25,14 +25,17 @@ returns its answer.  A dative bond (order 8) is the exemption signal, never the 
 installs it to record coordination that must be preserved.
 """
 from collections.abc import Iterable, MutableSequence
+from functools import lru_cache
 from typing import NamedTuple
 from ._hydrogens import implicify_hydrogens
 from ._protomers import _positions, neutralize as _neutralize
-from ._tables import SALT_CLASSES, SaltRow, salts_rows_by_klass, salts_species_keys
-from ..core import REFUSED, REPAIRED, LogRecord, MoleculeContainer, recording
+from ._tables import (ACID_CLASSES, BASE_CLASSES, SALT_CLASSES, SOLVATE_CLASSES, SOLVENT_CLASSES,
+                      SaltRow, _species_key, salts_rows, salts_rows_by_klass, salts_species_keys)
+from ..core import REFUSED, REPAIRED, LogRecord, MoleculeContainer, read_smiles, recording
 
 
-__all__ = ['ComponentRow', 'DEFAULT_STABILIZER_CLASSES', 'SaltComposition', 'decompose_salts', 'split_salts']
+__all__ = ['ComponentRow', 'DEFAULT_STABILIZER_CLASSES', 'SaltComposition', 'component_key',
+           'decompose_salts', 'split_salts']
 
 
 #: The arena's charge domain, declared in `core/_atom_arena.pxi` and mirrored here as a refusal bound
@@ -129,9 +132,7 @@ def _cation_atoms(molecule: MoleculeContainer, keep: _Keep) -> dict[int, SaltRow
 def split_salts(molecule: MoleculeContainer, *, keep: Iterable = ()) -> bool:
     """Cut every ionic cation-acceptor bond and move the charge onto the two ends.  Did anything cut?
 
-    `CC(=O)O[Na]` becomes `CC(=O)[O-].[Na+]`.  The atom count does not change and no component is
-    deleted; a component is never deleted by anything in this module -- `decompose_salts` reports
-    instead.
+    `CC(=O)O[Na]` becomes `CC(=O)[O-].[Na+]`. The atom count stays the same.
 
     All-or-nothing per cation atom: a dative bond, a neighbour that is not an acceptor, an untabulated
     resulting charge or an implicit hydrogen on the cation refuses the whole atom and logs the reasons.
@@ -215,20 +216,19 @@ DEFAULT_STABILIZER_CLASSES = ('water', 'mineral_acid', 'sulfonic_acid', 'short_c
 
 #: Which classes are a FORMER -- a species added to stabilize a compound.  `quaternary_ammonium` and
 #: `metal_cation` are not: they are the cation half of a pair, not something added.
-_ACID_CLASSES = frozenset({'mineral_acid', 'sulfonic_acid', 'short_carboxylic_acid', 'carboxylic_acid',
-                           'aromatic_acid', 'fatty_acid'})
-_BASE_CLASSES = frozenset({'amine_base', 'amino_acid'})
-_SOLVENT_CLASSES = frozenset({'water', 'alcohol', 'hydrocarbon', 'halo_solvent', 'aprotic_solvent'})
-_FORMER_CLASSES = _ACID_CLASSES | _BASE_CLASSES | _SOLVENT_CLASSES
+_FORMER_CLASSES = frozenset(ACID_CLASSES + BASE_CLASSES + SOLVATE_CLASSES)
+
+
+def _class_set(classes: Iterable[str]) -> frozenset[str]:
+    return frozenset((classes,)) if isinstance(classes, str) else frozenset(classes)
 
 
 class ComponentRow(NamedTuple):
     """One component of the normalized probe, featurized.
 
-    `molecule` is the NORMALIZED form and `atoms` points back at the caller's drawing.  That pairing is
-    the answer to "which one is it": the normalized copy costs chemistry -- charges, bond orders, explicit
-    hydrogens -- and not identity, so a caller needing its own drawing has the atom numbers to rebuild it
-    and a caller needing comparability has the form that compares.
+    `molecule` and `key` describe the normalized component. `atoms` gives its original atom numbers,
+    excluding explicit hydrogens folded into their neighbours. `SaltComposition.without_stabilizers()`
+    keeps the drawing, including those hydrogens.
 
     ONE DRAWN COMPONENT CAN YIELD TWO ROWS.  `CC(=O)O[Na]` is one component as drawn and two after the
     probe's `split_salts()`; the two rows' `atoms` partition the one drawn component.
@@ -254,6 +254,9 @@ class ComponentRow(NamedTuple):
     is_lone_metal: bool
     is_organometallic: bool
     role: str
+    key: str
+    is_ammonia: bool
+    is_metal_complex: bool
 
 
 class SaltComposition(NamedTuple):
@@ -264,9 +267,10 @@ class SaltComposition(NamedTuple):
     | `components`      | every row, in canonical order                                           |
     | `parents`         | the rows whose `role` is `'parent'`                                     |
     | `stabilizers`     | the rows whose `role` is `'stabilizer'`                                 |
-    | `tags`            | what the record IS -- never what this pass did with it                  |
+    | `tags`            | descriptions of the record and any ambiguity in the selection           |
     | `charge`          | the record's drawn charge                                               |
     | `residual_charge` | the record's intrinsic charge, after `neutralize(keep_charge=False)`     |
+    | `drawing`         | a snapshot of the input before normalization                            |
     """
     components: tuple[ComponentRow, ...]
     parents: tuple[ComponentRow, ...]
@@ -274,15 +278,49 @@ class SaltComposition(NamedTuple):
     tags: frozenset[str]
     charge: int
     residual_charge: int
+    drawing: MoleculeContainer
 
-    def equivalents_by_species(self) -> dict[str, int]:
-        """`{species: equivalents}` over the stabilizer rows, untabulated rows omitted.
+    def _selected(self, classes: Iterable[str] | None) -> tuple[ComponentRow, ...]:
+        if classes is None:
+            return self.stabilizers
+        wanted = _class_set(classes)
+        return tuple(row for row in self.stabilizers if row.klass in wanted)
 
-        `equivalents` is already keyed by canonical key AND role, so this is a regroup of the stabilizer
-        rows: a species that appears twice as a stabilizer reports 2, and a copy on counter-ion duty is
-        not a stabilizer and is not counted here.
+    def equivalents_by_species(self, *, classes: Iterable[str] | None = None,
+                               include_untabulated: bool = False) -> dict[str, int]:
+        """Count stabilizers by species, optionally restricted to the given classes.
+
+        Set `include_untabulated=True` to count unlisted components under their normalized keys.
         """
-        return {row.species: row.equivalents for row in self.stabilizers if row.species is not None}
+        return {row.species or row.key: row.equivalents for row in self._selected(classes)
+                if row.species is not None or include_untabulated}
+
+    def without_stabilizers(self, *, classes: Iterable[str] | None = None) -> MoleculeContainer:
+        """Copy the original drawing, omitting whole stabilizer components of the selected classes.
+
+        By default all stabilizers are removed. Retained atoms keep their numbers, coordinates,
+        charges, explicit hydrogens and stereochemistry. Use `compose(self.parents)` for the
+        normalized components instead.
+        """
+        out = self.drawing.copy()
+        remove = {n for row in self._selected(classes) for n in row.atoms}
+        if not remove:
+            return out
+        keep = {n for row in self.components for n in row.atoms} - remove
+        # Original components include the hydrogens folded on the probe. A metal bond cut only
+        # on the probe can place retained and selected atoms in the same drawn component.
+        doomed = []
+        for atoms in out.connected_components:
+            if remove.isdisjoint(atoms):
+                continue
+            if not keep.isdisjoint(atoms):
+                raise ValueError('removing a stabilizer would cut a drawn bond. Run split_salts() '
+                                 'before decompose_salts() to separate the ions explicitly')
+            doomed.extend(atoms)
+        with out.edit() as edit:
+            for n in doomed:
+                edit.delete_atom(n)
+        return out
 
     def compose(self, rows: Iterable[ComponentRow]) -> MoleculeContainer:
         """`rows` as one molecule -- the sugar for putting a chosen selection back together.
@@ -306,20 +344,72 @@ class SaltComposition(NamedTuple):
         return out
 
 
-def _organometallic(component: MoleculeContainer) -> bool:
-    """A carbon bonded to a metal, or to boron.
+def _salt_probe(molecule: MoleculeContainer) -> tuple[MoleculeContainer, dict[int, int]]:
+    """Normalize a copy and retain the charges immediately after splitting ionic bonds."""
+    probe = molecule.copy()
+    implicify_hydrogens(probe)
+    split_salts(probe)
+    probe.thiele()
+    drawn = {n: probe.charge_of(n) for n in probe}
+    _neutralize(probe, keep_charge=False)
+    probe.thiele()
+    return probe, drawn
 
-    Boron is named with its reason: it carries the skeleton being transformed, like a Grignard, which is
-    why a Molander trifluoroborate is a reactant and not a counterion.  A chemistry judgement, so it
-    lives here and not on the atom view.
+
+def component_key(component: MoleculeContainer | str) -> str:
+    """Return the normalized salt-table key for one molecule or SMILES component.
+
+    Uses the same probe as `decompose_salts()`. Isotopes remain significant. Stereo, atom maps
+    and the CXSMILES tail are omitted.
     """
+    if isinstance(component, str):
+        component = read_smiles(component)
+        if not isinstance(component, MoleculeContainer) or component.log.lost():
+            raise ValueError('expected one complete molecule SMILES')
+    elif not isinstance(component, MoleculeContainer):
+        raise TypeError('component_key() takes a MoleculeContainer or a SMILES string')
+    probe, _ = _salt_probe(component)
+    if probe.connected_components_count != 1:
+        raise ValueError('component_key() requires exactly one component after split_salts()')
+    return _species_key(probe)
+
+
+@lru_cache(maxsize=256)
+def _discardable_key(item: str) -> str:
+    """Resolve a repeated selector once, preserving colons in mapped or aromatic SMILES."""
+    if not isinstance(item, str):
+        raise TypeError('discardable items must be salt row IDs, class names or SMILES strings')
+    if item in SALT_CLASSES:
+        return item
+    if item.startswith('salts:'):
+        if not any(row.id == item for row in salts_rows()):
+            raise ValueError(f'discardable names no such row: {item!r}')
+        return item
+    try:
+        return component_key(item)
+    except ValueError as error:
+        raise ValueError(f'invalid discardable component {item!r}: {error}') from error
+
+
+def _is_ammonia(component: MoleculeContainer, heavy_atoms: int) -> bool:
+    """NH3 or NH4+, including isotopic nitrogen and explicit deuterium."""
+    if heavy_atoms != 1 or not (nitrogen := component.atoms_of_element(7)):
+        return False
+    atom = component.atom(nitrogen[0])
+    return not atom.radical and atom.charge in (0, 1) and atom.total_h == 3 + atom.charge
+
+
+def _metal_features(component: MoleculeContainer) -> tuple[bool, bool]:
+    """Does the component contain a metal, and does it have a C–metal or C–B bond?"""
+    has_metal = organometallic = False
     for atom in component.atoms():
-        if atom.element == 6:
-            for m in component.neighbors_of(atom.n):
-                other = component.atom(m)
-                if other.element == 5 or other.is_metal:
-                    return True
-    return False
+        if atom.is_metal:
+            has_metal = True
+        elif atom.element != 5:
+            continue
+        if any(component.element_of(n) == 6 for n in component.neighbors_of(atom.n)):
+            organometallic = True
+    return has_metal, organometallic
 
 
 def _counter_ion_duty(rows: list[dict]) -> None:
@@ -330,16 +420,17 @@ def _counter_ion_duty(rows: list[dict]) -> None:
     let a chloride leave a quaternary ammonium; the record's charge balance alone would take the water
     off a sodium sulfonate monohydrate together with the sulfonate.  This clause does both.
     """
-    intrinsic = sum(row['residual_charge'] for row in rows)
+    # ND4+ retains its charge because neutralize() only moves implicit hydrogens. Let
+    # _ammonium_duty assign its anion by the same rule as NH4+ without changing the isotope.
+    intrinsic = sum(row['residual_charge'] for row in rows if not row['is_ammonia'])
     if not intrinsic:
         return
-    want = -1 if intrinsic > 0 else 1
     budget = abs(intrinsic)
     for row in rows:                                      # canonical order, so the choice is the same
         if budget <= 0:
             break
         charge = row['charge']
-        if not row['residual_charge'] and charge and (charge > 0) == (want > 0):
+        if charge * intrinsic < 0 and (not row['residual_charge'] or row['is_ammonia']):
             row['on_duty'] = True
             budget -= abs(charge)
 
@@ -361,30 +452,39 @@ def _undrawn_metal_duty(rows: list[dict]) -> None:
     if not any(row['is_lone_metal'] and (unpaid or not row['charge']) for row in rows):
         return
     for row in rows:
-        if row['is_anion'] or (row['acid_sites'] and not row['charge']):
+        if row['is_partner']:
             row['on_duty'] = True
 
 
-def _acid_sites(component: MoleculeContainer) -> tuple[SaltRow, ...]:
-    """The `protic_acid` rows matching `component`, most acidic first.
+def _ammonium_duty(rows: list[dict]) -> list[dict]:
+    """Keep the possible counter-ions of ammonia, even after proton transfer.
 
-    Rows in file order, which the loader pins to non-decreasing `order`, so the first hit is the most
-    acidic row that fires.  Ties -- rows of equal `order` -- are left tied for the caller to break.
+    A chloride already balancing sodium belongs to that salt. Water and alcohols describe a
+    solution of ammonia. When several acids could belong to ammonium, preserve all candidates.
     """
-    return tuple(row for row in salts_rows_by_klass()['protic_acid']
-                 if next(row.query.get_mapping(component), None) is not None)
+    ammonia = [row for row in rows if row['is_ammonia']]
+    if not ammonia:
+        return []
+    ammonium = [row for row in ammonia if row['charge'] > 0]
+    # A permanent anion such as tetrafluoroborate requires an actual ammonium counter-ion.
+    balances_anion = any(row['on_duty'] for row in ammonium)
+    partners = []
+    for row in rows:
+        if row['on_duty']:
+            continue
+        if row['klass'] in SOLVATE_CLASSES:
+            # Keep drawn OH- or alkoxide with NH4+ even beside another parent. Aqueous
+            # ammonia still describes a solution and does not get the ammonium_salt tag.
+            if ammonium and row['charge'] < 0:
+                row['on_duty'] = True
+        elif row['is_partner'] or (balances_anion and row['charge'] < 0):
+            row['on_duty'] = True
+            partners.append(row)
+    return partners
 
 
-def _tags(build: list[dict], roles: list[str], guarded: bool) -> frozenset[str]:
-    """What the record IS.  Never what the split did with it -- see `SaltComposition`.
-
-    An ANION here is a component drawn negative whose residual charge is 0: a conjugate base, so a
-    trifluoroborate is not one and its potassium is not a metal salt.  UN-IONIZED is drawn charge 0, the
-    normalized probe having neutralized every acid.
-
-    `acid_sites` and `is_anion` are read off the rows, the caller having computed them before the duty
-    clauses that need them.
-    """
+def _tags(build: list[dict], roles: list[str], guarded: bool, ammonium: list[dict]) -> frozenset[str]:
+    """Describe both the drawing and the selected partition."""
     tags = set()
     if len(build) == 1:
         tags.add('single')
@@ -392,6 +492,16 @@ def _tags(build: list[dict], roles: list[str], guarded: bool) -> frozenset[str]:
         tags.add('stabilizer_only')
     if sum(row['charge'] for row in build) != 0:
         tags.add('charge_unbalanced')
+    if any(row['is_metal_complex'] for row in build):
+        tags.add('metal_complex')
+    if ammonium:
+        tags.add('ammonium_salt')
+        # A removable acid beside a retained amino acid may belong to that amine instead.
+        competing = any(row['eligible'] for row in ammonium) and any(
+            not row['eligible'] and any(atom.element == 7 for atom in row['molecule'].atoms())
+            for row in ammonium)
+        if len(ammonium) > sum(row['is_ammonia'] for row in build) or competing:
+            tags.add('ambiguous_salt')
 
     formers = {row['species'] for row in build if row['klass'] in _FORMER_CLASSES}
     if len(formers) > 1:
@@ -402,31 +512,39 @@ def _tags(build: list[dict], roles: list[str], guarded: bool) -> frozenset[str]:
         # hydroxide of `[OH-].[Na+]` keys as water and is the counterion, not solvent of crystallization.
         if any(row['klass'] == 'water' and not row['charge'] for row in build):
             tags.add('hydrate')
-        if any(row['klass'] in _SOLVENT_CLASSES - {'water'} and not row['charge'] for row in build):
+        if any(row['klass'] in SOLVENT_CLASSES and not row['charge'] for row in build):
             tags.add('solvate')
 
-    if any(row['residual_charge'] for row, role in zip(build, roles) if role == 'parent'):
+    parents = [row for row, role in zip(build, roles) if role == 'parent']
+    stabilizers = [row for row, role in zip(build, roles) if role == 'stabilizer']
+    if any(row['residual_charge'] for row in parents):
         tags.add('ion_pair')
 
-    for row, role in zip(build, roles):
-        others = [other for other in build if other is not row]
-        partnered = any(other['is_anion'] or (other['acid_sites'] and not other['charge'])
-                        for other in others)
-        if row['klass'] in _ACID_CLASSES or row['acid_sites']:
-            if any(not other['is_lone_metal'] for other in others):
-                tags.add('acid_salt')
-        if row['klass'] in _BASE_CLASSES and any(other['acid_sites'] for other in others):
-            tags.add('base_salt')
-        if row['is_lone_metal']:
-            if role == 'parent':
-                if partnered:
-                    tags.add('metal_salt')
-                elif not row['charge']:
-                    tags.add('elemental_metal')
-            if not row['charge'] and partnered:
-                tags.add('charges_undrawn')
+    acids = [row for row in build if row['is_acid']]
+    if acids and sum(not row['is_lone_metal'] for row in build) > 1:
+        tags.add('acid_salt')
+    if any(row['klass'] in BASE_CLASSES and any(acid is not row for acid in acids) for row in build):
+        tags.add('base_salt')
 
-    parents = [row for row, role in zip(build, roles) if role == 'parent']
+    metals = [row for row in parents if row['is_lone_metal']]
+    if metals:
+        partnered = any(row['is_partner'] for row in build)
+        if partnered:
+            tags.add('metal_salt')
+        if any(not row['charge'] for row in metals):
+            tags.add('charges_undrawn' if partnered else 'elemental_metal')
+
+    if stabilizers:
+        # Count potential parents outside the salt. A counter-ion or a solvent kept by the
+        # choice of classes does not compete for the same acid or solvent.
+        unpaired = sum(1 for row in parents if not (row['on_duty'] or row['is_lone_metal'] or row['is_ammonia']
+                                                   or row['residual_charge'] or row['klass'] in SOLVATE_CLASSES))
+        if ('metal_salt' in tags or unpaired > 1) and any(row['is_acid'] for row in stabilizers):
+            tags.add('ambiguous_salt')
+        if unpaired and ('metal_salt' in tags or ammonium) and any(
+                row['klass'] in SOLVATE_CLASSES and not row['charge'] for row in stabilizers):
+            tags.add('ambiguous_salt')
+
     if len(parents) > 1 and not any(row['klass'] in _FORMER_CLASSES or row['is_lone_metal']
                                     or row['on_duty'] for row in parents):
         tags.add('mixture')
@@ -444,78 +562,59 @@ def decompose_salts(molecule: MoleculeContainer, *, classes=DEFAULT_STABILIZER_C
     on a copy that is hydrogen-implicified, salt-split, neutralized and aromatized, so the charge-balanced
     spellings of sodium acetate (`CC(=O)[O-].[Na+]`, `CC(=O)O[Na]`) report the same rows.
 
-    A STABILIZER IS ELIGIBLE, NEVER LEFTOVER.  A row leaves only when its residual charge is 0, it is
-    neither a lone metal nor organometallic, nothing puts it on counter-ion duty (`_counter_ion_duty`,
-    `_undrawn_metal_duty`), its class is named by `classes` or the row by `discardable`, and it fits
-    `max_atoms`.  Subject to one guard: the parents must contain a row that is neither a lone metal nor a
-    recognized solvent (`_SOLVENT_CLASSES`), and when they do not, every component is a parent -- so water
-    alone answers water rather than nothing.
+    A stabilizer must meet the selection and size limits below. Intrinsically charged components,
+    metals, organometallics, ammonia and counter-ions stay. If the remaining parents consist only of
+    lone metals, ammonia and recognized solvents, every component becomes a parent.
 
     | argument      | is                                                                          |
     | ---           | ---                                                                         |
     | `classes`     | which `klass` values may be a stabilizer                                    |
     | `max_atoms`   | heavy-atom ceiling on a stabilizer; `None` is no ceiling                     |
-    | `discardable` | species keys, row ids or class names that are also eligible                  |
+    | `discardable` | single-component SMILES, species row IDs or additional class names           |
     """
-    probe = molecule.copy()
-    # an explicit hydrogen is a key difference, so a solvate drawn with one would match no row; a
-    # covalently drawn metal is one component until the ionic bond is cut; and `thiele()` because the
-    # writer writes what is stored, so a Kekule toluene is otherwise not the tabulated one.
-    implicify_hydrogens(probe)
-    split_salts(probe)
-    probe.thiele()
-    # the drawn charge is read HERE, before neutralizing, so neither number costs a second pass
-    drawn = {n: probe.atom(n).charge for n in probe}
-    # `keep_charge=False` deliberately overrides what `canonicalize()` preserves: the net charge is part
-    # of the compound but not part of an inventory of what it is beside, and neutralizing first is why no
-    # conjugate base needs a row of its own.
-    _neutralize(probe, keep_charge=False)
-    probe.thiele()
+    wanted = _class_set(classes)
+    if isinstance(discardable, str):
+        discardable = (discardable,)
+    named = frozenset(_discardable_key(item) for item in discardable)
+    drawing = molecule.copy()
+    probe, drawn = _salt_probe(drawing)
 
     keys = salts_species_keys()
-    lone = _cation_atoms(probe, _Keep(()))       # `keep` is empty: nothing here deletes anything
-    wanted = frozenset(classes)
-    named = frozenset(discardable)
+    metals = _cation_atoms(probe, _Keep(()))
+    acid_sites = salts_rows_by_klass()['protic_acid']
     build: list[dict] = []
     for component in probe.split():
         atoms = tuple(sorted(component.atom_numbers))
-        key = format(component, '!s')
-        row = keys.get(key)
-        is_lone_metal = len(atoms) == 1 and component.atom(atoms[0]).is_metal
-        if is_lone_metal and atoms[0] in lone:
-            species, klass = lone[atoms[0]].id, lone[atoms[0]].klass
-        elif row is not None:
-            species, klass = row.id, row.klass
-        else:
-            species, klass = None, None
+        key = _species_key(component)
+        has_metal, organometallic = _metal_features(component)
+        is_lone_metal = len(atoms) == 1 and has_metal
+        row = metals.get(atoms[0]) if is_lone_metal else keys.get(key)
+        species, klass = (row.id, row.klass) if row is not None else (None, None)
+        charge = sum(drawn[n] for n in atoms)
+        residual = int(component)
+        is_acid = klass in ACID_CLASSES or any(site.query.is_substructure(component) for site in acid_sites)
+        heavy_atoms = len(atoms) - len(component.atoms_of_element(1))
+        ammonia = _is_ammonia(component, heavy_atoms)
+        eligible = (not (residual or has_metal or organometallic or ammonia)
+                    and (klass in wanted or klass in named or species in named or key in named)
+                    and (max_atoms is None or heavy_atoms <= max_atoms))
         build.append({'atoms': atoms, 'molecule': component, 'key': key, 'species': species,
-                      'klass': klass, 'charge': sum(drawn[n] for n in atoms),
-                      'residual_charge': sum(atom.charge for atom in component.atoms()),
-                      'is_lone_metal': is_lone_metal, 'is_organometallic': _organometallic(component),
-                      'on_duty': False})
+                      'klass': klass, 'heavy_atoms': heavy_atoms, 'charge': charge, 'residual_charge': residual,
+                      'is_lone_metal': is_lone_metal, 'is_organometallic': organometallic,
+                      'is_metal_complex': len(atoms) > 1 and has_metal,
+                      'is_ammonia': ammonia, 'is_acid': is_acid, 'eligible': eligible, 'on_duty': False,
+                      'is_partner': (charge < 0 and not residual) or (is_acid and not charge)})
     build.sort(key=lambda row: (row['molecule'].canonical_bytes, row['atoms']))
-    for row in build:
-        row['acid_sites'] = _acid_sites(row['molecule'])
-        row['is_anion'] = row['charge'] < 0 and not row['residual_charge']
     _counter_ion_duty(build)
     _undrawn_metal_duty(build)
 
-    def eligible(row: dict) -> bool:
-        if row['residual_charge'] or row['is_lone_metal'] or row['is_organometallic'] or row['on_duty']:
-            return False
-        if row['klass'] not in wanted and not ({row['species'], row['klass'], row['key']} & named):
-            return False
-        return max_atoms is None or row['molecule'].atoms_count <= max_atoms
-
-    roles = ['stabilizer' if eligible(row) else 'parent' for row in build]
-    # the guard: without a parent that is neither a lone metal nor a recognized solvent, nothing here is
-    # the compound, so every component is.  On-duty status is NOT excluded: a propane sulfonate on duty
-    # for its Na+ is still the compound; a THF parent (aprotic_solvent) is only a solvent.
-    guarded = False
-    if not any(role == 'parent' and not row['is_lone_metal'] and row['klass'] not in _SOLVENT_CLASSES
-               for row, role in zip(build, roles)):
+    ammonium = _ammonium_duty(build)
+    roles = ['stabilizer' if row['eligible'] and not row['on_duty'] else 'parent' for row in build]
+    # A counter-ion can supply the parent in a salt hydrate. A lone metal or ammonia alone cannot.
+    guarded = not any(role == 'parent' and not row['is_lone_metal'] and not row['is_ammonia']
+                      and row['klass'] not in SOLVATE_CLASSES for row, role in zip(build, roles))
+    if guarded:
         roles = ['parent'] * len(build)
-        guarded = True
 
     # counts keyed by (canonical key, role): a component on duty and a free copy of the same structure
     # play different parts, so the on-duty row reports 1 and the stabilizer row reports its own count.
@@ -525,17 +624,18 @@ def decompose_salts(molecule: MoleculeContainer, *, classes=DEFAULT_STABILIZER_C
         counts[k] = counts.get(k, 0) + 1
 
     components = tuple(ComponentRow(row['atoms'], row['molecule'], row['species'], row['klass'],
-                                    counts[(row['key'], role)], row['molecule'].atoms_count,
+                                    counts[(row['key'], role)], row['heavy_atoms'],
                                     row['molecule'].carbon_count, row['molecule'].rings_count,
                                     row['charge'], row['residual_charge'], row['is_lone_metal'],
-                                    row['is_organometallic'], role)
+                                    row['is_organometallic'], role, row['key'],
+                                    row['is_ammonia'], row['is_metal_complex'])
                        for row, role in zip(build, roles))
     return SaltComposition(components,
                            tuple(row for row in components if row.role == 'parent'),
                            tuple(row for row in components if row.role == 'stabilizer'),
-                           _tags(build, roles, guarded),
+                           _tags(build, roles, guarded, ammonium),
                            sum(row.charge for row in components),
-                           sum(row.residual_charge for row in components))
+                           sum(row.residual_charge for row in components), drawing)
 
 
 #: Table-qualified, as every rule id must be.  Two: charging a metal the drawing left neutral and moving a

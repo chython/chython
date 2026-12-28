@@ -45,13 +45,15 @@ from ._qed import alert_count, qed, qed_properties
 from ._residues import (RESIDUE_KINDS, ResidueTemplate, normalize_atom_name, residue_template,
                         residue_templates)
 from ._resonance import fix_resonance
-from ._salts import ComponentRow, DEFAULT_STABILIZER_CLASSES, SaltComposition, decompose_salts, split_salts
+from ._salts import (ComponentRow, DEFAULT_STABILIZER_CLASSES, SaltComposition, component_key,
+                     decompose_salts, split_salts)
 from ._saturate import saturate
 from ._smarts import SmartsSyntaxError, compile_smarts
 from ._standardize import LogRecord, standardize
 from ._stereo_audit import Fix, Finding, RegistrationFinding, StereoAudit, audit_stereo
-from ._tables import (ACID_ROLES, AbbreviationRow, AcidRow, Endpoint, RESONANCE_ROLES, Rule,
-                      SALT_CLASSES, SALT_MATCHES, SaltRow, abbreviation_row, abbreviations_rows,
+from ._tables import (ACID_CLASSES, ACID_ROLES, AbbreviationRow, AcidRow, BASE_CLASSES, CATION_CLASSES,
+                      Endpoint, RESONANCE_ROLES, Rule, SALT_CLASSES, SALT_MATCHES, SOLVATE_CLASSES,
+                      SOLVENT_CLASSES, SaltRow, abbreviation_row, abbreviations_rows,
                       acids_rules, acids_rules_by_role, acids_table_text, groups_rules,
                       metals_rules, read_table, resonance_rules, resonance_rules_by_role,
                       resonance_table_text, salts_rows, salts_rows_by_klass, salts_species_keys,
@@ -65,11 +67,12 @@ from ..core._core import (_set_canonicalize_fn, _set_enumerate_tautomers_fn, _se
                           _set_valence_fn)
 
 
-__all__ = ['ACID_ROLES', 'AbbreviationRow', 'ComponentRow', 'DEFAULT_STABILIZER_CLASSES',
+__all__ = ['ACID_CLASSES', 'ACID_ROLES', 'AbbreviationRow', 'BASE_CLASSES', 'CATION_CLASSES',
+           'ComponentRow', 'DEFAULT_STABILIZER_CLASSES',
            'Finding', 'Fix', 'LogRecord', 'Peptide', 'PeptideBranch', 'RegistrationFinding', 'Residue',
-           'SALT_CLASSES', 'SALT_MATCHES', 'SaltComposition', 'StereoAudit',
+           'SALT_CLASSES', 'SALT_MATCHES', 'SOLVATE_CLASSES', 'SOLVENT_CLASSES', 'SaltComposition', 'StereoAudit',
            'abbreviation_row', 'abbreviations_rows', 'alert_count', 'audit_stereo',
-           'calc_implicit', 'canonicalize', 'check_valence', 'crippen_logp', 'crippen_mr',
+           'calc_implicit', 'canonicalize', 'check_valence', 'component_key', 'crippen_logp', 'crippen_mr',
            'decompose_salts', 'enumerate_tautomers', 'expand_abbreviations', 'explicify_hydrogens', 'fix_resonance',
            'hydrogen_bond_acceptors_count',
            'hydrogen_bond_donors_count', 'implicify_hydrogens', 'maccs_bit_set', 'maccs_keys',

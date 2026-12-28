@@ -8055,8 +8055,8 @@ cdef class MoleculeContainer:
     def split_salts(self, *, keep=()):
         """Cut every ionic cation-acceptor bond and put the charge on the two ends.  Anything cut?
 
-        `CC(=O)O[Na]` becomes `CC(=O)[O-].[Na+]`.  The ATOM COUNT DOES NOT CHANGE and no component is
-        deleted; nothing in the salt surface deletes one -- `decompose_salts()` reports instead.
+        `CC(=O)O[Na]` becomes `CC(=O)[O-].[Na+]`. Every atom stays in the molecule.
+        To omit stabilizers from a copy, use `decompose_salts().without_stabilizers()`.
 
         GENERAL OVER ALL 93 METALS `[M]` ACCEPTS, so a zinc or iron carboxylate splits exactly as an
         s-block one does.  What makes that safe is that the test is ALL-OR-NOTHING per cation atom: a
@@ -8065,31 +8065,28 @@ cdef class MoleculeContainer:
         refuses the whole atom and logs why.  `N[Pt](N)(Cl)Cl`, ferrocene and the metal carbonyls
         therefore come back intact rather than half-split.
 
-        `keep=` takes row ids (`'salts:metal'`) and element symbols (`'Na'`).  The knowledge is
+        `keep=` takes row IDs (`'salts:metal'`), classes and element symbols (`'Na'`). The knowledge is
         `chython/chemistry/tables/salts.tsv`; `chython.chemistry._salts` has the reason for each
         refusal.
         """
         return _salts_fn('split_salts')(self, keep=keep)
 
     def decompose_salts(self, *, classes=None, max_atoms=None, discardable=()):
-        """What this record is, featurized as one `ComponentRow` per component.  A `SaltComposition`.
+        """Return a `SaltComposition` without changing the molecule or its log.
 
-        NOTHING IS CHANGED AND NOTHING IS LOGGED: the work runs on a copy that is hydrogen-implicified,
-        salt-split, neutralized and aromatized, so the charge-balanced spellings of sodium acetate
-        (`CC(=O)[O-].[Na+]`, `CC(=O)O[Na]`) report the same rows.
-        `parents` and `stabilizers` are the partition; `components` is the full sequence.
+        A copy is hydrogen-implicified, salt-split, neutralized and aromatized. Each resulting
+        component gets a row in `parents` or `stabilizers`. Use `result.without_stabilizers()`
+        for a copy of the original drawing and `result.compose(result.parents)` for normalized rows.
 
-            smiles('NCC(=O)O.OC(=O)C(F)(F)F.O').decompose_salts().equivalents_by_species()
-            # {'salts:tfa': 1, 'salts:water': 1}
+            result = smiles('[NH4+].[Cl-].O').decompose_salts()
+            result.equivalents_by_species()  # {'salts:water': 1}
 
-        `classes` narrows which `klass` values are eligible stabilizers (default is water, the mineral
-        acids, the sulfonic acids and the C1-C2 carboxylic acids).  `max_atoms` caps the heavy-atom
-        count of a stabilizer.  `discardable` names species keys, row ids or class names that are also
-        eligible, regardless of `classes`.
+        `classes` selects eligible stabilizers. The default covers water, mineral acids, sulfonic
+        acids and C1-C2 carboxylic acids. `discardable` adds class names, row IDs or single-component
+        SMILES in any atom order. `max_atoms` caps the heavy-atom count of a stabilizer.
 
-        A STABILIZER IS ELIGIBLE, NEVER LEFTOVER -- when no parent is a non-lone-metal outside the
-        recognized solvents, every component becomes a parent rather than nothing, so water alone answers
-        water.
+        Counter-ions stay with intrinsic charges, lone metals and ammonia. If the selection leaves
+        only lone metals, ammonia, recognized solvents or no parents, every component becomes a parent.
         """
         fn = _salts_fn('decompose_salts')
         kw = {'max_atoms': max_atoms, 'discardable': discardable}
