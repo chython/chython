@@ -84,9 +84,8 @@ _RULE_CANONICAL = 'kekule-form:canonical'
 _SIZE_MIN = 5
 _SIZE_MAX = 7
 
-#: Kekulisations per molecule.  Two per deficient ring per round, and the gate lets almost nothing
-#: through -- 16 of 212 molecules in the tree's own corpus, none of them filled -- so the cap is what a
-#: pathological fused system pays rather than a budget ordinary input reaches.
+#: Kekulisations per molecule. Each round tries two phases of a deficient even ring
+#: and one phase of an odd ring with a single donor.
 _TRIALS_MAX = 512
 
 
@@ -135,19 +134,22 @@ def _stated(molecule: MoleculeContainer) -> frozenset[tuple]:
 
 
 def _deficient(molecule: MoleculeContainer, doubles: dict[int, int]) -> list[tuple]:
-    """The rings worth a trial: an even candidate ring holding fewer double bonds than it has room for.
+    """Small rings with fewer internal double bonds than their atoms can hold.
 
-    Every ring atom must hold exactly one double bond -- an atom holding none has nothing to move into
-    the ring, and two is a cumulene rather than this shape -- and every ring bond must be Kekule, an
-    aromatic one meaning `thiele()` has already taken the ring.  An odd ring is not tried at all: which
-    of its atoms donates a lone pair instead of a double bond is a second choice, and this pass makes
-    the one it can prove.
+    Each atom contributes one double bond, except for a single lone-pair donor on an odd
+    ring. Put that donor first so phase one pairs the other atoms and leaves it untouched.
     """
     out = []
     for ring in molecule.rings:
-        if len(ring) % 2 or not _SIZE_MIN <= len(ring) <= _SIZE_MAX:
+        if not _SIZE_MIN <= len(ring) <= _SIZE_MAX:
             continue
-        if any(doubles[n] != 1 for n in ring):
+        if len(ring) % 2:
+            missing = [n for n in ring if doubles[n] != 1]
+            if len(missing) != 1 or doubles[missing[0]] or molecule.element_of(missing[0]) not in (7, 8, 16):
+                continue
+            cut = ring.index(missing[0])
+            ring = ring[cut:] + ring[:cut]
+        elif any(doubles[n] != 1 for n in ring):
             continue
         orders = [molecule.order_of(u, v) for u, v in _edges(ring)]
         if any(o not in (1, 2) for o in orders):
@@ -314,14 +316,15 @@ def standardize_kekule(molecule: MoleculeContainer) -> bool:
         doubles = _doubles(current)
         pool = []
         for ring in _deficient(current, doubles):
-            if trials + 2 > _TRIALS_MAX:
+            phases = (1,) if len(ring) % 2 else (0, 1)
+            if trials + len(phases) > _TRIALS_MAX:
                 budget = True
                 lines.append((_RULE_BUDGET, tuple(sorted(ring)),
                               f'ring {tuple(ring)!r} and the ones after it were not tried: this '
                               f'molecule reached the {_TRIALS_MAX}-kekulisation budget, so it keeps '
                               f'whichever form it had reached, which two drawings of it may not share'))
                 break
-            for phase in (0, 1):
+            for phase in phases:
                 trials += 1
                 work = _filled(current, ring, phase, doubles)
                 if work is None:

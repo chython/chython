@@ -200,19 +200,59 @@ def test_local_shifts_stop_at_substitution_and_conjugation_boundaries(text):
     assert m.canonical_bytes == before
 
 
-@mark.parametrize('e, z', [
-    ('N/N=C1/NC=CC=C1', r'N/N=C1\NC=CC=C1'),
-    ('C/N=N/C=C/NN', r'C/N=N\C=C\NN'),
-    ('C/C=N/O', r'C/C=N\O'),
+@mark.parametrize('drawn, target', [
+    ('C[C@H]1N=NC=C1', 'Cc1[nH]ncc1'),
+    ('C1CC2=CN=N[C@H]2C1 |&1:6|', 'C1CCc2cn[nH]c12'),
+    ('C[C@H]1N=NN=C1', 'Cc1[nH]nnc1'),
+    (r'C=N/C(S)=N\N', 'C=NC(=S)NN'),
+    (r'N/N=C(\O)/C', 'NNC(=O)C'),
+    ('O/N=C1/NCCC1', 'ONC1=NCCC1'),
+    (r'N/N=C1\NCCC1', 'NNC1=NCCC1'),
+    ('N/N=C1/NC=CC=C1', 'NNc1ccccn1'), (r'N/N=C1\NC=CC=C1', 'NNc1ccccn1'),
+    ('C/N=N/C=C/NN', 'CNN=CC=NN'), (r'C/N=N\C=C\NN', 'CNN=CC=NN'),
 ])
-def test_an_isolable_double_bond_configuration_survives_a_possible_shift(e, z):
+def test_a_disappearing_stereo_unit_cannot_pin_a_tautomer(drawn, target):
+    marked, expected = smiles(drawn), smiles(target)
+    flat = marked.copy()
+    flat.clean_stereo()
+    assert any(u['parity'] and u['stereogenic'] for u in marked.stereo_units())
+    for m in (marked, flat):
+        before = m.brutto_formula, int(m)
+        m.canonicalize()
+        assert (m.brutto_formula, int(m)) == before
+        assert m == expected and not m.check_valence()
+        assert not m.canonicalize()
+
+
+def test_a_shift_only_clears_the_tetrahedron_that_disappears():
+    m = smiles('C[C@@H](O)[C@H]1N=NN=C1')
+    expected = smiles('C[C@@H](O)c1nn[nH]c1')
+    m.canonicalize(fix_tautomers=False)
+    assert m != expected and sum(bool(u['parity']) for u in m.stereo_units()) == 2
+    m.canonicalize()
+    assert m == expected and not m.canonicalize()
+
+
+@mark.parametrize('e, z', [
+    ('C/C=N/O', r'C/C=N\O'),
+    ('O/N=C/c1[nH]cnc1', r'O/N=C\c1[nH]cnc1'),
+    ('N/C(=N/O)c1[nH]cnc1', r'N/C(=N\O)c1[nH]cnc1'),
+    ('ON/C=N/O', r'ON/C=N\O'),
+    ('N/N=C/NN', r'N/N=C\NN'),
+])
+def test_a_surviving_oxime_or_amidrazone_keeps_its_configuration(e, z):
     keys = set()
     for text in (e, z):
         m = smiles(text)
+        flat = m.copy()
+        flat.clean_stereo()
+        flat.canonicalize()
         m.canonicalize()
         assert any(u['kind'] == 1 and u['stereogenic'] and u['parity'] for u in m.stereo_units())
         assert not m.canonicalize()
         keys.add(m.canonical_bytes)
+        m.clean_stereo()
+        assert m == flat
     assert len(keys) == 2
 
 

@@ -149,26 +149,49 @@ def test_an_and_member_perception_alone_does_not_mark_survives_canonicalize():
     assert str(direct) == str(written) and '&1' in str(direct)
 
 
-@mark.parametrize('drawings', [('CN1CC(=O)N=C1N', 'CN1CC(=O)NC1=N'),          # creatinine, CID 588
-                               ('NC1=NCCN1', 'N=C1NCCN1')])                # 2-aminoimidazoline, CID 66213
-def test_a_cyclic_guanidine_or_amidine_is_one_molecule_from_every_tautomer_and_order(drawings):
-    """A partially saturated ring amidine is placed like an acyclic one. An N-H beside a C=O keeps its hydrogen, and
-    the canonical ranks decide the rest, so creatinine lands on its 2-imino form."""
-    out = set()
-    for text in drawings:
-        m = smiles(text)
-        for _ in range(10):
-            r = smiles(format(m, 'r'))
-            canonicalize(r)
-            out.add(str(r))
-    assert len(out) == 1, out
-    if drawings[0].startswith('CN1CC(=O)'):
-        lactam = smiles(out.pop())
-        def carbonyl(x):
-            return lactam.element_of(x) == 6 and any(lactam.order_of(x, y) == 2 and lactam.element_of(y) == 8
-                                                     for y in lactam.neighbors_of(x))
-        assert any(lactam.element_of(n) == 7 and lactam.implicit_h_of(n) and
-                   any(carbonyl(x) for x in lactam.neighbors_of(n)) for n in lactam.atom_numbers)
+@mark.parametrize('endo, exo', [
+    ('CN1CC(=O)N=C1N', 'CN1CC(=O)NC1=N'),                 # creatinine, CID 588
+    ('NC1=NCCN1', 'N=C1NCCN1'),                           # 2-aminoimidazoline, CID 66213
+    ('NC1=NCCCS1', 'N=C1NCCCS1'),
+    ('NC1=NCC(C)CS1', 'N=C1NCC(C)CS1'),
+    ('NC1=Nc2ccccc2CN1', 'N=C1Nc2ccccc2CN1'),
+    ('NC1=NS(=O)(=O)CC1', 'N=C1NS(=O)(=O)CC1'),
+    ('O=C1N=C(NC)SC1', 'O=C1NC(=NC)SC1'),
+    ('O=C1NN=C2C(=C1N)N=CO2', 'N1c2c(nco2)C(C(=O)N1)=N'),
+    ('C1=C(N=N)C(=O)N(C)N1', 'C1=NN(C)C(=O)C1=NN'),
+    ('C1=C(C=N)C(=O)NN1', 'NC=C1C=NNC1=O'),
+])
+def test_a_ring_prefers_endocyclic_double_bonds_and_keeps_its_carbonyl(endo, exo):
+    assert _one_form((endo, exo)) == smiles(endo)
+
+
+@mark.parametrize('preferred, other', [
+    ('C1=CNC=NC1', 'C1=CN=CNC1'),
+    ('C1=CNC(C)=NC1', 'C1=CN=C(C)NC1'),
+    ('C1=CNC(N)=NC1', 'C1=CN=C(N)NC1'),
+])
+def test_a_dihydropyrimidine_keeps_the_n_h_next_to_the_ring_alkene(preferred, other):
+    assert _one_form((preferred, other)) == smiles(preferred)
+
+
+@mark.parametrize('drawings', [
+    ('NC1=Nc2ccncc2C(N)=Nc2ccncc21', 'N=C1Nc2ccncc2C(N)=Nc2ccncc21'),
+    ('o1ccc2N=C(c3occc3N=C(N)c21)N', 'o1ccc2NC(c3occc3N=C(N)c21)=N',
+     'O1C=CC2=NC(=C3OC=CC3=NC(N)=C12)N'),
+])
+def test_a_fused_eight_ring_keeps_both_amines_and_the_flanking_aromatic_rings(drawings):
+    assert _one_form(drawings) == smiles(drawings[0])
+
+
+def test_a_fused_triazole_is_not_an_exocyclic_imine():
+    m = _one_form(('O=C1C=CNC2=NC=NN12', 'O=C1C=CN=C2NC=NN12'))
+    assert m.aromatic_bond_count == 5
+    assert not any(r.rule == 'groups:57' for r in m.log)
+
+
+def test_a_metal_bound_amidine_keeps_its_imine_and_hydrogen_count():
+    text = 'NC=N[Ni]Br'
+    assert _one_form((text,)) == smiles(text)
 
 
 def test_a_sulfonimidamide_is_one_molecule_from_either_tautomer():
@@ -201,10 +224,10 @@ def test_a_salt_charges_the_same_sites_from_every_atom_order(text):
 
 #: (name, PubChem CID, tautomer drawings, the canonical string or None when only convergence is asserted)
 AMIDINES = [
-    ('creatinine', 588, ['CN1CC(=O)N=C1N', 'CN1CC(=O)NC1=N'], 'C1(NC(=N)N(C)C1)=O'),
+    ('creatinine', 588, ['CN1CC(=O)N=C1N', 'CN1CC(=O)NC1=N'], 'O=C1N=C(N)N(C)C1'),
     ('2-aminoimidazoline', 66213, ['NC1=NCCN1', 'N=C1NCCN1'], None),
     ('2-amino-1,4,5,6-tetrahydropyrimidine', 69625, ['NC1=NCCCN1', 'N=C1NCCCN1'], None),
-    ('glycocyamidine', 10979, ['NC1=NC(=O)CN1', 'N=C1NC(=O)CN1', 'NC1=NCC(=O)N1'], 'N1C(=N)NCC1=O'),
+    ('glycocyamidine', 10979, ['NC1=NC(=O)CN1', 'N=C1NC(=O)CN1', 'NC1=NCC(=O)N1'], 'O=C1NC(=NC1)N'),
     ('isocytosine', 66950, ['Nc1nccc(=O)[nH]1', 'NC1=NC(=O)C=CN1', 'N=C1NC=CC(=O)N1', 'Nc1nc(O)ccn1'],
      'O=C1NC(=NC=C1)N'),
     ('cytosine', 597, ['Nc1cc[nH]c(=O)n1', 'N=c1cc[nH]c(=O)[nH]1', 'NC1=NC(=O)NC=C1'], 'O=C1NC=CC(N)=N1'),
@@ -251,7 +274,7 @@ def _one_form(texts):
 
 @mark.parametrize('name, cid, texts, expected', AMIDINES, ids=[row[0] for row in AMIDINES])
 def test_an_amidine_or_guanidine_is_one_molecule_from_every_tautomer_and_drawing(name, cid, texts, expected):
-    """An exocyclic imine takes a hydrogen from a conjugated ring. A cyclic amidine keeps an N-H beside its C=O."""
+    """Cyclic amidines prefer an endocyclic C=N and retain C=O."""
     canonical = _one_form(texts)
     if expected is not None:
         assert str(canonical) == expected, name
@@ -432,9 +455,8 @@ def test_an_imidazole_and_its_chain_use_the_same_ranking_in_all_four_drawings():
 @mark.parametrize('text', [
     'NC=CCC=NC', 'CCN(C)C=CC=N', 'N=CC=C[NH2+]C', '[2H]N(C)C=CC=N',
     'N=CC=CN=[N+]=[N-]', 'N=CC=CC#N', 'CNC=CC=NO', 'CNC=CC=NOC',
-    'C/N=N/C=CN', r'C/N=N\C=CN', 'NC=C/C=N/NC', r'NC=C/C=N\NC',
-    'N/N=C(C=CN)/N', r'N/N=C(C=CN)\N', 'N=C/C=C/C=CNC', r'N=C/C=C\C=CNC',
-    'O/N=C/C=CN', r'O/N=C\C=CN', 'NNC(=S)/N=N/C=CN', r'NNC(=S)/N=N\C=CN',
+    'NC=C/C=N/NC', r'NC=C/C=N\NC', 'N/N=C(C=CN)/N', r'N/N=C(C=CN)\N',
+    'O/N=C/C=CN', r'O/N=C\C=CN',
     'CN=NC(=S)NNC', 'N=NC(=O)NC', 'N=NC(=S)N([2H])NC', 'N=NC(=O)NN(C)C',
 ])
 def test_an_open_chain_respects_fixed_sites_and_stated_geometry(text):
@@ -443,6 +465,20 @@ def test_an_open_chain_respects_fixed_sites_and_stated_geometry(text):
     assert not m.check_valence()
     assert not m.standardize_isomers()
     assert not canonicalize(m) and m.canonical_bytes == before
+
+
+@mark.parametrize('e, z, preferred', [
+    ('C/N=N/C=CN', r'C/N=N\C=CN', 'CNN=CC=N'),
+    ('N=C/C=C/C=CNC', r'N=C/C=C\C=CNC', 'NC=CC=CC=NC'),
+    ('NNC(=S)/N=N/C=CN', r'NNC(=S)/N=N\C=CN', 'NNC(=S)NN=CC=N'),
+])
+def test_a_chain_can_move_a_configured_double_bond(e, z, preferred):
+    for text in (e, z):
+        m = smiles(text)
+        before = m.brutto_formula, int(m)
+        assert m.standardize_isomers() and m == smiles(preferred)
+        assert (m.brutto_formula, int(m)) == before and not m.check_valence()
+        assert not m.standardize_isomers()
 
 
 def test_an_exocyclic_imine_on_a_conjugated_ring_is_logged():

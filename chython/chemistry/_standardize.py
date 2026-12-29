@@ -29,11 +29,10 @@ as a counter-ion. Both stages can change the net charge.
 """
 from collections.abc import MutableSequence
 from ._implicit import calc_implicit, check_valence
-from ._kekule_form import _stated
 from ._organometallics import unite_organometallics
 from ._salts import _repair_salt_charges
 from ._tables import Rule, groups_rules, metals_rules
-from ..core import REFUSED, LogRecord, MoleculeContainer, recording
+from ..core import REFUSED, REPAIRED, LogRecord, MoleculeContainer, recording
 
 
 # `LogRecord` lives in `chython.core._log` because the SMIRKS patcher needs it and cannot import this
@@ -47,17 +46,27 @@ _CHARGE_MIN, _CHARGE_MAX = -4, 8
 
 
 def _write(molecule: MoleculeContainer, charges, radicals, orders):
-    with molecule.edit():
+    with molecule.edit() as edit:
         for n, charge in charges:
-            molecule.set_charge(n, charge)
+            edit.set_charge(n, charge)
         for n, radical in radicals:
-            molecule.set_radical(n, radical)
+            edit.set_radical(n, radical)
         for u, v, order in orders:
-            molecule.set_order(u, v, order)
+            edit.set_order(u, v, order)
 
 
-def _valid_shift(molecule: MoleculeContainer, written, charges, radicals, orders, stale) -> bool:
-    """A tautomer patch transfers implicit H and preserves total charge and local configurations."""
+def _overvalent_nitrogen(molecule: MoleculeContainer, n: int) -> bool:
+    """A neutral nitrogen drawn with a double bond and two other heavy neighbours."""
+    if (molecule.element_of(n) != 7 or molecule.charge_of(n) or molecule.radical_of(n)
+            or molecule.degree_of(n) != 3):
+        return False
+    neighbors = tuple(molecule.neighbors_of(n))
+    return (all(molecule.element_of(x) != 1 for x in neighbors)
+            and sorted(molecule.order_of(n, x) for x in neighbors) == [1, 1, 2])
+
+
+def _valid_shift(molecule: MoleculeContainer, written, charges, radicals, orders, stale, overvalent) -> bool:
+    """Validate the hydrogen transfer. The edit drops signs whose stereo frames disappear."""
     trial = molecule.copy()
     # With fix_hydrogens=False a preceding row can leave a stale count, e.g. on [C-]#[N+].
     before = {n: calc_implicit(trial, n) if n in stale else molecule.implicit_h_of(n) for n in written}
@@ -67,6 +76,14 @@ def _valid_shift(molecule: MoleculeContainer, written, charges, radicals, orders
     delta = 0
     for n, h in before.items():
         after = calc_implicit(trial, n)
+        if n in overvalent:
+            # Four bonds to heavy atoms already exceed neutral N's valence. A stated
+            # implicit H there is invalid too. Require the donor to lose exactly one H
+            # and the repaired N to have three single bonds and no implicit H.
+            if after != 0 or trial.charge_of(n):
+                return False
+            delta += 1
+            continue
         if h is None:
             return False
         if after is None:
@@ -76,10 +93,7 @@ def _valid_shift(molecule: MoleculeContainer, written, charges, radicals, orders
                 return False
             continue
         delta += after - h
-    if delta:
-        return False
-    # A remote stereo unit may disappear when the repair makes two of its ligands identical.
-    return not any(molecule.parity_of(n) for n in written) or _stated(molecule) <= _stated(trial)
+    return delta == 0
 
 
 def _apply(molecule: MoleculeContainer, rule: Rule, mapping: dict[int, int],
@@ -120,17 +134,23 @@ def _apply(molecule: MoleculeContainer, rule: Rule, mapping: dict[int, int],
 
     # SMARTS matches the starting state. Check the product against the valence rules before writing
     # any part of a shift. Only an implicit H can move, so an explicit isotope stays on its atom.
-    if rule.tautomer and not _valid_shift(molecule, written, charges, radicals, orders, stale):
+    overvalent = {n for u, v, order in orders if rule.tautomer and order == 1 and molecule.order_of(u, v) == 2
+                  for n in (u, v) if _overvalent_nitrogen(molecule, n)}
+    if rule.tautomer and not _valid_shift(molecule, written, charges, radicals, orders, stale, overvalent):
         # Permutations of the same neighbours can offer the same refused site more than once.
         site = tuple(sorted(mapping.values()))
         if site not in refused:
             refused.add(site)
-            log.append(LogRecord(rule.id, site, 'tautomer shift could not preserve valid valences, hydrogen count, '
-                                 'charge and stated configurations', REFUSED))
+            log.append(LogRecord(rule.id, site, 'tautomer shift could not preserve valid valences, hydrogen count '
+                                 'and charge', REFUSED))
         return None
 
     _write(molecule, charges, radicals, orders)
-    log.append(LogRecord(rule.id, tuple(sorted(mapping.values())), rule.why))
+    if overvalent:
+        reason = f'repaired overvalent nitrogen {tuple(sorted(overvalent))} to three single bonds and no H'
+        log.append(LogRecord(rule.id, tuple(sorted(mapping.values())), reason, REPAIRED))
+    else:
+        log.append(LogRecord(rule.id, tuple(sorted(mapping.values())), rule.why))
     return written
 
 
@@ -168,7 +188,12 @@ def _pass(molecule: MoleculeContainer, rules: tuple[Rule, ...],
             # Instance: the hydroxy and the mercapto site of `Oc1cc(S)nc(O)n1` want one ring nitrogen.
             rank = molecule.canonical_order()
             order = sorted(rule.numbers.values())
-            mappings.sort(key=lambda m: ([molecule.element_of(m[q]) for q in order], [rank[m[q]] for q in order]))
+            # If both ring nitrogens accept the shift, repair a malformed N first.
+            # Otherwise the later iminium rule would charge the remaining C=N.
+            reduced = {rule.numbers[i] for a, b, target in rule.bonds_fix if rule.tautomer and target == 1
+                       for i in (a, b)}
+            mappings.sort(key=lambda m: (not any(_overvalent_nitrogen(molecule, m[q]) for q in reduced),
+                                         [molecule.element_of(m[q]) for q in order], [rank[m[q]] for q in order]))
         for mapping in mappings:
             # the test is the whole match; the update below is the site.  See the docstring.
             if not set(mapping.values()).isdisjoint(seen):

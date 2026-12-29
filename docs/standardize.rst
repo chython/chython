@@ -421,7 +421,11 @@ Rule                                           When
 record alone, two drawings of one compound may store different forms, so the convergence the rest of
 this section describes does not hold for it.
 
-The rounds fill rings; they cannot choose between forms that score alike. C60's 12500 Kekule forms all
+An odd ring with one lone-pair donor can also recover its double bonds. For example, a
+pyrazole fused to an eight-membered ring can recover both of its double bonds while
+keeping its N-H on the same atom.
+
+The rounds fill rings but cannot choose between forms that score alike. C60's 12500 Kekule forms all
 hold every double bond inside a ring, and a porphyrinoid's forms do not all aromatise alike.
 So the pass ends by re-kekulising the bonds a matching can move inside the window with
 ``kekule(canonical=True)`` on a copy, and stores that form when ``thiele()`` reads it differently from
@@ -566,9 +570,26 @@ primary ring enamine to an imine, an alkylidene dihydropyridine to an alkylpyrid
 para-nitrosophenol to a quinone monoxime. Acyclic enols of acids, esters and amides take their
 carbonyl form when the receiving carbon has no heteroatom neighbour and both alkene carbons
 are outside rings. Conjugated ring enols such as dimedone's enol keep their
-hydroxyls. Each shift is checked on a copy for valence, hydrogen balance, net charge and local
-stereochemistry. A shift that would consume an explicit deuterium or lose a stated stereogenic
-double bond is declined and logged as ``REFUSED``.
+hydroxyls. Each shift is checked on a copy for valence, hydrogen balance and net charge.
+A shift that would consume an explicit deuterium is declined and logged as ``REFUSED``.
+
+A tetrahedral sign or double-bond geometry does not prevent a hydrogen shift. A sign
+disappears when its centre becomes planar or its double bond becomes single. Configurations
+elsewhere can survive the shift.
+
+.. testcode::
+
+    for drawn, target in [('C[C@H]1N=NC=C1', 'Cc1[nH]ncc1'),
+                          (r'N/N=C(\O)/C', 'NNC(=O)C')]:
+        m = smiles(drawn)
+        m.canonicalize()
+        assert m == smiles(target)
+        assert not m.canonicalize()
+
+A neutral nitrogen drawn with two single bonds and one double bond to heavy atoms is
+already overvalent. When a shift reduces the double bond, the nitrogen has no room for
+hydrogen. The rule corrects any invalid implicit H count there and logs the change as
+``REPAIRED``. For example, ``CN1=CCC=N1`` gives neutral 1-methylpyrazole (``Cn1nccc1``).
 
 A terminal ``HN=C=C`` transfers its hydrogen to the far carbon to form a nitrile. A terminal
 ``HN=C=N`` gives a cyanamide. An ynamine can reach the same nitrile through a ketenimine.
@@ -944,16 +965,18 @@ from being stored as aromatic.
 
 An exocyclic imine can **take a hydrogen from a ring nitrogen** anywhere along a conjugated path.
 In 4-aminopyridine the donor is three ring bonds from the imine carbon. Saturated carbons interrupt
-conjugation. In tetrahydronaphthyridine this leaves the pyridine ring and puts the imine outside
-it. In creatinine the remaining amidine is placed locally, keeping an N-H beside the carbonyl.
+conjugation. The pass considers competing imines and their conjugated chains together.
+It checks each hydrogen distribution by finding compatible bond orders. It favours intact
+benzene rings, then fewer exocyclic C=N and C=C bonds, then more aromatic bonds and more
+acyclic amide N-H sites. Ring carbonyls stay in place.
 
-The pass considers competing imines and their conjugated chains together. It checks each hydrogen
-distribution by finding compatible bond orders, preferring more aromatic bonds, then fewer
-exocyclic double bonds, then more acyclic amide N-H sites. This search preserves a stated hydrazone
-configuration and the C=N of an oxime. The amidine pass preserves explicit E/Z on amidrazones,
-amidoximes and their O-substituted derivatives. It treats a C=N on a guanidine carbon with
-three nitrogen neighbours as labile. Without a stated configuration, the amidoxime tautomers
-share a key.
+Cyclic amidines favour a C=N within the ring. Creatinine therefore takes the amino form
+and keeps its C=O. When either ring nitrogen of a dihydropyrimidine can take the double
+bond, the N-H next to the ring alkene favours the 1,4 form. Nitrogens bound to a metal
+are excluded from amidine placement.
+
+The E/Z signs on an amidoxime, oxime ether or amidrazone survive when the chosen form
+retains the configured C=N. The C=N of a guanidine with three nitrogen neighbours is labile.
 ``isomers:exocyclic-imine`` records a shift. A system with more than 512 candidate distributions
 skips this search and records ``isomers:placement-budget`` as ``LOST``.
 
@@ -1016,7 +1039,7 @@ The functional group rules can still normalise an azide drawn as ``R-[N-][N+]#N`
     2-aminopyridine c1cccnc1N
     4-aminopyridine c1cc(N)ccn1
     tetrahydronaphthyridine c1ncc2CCCNc2c1
-    creatinine C1(NC(=N)N(C)C1)=O
+    creatinine O=C1N=C(N)N(C)C1
 
 Hydrogen and charge can move independently in a ring, amidine or guanidine. In
 1-methylimidazolium the methylated nitrogen can take a positive charge while the hydrogen stays

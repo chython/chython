@@ -105,10 +105,17 @@ MUST_NOT_MERGE = [
 ]
 
 
+# These configurations disappear in the preferred tautomer.
+LABILE = [
+    ('E/Z', 'hydrazone', ['N/N=C1/NC=CC=C1', r'N/N=C1\NC=CC=C1', 'NNc1ccccn1']),
+    ('E/Z', 'azoalkene', ['C/N=N/C=C/NN', r'C/N=N\C=C\NN', 'CNN=CC=NN']),
+    ('tetrahedral', 'pyrazole', ['C[C@H]1N=NC=C1', 'C[C@@H]1N=NC=C1', 'Cc1[nH]ncc1']),
+]
+
 # Extra controls are scored separately so the original panel keeps its own denominator.
 GUARDS = [
-    ('E/Z', 'hydrazone', 'N/N=C1/NC=CC=C1', r'N/N=C1\NC=CC=C1'),
-    ('E/Z', 'azoalkene', 'C/N=N/C=C/NN', r'C/N=N\C=C\NN'),
+    ('E/Z', 'amidoxime', 'N/C(=N/O)c1[nH]cnc1', r'N/C(=N\O)c1[nH]cnc1'),
+    ('E/Z', 'amidrazone', 'N/N=C/NN', r'N/N=C\NN'),
     ('E/Z', 'oxime', 'C/C=N/O', r'C/C=N\O'),
     ('chirality', 'amino alcohol', 'C[C@H](O)c1ccncc1N', 'C[C@@H](O)c1ccncc1N'),
     ('isotope', 'amino vs ring 15N', '[15NH2]c1ccncc1', 'Nc1cc[15n]cc1'),
@@ -588,6 +595,7 @@ def main():
     RDLogger.DisableLog('rdApp.*')
     print(f'Chython working tree, RDKit {Chem.rdBase.rdkitVersion}, Standard InChI {Chem.GetInchiVersion()}')
     report('Hand-written groups giving one key', GROUPS, details=args.details)
+    report('Labile configurations giving one key', LABILE, details=args.details)
     report('Pairs kept separate', MUST_NOT_MERGE, separate=True, details=args.details)
     report('Additional separation controls', GUARDS, separate=True, details=args.details)
     if args.chains:

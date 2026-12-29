@@ -18,7 +18,7 @@
 #
 """A neutral nitrogen drawn with four bonds' worth of valence, and which repair it gets.
 
-Two repairs exist and the drawing does not say which is meant.  Where a *terminal oxygen* hangs off the
+First try a shift that gives the nitrogen three single bonds.  Otherwise, where a *terminal oxygen* hangs off the
 nitrogen by a single bond, the pair is one charge separation apart and the compound is neutral overall
 -- an N-oxide, `C[N+](C)(C)[O-]`.  Otherwise the nitrogen is simply a cation whose charge the drawing
 omitted -- N-methylpyridinium.  Choosing by the partner rather than by the spelling is the whole content
@@ -138,6 +138,30 @@ def test_a_valid_nitrogen_is_left_alone():
         before = mol.canonical_bytes
         standardize(mol)
         assert mol.canonical_bytes == before, f'{label}: {string} -> {mol}'
+
+
+@pytest.mark.parametrize('drawn, expected', [
+    ('C1C=N[N](=C1)C', 'Cn1nccc1'),
+    ('CN1=CCC=N1', 'Cn1nccc1'),
+    ('C[N]1=NCc2ccccc21', 'Cn1ncc2ccccc21'),
+    ('C[N]1=C(O)C=CC=C1', 'CN1C(=O)C=CC=C1'),
+    ('OC=[NH](C)C', 'O=CN(C)C'),
+])
+def test_a_shift_can_repair_an_overbonded_nitrogen_before_the_iminium_rule(drawn, expected):
+    molecule = read_smiles(drawn)
+    assert _violations(molecule)
+    canonicalize(molecule)
+    assert molecule == read_smiles(expected) and not int(molecule)
+    assert [r.rule for r in molecule.log.repaired()] in (['groups:47'], ['groups:55'])
+    assert not _violations(molecule) and not canonicalize(molecule)
+    assert not any(r.rule == 'groups:84' for r in molecule.log)
+
+
+def test_overbonded_nitrogen_cannot_take_an_explicit_isotope():
+    molecule = read_smiles('C[N]1=C(O[2H])C=CC=C1')
+    standardize(molecule)
+    assert molecule == read_smiles('C[N+]1=C(O[2H])C=CC=C1')
+    assert [r.rule for r in molecule.log.refused()] == ['groups:47']
 
 
 @pytest.mark.xfail(reason='`groups:10` charges a four-coordinate nitrogen without consulting whether a '
