@@ -110,6 +110,92 @@ def test_swapped_ids_become_canonical_ids():
     assert str(m) == 'C(C)[C@H](O)C |&1:2|'
 
 
+@mark.parametrize('ring, end', [('C[C@@H]1C[C@@H](C)C1', 3), ('C[C@@H]1CC[C@@H](O)CC1', 4)])
+def test_a_cis_trans_mixture_writes_both_ends_of_the_ring_pair(ring, end):
+    single = ring.replace('[C@@H](', 'C(')
+    plain = read_smiles(single)
+    assert plain.canonicalize_stereo_groups() and '@' not in str(plain)
+    forms = set()
+    for text in (f'{ring} |a:{end},&1:1|', f'{ring} |&1:1,&2:{end}|', f'{single} |&1:1|'):
+        m = read_smiles(text)
+        m.canonicalize_stereo_groups()
+        assert m != plain and m.parity_of(2) and m.parity_of(end + 1)
+        assert sorted(m.stereo_groups().values()) == [[2], [end + 1]]
+        assert set(m.stereo_groups()) == {(3, 1), (3, 2)}
+        back = read_smiles(str(m))
+        assert back == m and not back.canonicalize_stereo_groups()
+        forms.add(str(m))
+    assert len(forms) == 1
+
+
+@mark.parametrize('group', ['&1:2,6', 'a:1,&1:2,6', '&1:1'])
+def test_a_fixed_fusion_and_a_drawn_centre_state_the_epimer_mixture_in_one_pass(group):
+    # Only one bridgehead phase is free. Both phases together give both
+    # orientations of the methyl group, whichever orientation was drawn.
+    expected = read_smiles('C[C@H]1C2CCCC12 |&1:1|')
+    expected.canonicalize_stereo_groups()
+    for sign in ('@', '@@'):
+        m = read_smiles(f'C[C{sign}H]1[C@H]2CCC[C@@H]12 |{group}|')
+        m.canonicalize_stereo_groups()
+        assert m == expected and m.stereo_groups() == {(3, 1): [2]}
+        assert not m.canonicalize_stereo_groups()
+        assert not read_smiles(str(m)).canonicalize_stereo_groups()
+
+
+def test_a_fusion_cannot_move_its_group_onto_an_unrelated_open_ring():
+    # The unconfigured cyclobutane precedes the fusion in just one drawing.
+    expected = read_smiles('C[C@H]1C2CN(CC12)C1CC(C)C1 |&1:1|')
+    expected.canonicalize_stereo_groups()
+    for text in ('CC1CC(N2C[C@H]3[C@H](C3C)C2)C1 |&1:6,7|', 'CC1[C@H]2CN(C[C@@H]12)C1CC(C)C1 |&1:2,6|'):
+        m = read_smiles(text)
+        assert m.live_stereo_groups() == m.stereo_groups()
+        assert m.canonicalize_stereo_groups() and m == expected
+        assert not m.canonicalize_stereo_groups()
+
+
+@mark.parametrize('drawn, open_centre', [
+    ('[C@H]1(C[C@@H]2[C@H]3C[C@H]3[C@H](C1)C2)C |a:2,3,5,6,&1:0|',
+     'C1(C[C@@H]2[C@H]3C[C@H]3[C@H](C1)C2)C |&1:2,3,5,6|'),
+    ('[C@@H]1([C@@H]2[C@H]1[C@H]1C[C@@H]2[C@@H]2[C@H]1CC2)C |&1:7,&2:6,&3:1,2,&4:3,5|',
+     'C1([C@@H]2[C@H]1[C@H]1C[C@@H]2[C@@H]2[C@H]1CC2)C |&1:7,&2:6,&3:1,2,&4:3,5|'),
+])
+def test_a_reflection_can_invert_two_fusions_and_a_centre_together(drawn, open_centre):
+    forms = set()
+    for text in (drawn, open_centre):
+        m = read_smiles(text)
+        m.canonicalize_stereo_groups()
+        assert m.stereo_groups() and not m.identity_approximate
+        assert not m.canonicalize_stereo_groups()
+        back = read_smiles(str(m))
+        assert back == m and not back.canonicalize_stereo_groups()
+        forms.add(str(m))
+    assert len(forms) == 1
+
+
+def test_a_fixed_bridgehead_leaves_the_open_spiro_pair_the_same_in_pack_and_smiles():
+    # Twelve pairs of interchangeable methyls exhaust a search that tries every
+    # permutation. None can invert the fixed bridgeheads or close the open spiro pair.
+    chain = 'C1C[C@H]2C[C@@H]1CC2' + 'C(C)(C)' * 12
+    drawn = read_smiles(chain + '[C@H]1C[C@]2(CC(C)C2)C1')
+    expected = read_smiles(chain + 'C1CC2(CC(C)C2)C1')
+    for m in (drawn, MoleculeContainer.unpack(drawn.pack()), read_smiles(str(drawn))):
+        assert not m.stereo_truncated and not m.identity_approximate
+        assert m.canonicalize_stereo_groups()
+        assert m == expected and str(m) == str(expected)
+        assert not m.canonicalize_stereo_groups()
+
+
+def test_independent_peptide_signs_with_an_unsigned_residue_need_no_enumeration():
+    # 13 sites exceed the pure table budget. Each signed alpha carbon and all its ligands
+    # are distinguished even with the alanine configuration unspecified.
+    chain = 'NC(C)C(=O)' + 'N[C@@H](C(C)C)C(=O)' * 12 + 'O'
+    m = read_smiles(chain)
+    assert not m.stereo_truncated and not m.identity_approximate
+    assert not m.canonicalize_stereo_groups()
+    assert sum(bool(u['parity']) for u in m.stereo_units()) == 12
+    assert m != read_smiles(chain.replace('@@', '@', 1))
+
+
 def test_an_and_collection_takes_its_canonical_phase():
     one = read_smiles('C[C@H](O)CC |&1:1|')
     other = read_smiles('C[C@@H](O)CC |&1:1|')

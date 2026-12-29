@@ -37,8 +37,8 @@
 # THE PURE TABLE.  Every meaning is read off `T[mask]`, the class of the molecule with unit i at parity
 # 1 + bit i and no label, so a search weighs a candidate without building it.
 #
-# THE LEAST SPELLING of a meaning is the least by `_labelling_measure_codes` -- configured units, AND
-# and OR members, groups, explicit labels, explicit labels off a central unit -- then by identity.  A
+# THE LEAST SPELLING first minimizes incomplete relative ring pairs, then configured units, AND
+# and OR members, groups, explicit labels, explicit labels off a central unit, then identity.  A
 # unit is central when no other unit of its cluster is further from the rest; a cluster is the units
 # whose configurations are coupled in `T`.  So a label sits on the spiro atom of Fecht acid, on the C=C
 # of a bi(cyclohexylidene) and on both spiro atoms of a dispiro chain: without it the terminal signs do
@@ -293,44 +293,83 @@ cdef list _phase_spans(dict allowed, frozenset goal, uint32_t slots, uint32_t ne
     return out
 
 
-cdef tuple _labelling_measure_codes(tuple labels, list central):
-    """`(configured, AND and OR members, groups, explicit labels, explicit labels off a central unit)`."""
-    cdef uint32_t i, conf = 0, members = 0, explicit = 0, off = 0
+cdef list _relative_ring_pairs(Structure view, list anchor, list clusters, list T):
+    """Pairs of ring centres that state only a relative configuration in every completion."""
+    cdef list pairs = []
+    cdef uint32_t i, j, mask, both
+    cdef uint32_t *ptr = csr_ptr(view)
+    cdef halfedge_t *edges = csr_edges(view)
+    cdef stereo_unit_t *u
+    cdef object cluster
+    for i, cluster in enumerate(clusters):
+        if len(cluster) != 2 or i != min(cluster):
+            continue
+        j = max(cluster)
+        for mask in (i, j):
+            u = stereo_unit_of(view, anchor[mask])
+            if u is NULL or u.kind != SU_TETRA or _ring_degree(ptr, edges, u.anchor) != 2:
+                break
+        else:
+            both = (1u << i) | (1u << j)
+            for mask in range(len(T)):
+                if T[mask] != T[mask ^ both] or T[mask] == T[mask ^ (1u << i)]:
+                    break
+            else:
+                pairs.append((i, j))
+    return pairs
+
+
+cdef tuple _labelling_measure_codes(tuple labels, list central, list pairs, list weights):
+    """Prefer complete relative pairs, then minimize the signs and collection labels."""
+    cdef uint32_t i, j, half = 0, conf = 0, members = 0, explicit = 0, off = 0
     cdef set groups = set()
+    # One AND sign beside an open partner can describe the same mixture internally.
+    # A reader requiring both ends of a cis/trans pair would lose that information.
+    for i, j in pairs:
+        if bool(labels[i]) != bool(labels[j]):
+            half += 1
     for i in range(len(labels)):
         if labels[i] == 0:
             continue
-        conf += 1
+        # A coupled bridgehead set has one phase, written at each of its members.
+        conf += weights[i]
         if labels[i] >= 3:
-            members += 1
+            members += weights[i]
             groups.add(labels[i])
         if labels[i] >= 2:
-            explicit += 1
+            explicit += weights[i]
             if not central[i]:
                 off += 1
-    return conf, members, len(groups), explicit, off
+    return half, conf, members, len(groups), explicit, off
 
 
 cdef list _clusters(list T, uint32_t k):
-    """Per unit, its cluster as the set of its members.  Units i and j are coupled when the effect of
-    inverting one depends on the other's configuration, or when inverting both restates a molecule
-    inverting one does not."""
-    cdef list adj = [set() for _ in range(k)], out = [None] * k, stack
+    """Per unit, the cluster of signs that can only be reduced together.
+
+    Give each pure isomer its least mask. For independent clusters that minimum is the
+    union of the cluster minima, so changing a bit can only change bits of its own
+    cluster. Conversely, if no bit can change another cluster's minimum, its choice is
+    independent. This includes symmetries inverting three or more signs together.
+    """
+    cdef list adj = [set() for _ in range(k)], out = [None] * k, stack, reps = []
+    cdef dict first = {}
     cdef set members
     cdef frozenset frozen
-    cdef uint32_t i, j, m, bi, bj, x, y
+    cdef uint32_t i, j, m, bit, changed, x, y
+    for m in range(len(T)):
+        reps.append(first.setdefault(T[m], m))
     for i in range(k):
-        for j in range(k):
-            if i == j:
-                continue
-            bi = 1u << i
-            bj = 1u << j
-            for m in range(1u << k):
-                if ((T[m] == T[m ^ bi]) != (T[m ^ bj] == T[m ^ bi ^ bj])
-                        or (T[m ^ bi ^ bj] == T[m] and T[m] != T[m ^ bi])):
-                    adj[i].add(j)
-                    adj[j].add(i)
-                    break
+        bit = 1u << i
+        changed = 0
+        for m in range(len(T)):
+            if not m & bit:
+                changed |= (<uint32_t> reps[m]) ^ (<uint32_t> reps[m | bit])
+        changed &= ~bit
+        while changed:
+            j = <uint32_t> _lo_bit64(changed)
+            adj[i].add(j)
+            adj[j].add(i)
+            changed &= changed - 1
     for i in range(k):
         if out[i] is not None:
             continue
@@ -397,22 +436,22 @@ cdef list _unit_distances(Structure view, list anchors):
     return dist
 
 
-cdef Structure _labelled_clone(Structure base, list anchors, uint32_t ps, tuple labels, list free_ids):
+cdef Structure _labelled_clone(Structure base, list anchors, uint32_t ps, tuple labels, list free_ids, dict implied):
     """`base` with unit j at parity 1 + bit j of `ps` under label j; group g numbered by `free_ids`
     per kind in first-use order."""
     cdef Structure c = structure_clone(base)
-    _label_into(c, anchors, ps, labels, free_ids)
+    _label_into(c, anchors, ps, labels, free_ids, implied)
     structure_invalidate_stereo_units(c)
     refresh_parity_features(c)
     return c
 
 
-cdef int _label_into(Structure c, list anchors, uint32_t ps, tuple labels, list free_ids) except -1:
+cdef int _label_into(Structure c, list anchors, uint32_t ps, tuple labels, list free_ids, dict implied) except -1:
     """`_labelled_clone` in place, the stereo units left for the caller to refresh."""
     cdef uint8_t *par = structure_parities(c)
     cdef uint8_t *sg = structure_stereo_groups(c)
     cdef dict number = {}
-    cdef uint32_t j, a, kind
+    cdef uint32_t j, a, kind, partner, flip
     cdef object label
     for j in range(len(anchors)):
         a = anchors[j]
@@ -428,6 +467,9 @@ cdef int _label_into(Structure c, list anchors, uint32_t ps, tuple labels, list 
             if label not in number:
                 number[label] = free_ids[kind].pop(0)
             sg[a] = sg_pack(<uint8_t> kind, <uint8_t> number[label])
+        for partner, flip in implied.get(a, ()):
+            par[partner] = 1 + ((par[a] - 1) ^ flip)
+            sg[partner] = sg[a]
     return 0
 
 
@@ -692,14 +734,14 @@ cdef tuple _placement_key(tuple labels, uint32_t q, bint plain):
 
 
 cdef object _least_pattern(Structure view, Structure base, list anchor, list free_ids,
-                           list T, uint32_t ps, tuple original, list unit_comp):
+                           list T, uint32_t ps, tuple original, list unit_comp, dict implied):
     """Minimize the labelling measure, breaking ties by the canonical compound identity."""
     cdef uint32_t k = len(anchor), q, i, undecorated, explicit, best_q = 0
     cdef uint64_t work = 0
     cdef bint plain = max(original) < 2, redundant
     cdef frozenset target = _readings(T, ps, original, k, unit_comp, &work)
     cdef frozenset stated, meaning
-    cdef list rows, central, clusters, now
+    cdef list rows, central, clusters, pairs, weights, now, ids
     cdef tuple lab, partial, measure, bound, ref, best_lab = None
     cdef Structure v, best = None
     cdef bytes identity, best_id = None
@@ -710,11 +752,15 @@ cdef object _least_pattern(Structure view, Structure base, list anchor, list fre
     if rows is None:
         return False
     clusters = _clusters(T, k)
+    pairs = [] if plain else _relative_ring_pairs(view, anchor, clusters, T)
+    weights = []
+    for i in range(k):
+        weights.append(1 + len(implied.get(anchor[i], ())))
     stated = _stated_clusters(T, ps, original, k, clusters)
     central = _central_units(clusters, _unit_distances(view, anchor))
-    bound = _labelling_measure_codes(original, central)
+    bound = _labelling_measure_codes(original, central, pairs, weights)
     for q, partial, undecorated, ref in rows:
-        if (q, partial) in seen or _labelling_measure_codes(partial, central) > bound:
+        if (q, partial) in seen or _labelling_measure_codes(partial, central, pairs, weights) > bound:
             continue
         seen.add((q, partial))
         # The fixed-sign reading is independent of which of those signs are explicit.
@@ -735,13 +781,14 @@ cdef object _least_pattern(Structure view, Structure base, list anchor, list fre
                 if (explicit >> i) & 1:
                     now[i] = 2
             lab = tuple(now)
-            measure = _labelling_measure_codes(lab, central)
+            measure = _labelling_measure_codes(lab, central, pairs, weights)
             if measure <= bound:
                 meaning = _readings(T, q, lab, k, unit_comp, &work)
                 if meaning is None:
                     return False
                 if meaning == target and _stated_clusters(T, q, lab, k, clusters) == stated:
-                    v = _labelled_clone(base, anchor, q, lab, [None, None, list(free_ids[2]), list(free_ids[3])])
+                    ids = [None, None, list(free_ids[2]), list(free_ids[3])]
+                    v = _labelled_clone(base, anchor, q, lab, ids, implied)
                     identity = mol_identity_bytes(v)
                     if (best is None or measure < bound or identity < best_id or
                             (identity == best_id and
@@ -760,12 +807,12 @@ cdef object _least_pattern(Structure view, Structure base, list anchor, list fre
 
 
 cdef object _block_least(Structure structure, Structure view, Structure base, set cl, list anchor,
-                           list cof, list free_ids, dict pcache):
+                         list cof, list free_ids, dict pcache, const unsigned char *code, dict implied):
     """The least labelling of one block as `(anchors, parity mask, labels, clone, identity)`, the
     clone being `base` with the block labelled; None when no two of its labellings meet, so the view's
     labels stand; False over a limit, MEANING_ATOM_LIMIT included.  `base` has every block cleared.  A
     truncated identity raises `AutomorphismBudgetExceeded`."""
-    cdef uint32_t n = view.header.atom_count, i, j, k = 0, mask, count, ps = 0
+    cdef uint32_t n = view.header.atom_count, i, j, k = 0, mask, count, ps = 0, partner, flip
     cdef uint8_t *par = structure_parities(structure)
     cdef uint8_t *sg = NULL
     cdef uint8_t *bpar
@@ -795,7 +842,10 @@ cdef object _block_least(Structure structure, Structure view, Structure base, se
             v = structure_clone(base)
             bpar = structure_parities(v)
             for j in range(k):
-                bpar[<uint32_t> anchor[j]] = 1 + ((mask >> j) & 1)
+                i = anchor[j]
+                bpar[i] = 1 + ((mask >> j) & 1)
+                for partner, flip in implied.get(i, ()):
+                    bpar[partner] = 1 + ((bpar[i] - 1) ^ flip)
             structure_invalidate_stereo_units(v)
             refresh_parity_features(v)
             ensure_stereo_units(v)
@@ -805,7 +855,8 @@ cdef object _block_least(Structure structure, Structure view, Structure base, se
             units = structure_stereo_units(v)
             for j in range(count):
                 i = units[j].anchor
-                if units[j].spare & SU_STEREOGENIC and cof[i] in cl and i not in anchor:
+                # An implied partner can become stereogenic but has no independent phase.
+                if code[i] and units[j].spare & SU_STEREOGENIC and cof[i] in cl and i not in anchor:
                     grow.add(i)
             if grow:
                 break
@@ -837,9 +888,9 @@ cdef object _block_least(Structure structure, Structure view, Structure base, se
     unit_comp = [cof[<uint32_t> i] for i in anchor]
     lab = _inert_cleared(T, ps, tuple(target_labels), k, omitted + kept)
     if max(lab) < 2 and 0 not in lab:
-        v = _labelled_clone(base, anchor, ps, lab, [None, None, [], []])
+        v = _labelled_clone(base, anchor, ps, lab, [None, None, [], []], implied)
         return anchor, ps, lab, v, mol_identity_bytes(v)
-    return _least_pattern(view, base, anchor, free_ids, T, ps, lab, unit_comp)
+    return _least_pattern(view, base, anchor, free_ids, T, ps, lab, unit_comp, implied)
 
 
 cdef list _free_group_ids(Structure s):
@@ -890,6 +941,42 @@ cdef bint _incomplete_labelling(Structure structure, list approximate) except -1
     return False
 
 
+cdef bint _fixed_configurations(Structure structure, Structure view, const unsigned char *code) except -1:
+    """Can the constitution distinguish every signed site and all its directions?
+
+    No automorphism can exchange or invert such a configuration. Every assignment of
+    these signs gives a distinct compound, irrespective of how the unsigned sites are
+    filled. Symmetric side chains elsewhere then need no table of pure stereoisomers.
+    """
+    cdef uint32_t n = view.header.atom_count, i
+    cdef size_t span = align8((<size_t> n + 1) * sizeof(uint32_t))
+    cdef char *block = <char *> PyMem_Malloc(2 * span)
+    cdef uint32_t *cls
+    cdef uint32_t *sizes
+    cdef stereo_unit_t *u
+    if block is NULL:
+        raise MemoryError()
+    try:
+        cls = <uint32_t *> block
+        sizes = <uint32_t *> (block + span)
+        if compute_atoms_order(view, cls, NULL) < 0:
+            raise MemoryError()
+        memset(sizes, 0, span)
+        for i in range(n):
+            sizes[cls[i]] += 1
+        for i in range(n):
+            if not structure_parity_at(structure, i):
+                continue
+            if code[i] != 1 or sizes[cls[i]] != 1 or not structure_parity_at(view, i):
+                return False
+            u = stereo_unit_of(view, i)
+            if u is NULL or u.kind not in (SU_TETRA, SU_CIS_TRANS) or not _directions_separated(u, cls):
+                return False
+        return True
+    finally:
+        PyMem_Free(block)
+
+
 cdef object _meaning_canonical(Structure structure, Structure view, dict cache, list approximate=None,
                                list inert=None):
     """The least labelling stating what `structure` states: a Structure, `structure` itself when it is
@@ -927,11 +1014,13 @@ cdef object _meaning_canonical(Structure structure, Structure view, dict cache, 
     cdef uint32_t *comp
     cdef uint32_t *orbits = NULL
     cdef Structure v, base, out, fallback
-    cdef dict anchors = {}, pcache = {}
+    cdef dict anchors = {}, pcache = {}, implied = {}, signing
     cdef set configured = set(), weak = set(), open_ = set(), scope, seen, searched = set()
     cdef set kept = set(), over = set(), partners
     cdef list cof, rest, blocks, block_anchors = [], results = [], free_ids
-    cdef object c, cl, r, anchor
+    cdef object c, cl, r, anchor, member
+    cdef list pairs
+    cdef tuple members
     if n == 0 or not structure_has(structure, SEG_PARITY):
         return None
     if not _may_differ(structure, view, inert):
@@ -940,9 +1029,11 @@ cdef object _meaning_canonical(Structure structure, Structure view, dict cache, 
     if codes is None:
         return _incomplete_labelling(structure, approximate)
     ensure_stereo_units(view)
+    code = <const unsigned char *> codes
+    if _fixed_configurations(structure, view, code):
+        return None
     ensure_component_labels(view)
     partners = _open_ring_partners(structure)
-    code = <const unsigned char *> codes
     comp = structure_component_labels(view)
     cof = [comp[i] for i in range(n)]
     par = structure_parities(structure)
@@ -1010,9 +1101,18 @@ cdef object _meaning_canonical(Structure structure, Structure view, dict cache, 
     for anchor in block_anchors:
         for i in anchor:
             bpar[i] = 0
-    for c in _coupled_sets(_coupled_bridgeheads(view, cache)):
+    pairs = _coupled_bridgeheads(view, cache)
+    for c, members in _coupled_sets(pairs).items():
         if cof[<uint32_t> c] in searched:
-            bpar[<uint32_t> c] = 0      # an implied member, which `_unit_codes` names no choice on
+            bpar[<uint32_t> c] = 0
+            if code[<uint32_t> c]:
+                # Use the same representative as `_unit_codes` in every pure isomer
+                # and in the result. A trans fusion here would be impossible.
+                signing = _set_signing(pairs, members)
+                implied[c] = []
+                for member in members:
+                    if member != c:
+                        implied[c].append((member, signing[c] != signing[member]))
     structure_invalidate_stereo_units(base)
     refresh_parity_features(base)
     # group ids free per kind: those the searched components held, and every unused one
@@ -1020,7 +1120,7 @@ cdef object _meaning_canonical(Structure structure, Structure view, dict cache, 
 
     for cl, anchor in zip(blocks, block_anchors):
         try:
-            r = _block_least(structure, view, base, cl, anchor, cof, free_ids, pcache)
+            r = _block_least(structure, view, base, cl, anchor, cof, free_ids, pcache, code, implied)
         except AutomorphismBudgetExceeded:
             r = False
         results.append(r)
@@ -1047,7 +1147,7 @@ cdef object _meaning_canonical(Structure structure, Structure view, dict cache, 
         free_ids = _free_group_ids(out)
         for r in results:
             if r:
-                _label_into(out, r[0], r[1], r[2], free_ids)
+                _label_into(out, r[0], r[1], r[2], free_ids, implied)
         structure_invalidate_stereo_units(out)
         refresh_parity_features(out)
         try:

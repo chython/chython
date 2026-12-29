@@ -608,6 +608,7 @@ leave the molecule unchanged. The explicit rewrite can also move signs and label
 .. testcode::
 
     pair, centre = canonical('NC1[C@H]2CNC[C@@H]12 |&1:2,6|'), canonical('N[C@H]1C2CNCC12 |&1:1|')
+    assert canonical('N[C@H]1[C@H]2CNC[C@@H]12 |&1:2,6|') == centre
     print(pair == centre, str(pair), pair == canonical('NC1C2CNCC12'))
 
 .. testoutput::
@@ -1084,6 +1085,18 @@ descriptor the new phase cannot support and a wedge on a unit left unconfigured.
 ``live_stereo_groups()`` gives the labelling the rewrite would keep against the stored signs.
 The canonical form may hold an AND collection in its other phase to state fewer labels, as on
 ``C[C@H](O)[C@H](O)[C@@H](O)C |&1:3,5|``, stored with C3 as ABS.
+
+Two signs on a ring can specify a relative configuration. An ordinary sign at just one end
+leaves cis and trans open and can be cleared. An AND group that inverts one end while the
+other stays fixed states a mixture of both isomers. The canonical spelling keeps both ends
+explicit so the mixture survives a round trip.
+
+.. testcode::
+
+    mixture = smiles('C[C@@H]1C[C@@H](C)C1 |a:3,&1:1|')
+    mixture.canonicalize_stereo_groups()
+    assert mixture.parity_of(2) and mixture.parity_of(4)
+    assert smiles(str(mixture)) == mixture
 
 Each changed atom is one INFO record on ``mol.log`` at stage ``stereo-groups``.  It is the last stage of
 ``canonicalize()``; ``canonicalize(stereo_groups=False)`` skips it, and ``ReactionContainer.canonicalize()``
@@ -1624,8 +1637,14 @@ other components linked to it through AND or OR groups. ABS states each member s
 For example, three copies of hexane-2,3,4,5-tetrol with no shared group give three searches of
 four units each.
 
+When the constitution distinguishes each signed centre and its ligand directions, no
+symmetry can exchange or invert the signs. Chython skips the table of pure stereoisomers
+in this case, even if a peptide has an unconfigured residue or symmetric side chains.
+
 For a block with symmetry, the search first identifies the pure stereoisomers obtained by
-setting every sign. It uses those identities to find which AND groups can give the drawn
+setting every sign. A set of bridgeheads with a fixed fusion has only one independent
+choice. Its phase determines the signs of all the members.
+The search uses those identities to find which AND groups can give the drawn
 mixture, which sites can stay open and which OR groups reproduce the alternatives. Only
 labellings that preserve all readings of the unlabelled signs can be chosen. In the example
 below the same procedure handles both three and seven centres.
