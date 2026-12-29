@@ -38,7 +38,7 @@ from ..core._core import valence_check
 __all__ = ['neutralize']
 
 
-def _positions(molecule: MoleculeContainer) -> dict[int, int]:
+def _positions(molecule: MoleculeContainer, *, seed: dict[int, int] | None = None) -> dict[int, int]:
     """`canonical_order`, or `atoms_order` past the search budget -- the tie-break between sites.
 
     A symmetry class cannot pick k of its members: EDTA's four carboxyls share one `atoms_order` rank,
@@ -47,7 +47,7 @@ def _positions(molecule: MoleculeContainer) -> dict[int, int]:
     sites in every order.
     """
     try:
-        return molecule.canonical_order()
+        return molecule.canonical_order(seed)
     except AutomorphismBudgetExceeded:
         return molecule.atoms_order
 

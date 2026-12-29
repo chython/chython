@@ -26,9 +26,9 @@ from functools import lru_cache
 from typing import NamedTuple
 from ._hydrogens import implicify_hydrogens
 from ._organometallics import _candidates as _organometallic_candidates
-from ._protomers import _positions, _proton_count, neutralize as _neutralize
+from ._protomers import _candidates as _proton_sites, _positions, _proton_count, neutralize as _neutralize
 from ._tables import (ACID_CLASSES, BASE_CLASSES, SALT_CLASSES, SOLVATE_CLASSES, SOLVENT_CLASSES,
-                      SaltRow, _species_key, acids_rules_by_role, salts_rows, salts_rows_by_klass,
+                      AcidRow, SaltRow, _species_key, acids_rules_by_role, salts_rows, salts_rows_by_klass,
                       salts_species_keys)
 from ..core import (REFUSED, REPAIRED, AutomorphismBudgetExceeded, LogRecord, MoleculeContainer,
                     read_smiles, recording)
@@ -454,7 +454,7 @@ _RULE_PROTON = 'salts:charge-transfer'
 class _ChargePlan(NamedTuple):
     """Metal charge targets and proton donors, or a reason to leave the whole salt intact."""
     metals: tuple[tuple[int, int], ...] = ()
-    donors: tuple[tuple[int, SaltRow | None], ...] = ()
+    donors: tuple[tuple[int, SaltRow | AcidRow | None], ...] = ()
     refusal: tuple[str, tuple[int, ...], str] | None = None
     ambiguous: bool = False
     reserved: frozenset[tuple[int, ...]] = frozenset()
@@ -521,6 +521,14 @@ def _metal_charges(molecule: MoleculeContainer, metals: dict[int, int]) -> _Char
     return _ChargePlan(tuple(changes.items()))
 
 
+def _ordered_sites(drawing: MoleculeContainer, sites: dict[int, SaltRow]) -> list[int]:
+    """Rank acidic sites by strength, available implicit H and constitutional position."""
+    # Start with constitutional classes. Stereo then breaks ties only between
+    # equivalent placements, e.g. the two ends of meso-tartaric acid.
+    ranks = _positions(drawing, seed=drawing.atoms_order)
+    return sorted(sites, key=lambda n: (sites[n].order, not drawing.implicit_h_of(n), ranks[n]))
+
+
 def _metal_donors(drawing: MoleculeContainer, metals: dict[int, int], deficit: int,
                   taken: tuple[int, ...] = ()) -> _ChargePlan:
     """Fill the metal's remaining equivalents from the strongest unused acidic sites."""
@@ -537,8 +545,7 @@ def _metal_donors(drawing: MoleculeContainer, metals: dict[int, int], deficit: i
                         f'the free metals need {deficit} more anion equivalent(s) '
                         f'but only {len(sites)} acidic site(s) are available')
 
-    ranks = _positions(drawing)
-    ordered = sorted(sites, key=lambda n: (sites[n].order, not drawing.implicit_h_of(n), ranks[n]))
+    ordered = _ordered_sites(drawing, sites)
     return _ChargePlan(donors=tuple((n, sites[n]) for n in ordered[:deficit]))
 
 
@@ -605,11 +612,20 @@ def _counter_ion_plan(drawing: MoleculeContainer, rows: list[dict], deficit: int
 
     candidates: dict[tuple[int, int], list[tuple[dict, int | None]]] = {}
     for row in rows:
-        if not row['priority'] or row['charge'] > 0 or row['residual_charge']:
+        if not row['priority']:
             continue
-        # An acid whose site is uncertain still takes priority over water.
-        sites = sorted(_donor_sites(drawing, row), key=implicit_protons, reverse=True)
-        for index, n in enumerate(sites, start=-row['charge']):
+        if deficit > nonmetal and row['residual_charge'] > 0 and row['is_acid']:
+            # A dye or nucleotide can supply both its own anion and the metal's.
+            # Rank its sites as for a metal salt, ahead of any water of hydration.
+            component = row['molecule']
+            acids = _acidic_sites(component, salts_rows_by_klass()['protic_acid'])
+            sites = [n for n in _ordered_sites(component, acids) if not drawing.charge_of(n)]
+        elif row['charge'] > 0 or row['residual_charge']:
+            continue
+        else:
+            # An acid whose site is uncertain still takes priority over water.
+            sites = sorted(_donor_sites(drawing, row), key=implicit_protons, reverse=True)
+        for index, n in enumerate(sites, start=max(0, -row['charge'])):
             candidates.setdefault((row['priority'], index), []).append((row, n))
 
     donors: list[int] = []
@@ -649,8 +665,59 @@ def _counter_ion_plan(drawing: MoleculeContainer, rows: list[dict], deficit: int
     return _ChargePlan(donors=tuple((n, None) for n in donors))
 
 
+def _metal_acid(drawing: MoleculeContainer, rows: list[dict], metal_charge: int, deficit: int) -> _ChargePlan | None:
+    """A single acid can carry additional positive charge on amines or a metal complex."""
+    partners = [row for row in rows if not row['is_lone_metal'] and row['klass'] != 'water']
+    if len(partners) != 1:
+        return None
+    row = partners[0]
+    if not row['is_acid']:
+        return None
+    acids = _acidic_sites(drawing, salts_rows_by_klass()['protic_acid'])
+    if row['is_metal_complex']:
+        # The coordinated metal's oxidation state is outside this pass. Only pair
+        # free metals with a complete set of unbound acid sites on the ligand.
+        if row['charge'] <= 0 or row['residual_charge'] != row['charge'] or any(
+                drawing.atom(m).is_metal for n in acids for m in drawing.neighbors_of(n)):
+            return None
+        if len(acids) == deficit or (len(acids) == metal_charge and not any(r['klass'] == 'water' for r in rows)):
+            return _ChargePlan(donors=tuple(acids.items()))
+        return None
+    if row['residual_charge']:
+        return None
+    # Require the neutralization probe to confirm every ammonium and the metal to
+    # have exactly enough acid sites. Never spend an alcohol to neutralize an amine.
+    protons = _proton_sites(drawing, 'acid', _positions(drawing))
+    amines = [(n, rule) for n, rule in protons.items() if rule.id == 'acids:ammonium'
+              and n in row['atoms'] and not row['molecule'].charge_of(n)]
+    if amines and len(amines) + len(acids) == deficit:
+        return _ChargePlan(donors=tuple(amines) + tuple(acids.items()))
+    return None
+
+
+def _metal_halides(drawing: MoleculeContainer, rows: list[dict], metals: dict[int, int],
+                   deficit: int) -> _ChargePlan | None:
+    """Recognize a complete metal halide even when the other cations lack their own anions."""
+    if not all(q > 0 for q in metals.values()) or not any(
+            atom.is_metal and atom.charge > 0 and atom.valence_electrons > _DETERMINATE_VALENCE
+            for atom in drawing.atoms()):
+        return None
+    if any(row['charge'] > row['residual_charge'] for row in rows if not row['is_lone_metal']):
+        return None
+    pending, halides = _organometallic_candidates(drawing)
+    neutral = [n for n in halides if not drawing.charge_of(n)]
+    # No inferred oxidation state and no choice of a subset of the halides.
+    if pending or not 0 < len(neutral) <= deficit:
+        return None
+    if len(neutral) < deficit and (not metals or len(halides) < sum(metals.values())
+                                   or any(row['klass'] in SOLVATE_CLASSES for row in rows)):
+        return None
+    rule = next(r for r in salts_rows_by_klass()['protic_acid'] if r.id == 'salts:hydrogen-halide')
+    return _ChargePlan(donors=tuple((n, rule) for n in neutral))
+
+
 def _charge_plan(drawing: MoleculeContainer, *, rows: list[dict] | None = None) -> _ChargePlan:
-    """Plan a complete repair without changing either the drawing or its normalized rows."""
+    """Plan a repair without changing either the drawing or its normalized rows."""
     metals = {atom.n: atom.charge for atom in drawing.atoms() if atom.is_metal and not atom.degree}
     charge = int(drawing)
     if not metals and (charge <= 0 or drawing.connected_components_count < 2):
@@ -665,19 +732,30 @@ def _charge_plan(drawing: MoleculeContainer, *, rows: list[dict] | None = None) 
     if not deficit:
         return plan
 
-    # A mixed salt needs enough counter-ions for all cations. Reserve the acids first,
-    # then allow only the free metals to use additional sites such as alcohols.
-    donors = ()
-    if nonmetal > 0:
+    # An amino acid can already be a zwitterion. Its ammonium then supplies the
+    # proton to remove even when the component is neutral and water is available.
+    if nonmetal > 0 or (metals and any(drawing.charge_of(n) == 1 for n in drawing.atoms_of_element(7))):
         if rows is None:
             rows = _component_rows(drawing)
+        if metals:
+            acid = _metal_acid(drawing, rows, sum(metals.values()), deficit)
+            if acid:
+                return _ChargePlan(plan.metals, acid.donors)
+
+    # Reserve acids for the mixed salt before allowing free metals to use alcohols.
+    donors = ()
+    if nonmetal > 0:
         ions = _counter_ion_plan(drawing, rows, deficit, nonmetal)
         if not ions.donors:
+            if not plan.metals and not ions.ambiguous:
+                return _metal_halides(drawing, rows, metals, deficit) or ions
             return ions
         donors = ions.donors
     if len(donors) < deficit:
         more = _metal_donors(drawing, metals, deficit - len(donors), tuple(n for n, _ in donors))
         if more.refusal:
+            if nonmetal > 0 and not plan.metals:
+                return _metal_halides(drawing, rows, metals, deficit) or more
             return more
         donors += more.donors
     return _ChargePlan(plan.metals, donors)
@@ -701,16 +779,21 @@ def _repair_salt_charges(molecule: MoleculeContainer, log: MutableSequence, *, f
                                  REPAIRED))
     for n, site in plan.donors:
         rule = _RULE_PROTON if site else _RULE_COUNTER_ION
-        if molecule.charge_of(n):
-            log.append(LogRecord(rule, (n,), f'deprotonation requires a neutral site at atom {n}', REFUSED))
+        ammonium = isinstance(site, AcidRow)
+        if molecule.charge_of(n) != int(ammonium):
+            log.append(LogRecord(rule, (n,), f'deprotonation requires charge {int(ammonium):+d} at atom {n}', REFUSED))
             return set()
         count = _proton_count(molecule, n, -1, rule, log)
         if count is None:
             return set()
-        charges[n] = -1
+        charges[n] = molecule.charge_of(n) - 1
         hydrogens[n] = count
-        reason = (f'atom {n} matches {site.id} at acidity rung {site.order} and lost a proton to balance the metal'
-                  if site else f'atom {n} lost an implicit proton to balance the salt')
+        if ammonium:
+            reason = f'atom {n} matches {site.id} and lost an excess proton in a metal salt'
+        elif site:
+            reason = f'atom {n} matches {site.id} at acidity rung {site.order} and lost a proton to balance the metal'
+        else:
+            reason = f'atom {n} lost an implicit proton to balance the salt'
         repairs.append(LogRecord(rule, (n,), reason, REPAIRED))
 
     with molecule.edit() as edit:
@@ -728,7 +811,8 @@ def fix_salt_charges(molecule: MoleculeContainer) -> bool:
 
     For permanent cations, count drawn anions first, then strong acids, other acids and finally
     water as hydroxide. Ammonium can take a counter-ion from an acid. Group 1 and 2 metals
-    except beryllium can also form alkoxides. An uncertain or incomplete repair leaves the salt intact.
+    except beryllium can also form alkoxides. A complete metal salt can coexist with a
+    residual positive charge on a complex or another cation. Ambiguous assignments stay intact.
 
     Return whether any charges changed. Only formal charges and implicit hydrogen counts are edited.
     """
@@ -745,18 +829,23 @@ def _reserve_counter_ions(rows: list[dict], plan: _ChargePlan) -> tuple[bool, li
     ions = []
     for row in rows:
         atoms = row['atoms']
+        residual = row['residual_charge']
         if row['is_lone_metal']:
             charge = targets.get(atoms[0], row['charge'])
             metals.append(charge)
             intrinsic += charge
         else:
             charge = row['charge'] - len(donors.intersection(atoms))
+            if residual > 0 and charge < row['charge']:
+                # A deprotonated group on a permanent cation first balances that
+                # component. Only its net anion can be paired with a free metal.
+                residual = max(0, min(residual, charge))
             # ND4+ and NH4+ have the same partners even though only NH4+ neutralizes.
             if not row['is_ammonia']:
-                intrinsic += row['residual_charge']
-        row['is_partner'] = (charge < 0 and not row['residual_charge']) or (row['is_acid'] and not charge)
+                intrinsic += residual
+        row['is_partner'] = (charge < 0 and not residual) or (row['is_acid'] and not charge)
         row['on_duty'] = False
-        if charge and (not row['residual_charge'] or row['is_ammonia']):
+        if charge and (not residual or row['is_ammonia']):
             ions.append((row, charge))
 
     # Leave an acid for ammonium when the other cation can take hydroxide or alkoxide.

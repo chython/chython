@@ -453,6 +453,119 @@ def test_automatic_salt_repair_matches_the_standalone_pass(drawn, fixed):
         assert not getattr(mol, method)() and not mol.fix_salt_charges()
 
 
+@mark.parametrize('metal, ion, drawn, fixed', [
+    ('[Na]', '[Na+]', 'C[N+](C)(CS(=O)(=O)O)CS(=O)(=O)O', 'C[N+](C)(CS(=O)(=O)[O-])CS(=O)(=O)[O-]'),
+    ('[Li]', '[Li+]', 'C[N+](C)(C)COP(=O)(O)O', 'C[N+](C)(C)COP(=O)([O-])[O-]'),
+    ('[K].[K]', '[K+].[K+]', 'C[N+](CC(O)=O)(CC(O)=O)CC(O)=O', 'C[N+](CC([O-])=O)(CC([O-])=O)CC([O-])=O'),
+    ('[Na+]', '[Na+]', 'C[N+](CS(=O)(=O)O)(CS(=O)(=O)O)CC(=O)O',
+     'C[N+](CS(=O)(=O)[O-])(CS(=O)(=O)[O-])CC(=O)O'),
+])
+def test_a_cation_can_supply_acid_sites_for_itself_and_a_metal(metal, ion, drawn, fixed):
+    expected = smiles(f'{fixed}.{ion}')
+    for text in (f'{drawn}.{metal}.O', f'O.{metal}.{drawn}'):
+        for method in ('fix_salt_charges', 'standardize', 'canonicalize'):
+            mol = smiles(text)
+            before = mol.decompose_salts()
+            assert {'metal_salt', 'hydrate'} <= before.tags
+            assert before.equivalents_by_species() == {'salts:water': 1}
+            assert getattr(mol, method)()
+            assert not int(mol) and not mol.check_valence()
+            assert mol.decompose_salts().without_stabilizers() == expected
+            assert not getattr(mol, method)()
+
+
+@mark.parametrize('text', [
+    'C[N+]([C@H](C)C(=O)O)([C@@H](C)C(=O)O)CC(=O)O.[Na].O',
+    'C([C@H](C)OP(=O)(O)O)([C@@H](C)OP(=O)(O)O)OP(=O)(O)O.[Na].O',
+])
+def test_stereo_cannot_move_a_charge_between_inequivalent_acid_sites(text):
+    # Stereo can distinguish the two equivalent arms. It must not change
+    # whether the constitutionally distinct third site loses a proton.
+    forms = set()
+    for drawing in (text, text.replace('@', ''), text.replace('@@', '@')):
+        mol = smiles(drawing)
+        assert mol.canonicalize() and not int(mol)
+        assert mol.decompose_salts().equivalents_by_species() == {'salts:water': 1}
+        mol.clean_stereo()
+        forms.add(mol.canonical_bytes)
+    assert len(forms) == 1
+
+
+def test_reversing_meso_tartrate_does_not_change_which_end_takes_the_sodium():
+    left = smiles('OC(=O)[C@H](O)[C@H](O)C(=O)O.[Na]')
+    right = smiles('OC(=O)[C@@H](O)[C@@H](O)C(=O)O.[Na]')
+    assert left == right
+    for m in (left, right):
+        assert m.fix_salt_charges() and not int(m)
+        assert not m.canonicalize()
+    assert left == right
+
+
+@mark.parametrize('acid', ['C[N+](C)(CS(=O)(=O)O)CS(=O)(=O)O[2H]', 'C[N+](C)(C)CC(O)=O'])
+def test_an_incomplete_metal_salt_of_a_cation_stays_intact(acid):
+    m = smiles(acid + '.[Na]')
+    before = m.to_bytes()
+    assert not m.fix_salt_charges() and m.to_bytes() == before
+    assert m.log.refused() and not m.log.repaired()
+
+
+@mark.parametrize('drawn, fixed', [
+    ('[Zn+2].Cl.Cl.C[N+]#N', '[Zn+2].[Cl-].[Cl-].C[N+]#N'),
+    (f'[Cu+].[Cu+].I.I.{QUAT}', f'[Cu+].[Cu+].[I-].[I-].{QUAT}'),
+    ('[Li+].Cl.N~[Cu+]', '[Li+].[Cl-].N~[Cu+]'),
+    ('[Na].O=C(O)CN~[Cu+]', '[Na+].O=C([O-])CN~[Cu+]'),
+])
+def test_a_complete_metal_salt_can_coexist_with_an_unbalanced_cation(drawn, fixed):
+    for method in ('fix_salt_charges', 'standardize', 'canonicalize'):
+        mol = smiles(drawn)
+        assert getattr(mol, method)() and mol == smiles(fixed)
+        assert int(mol) == 1 and not mol.check_valence()
+        result = mol.decompose_salts()
+        assert 'charge_unbalanced' in result.tags and result.without_stabilizers() == mol
+        assert not getattr(mol, method)()
+
+
+def test_a_charged_complex_takes_its_full_set_of_halides_without_changing_coordination():
+    mol = smiles('[Cu+2]~N.Cl.Cl')
+    assert mol.fix_salt_charges() and mol == smiles('[Cu+2]~N.[Cl-].[Cl-]')
+    assert not mol.canonicalize() and not mol.check_valence()
+
+
+@mark.parametrize('text', ['[Cu+2]~N.Cl', '[Zn+2].Cl.Cl.[NH4+]', '[Na].O=C(O)CN~[Cu+].O'])
+def test_a_complex_with_an_incomplete_or_ambiguous_set_of_donors_is_left_alone(text):
+    mol = smiles(text)
+    before = mol.to_bytes()
+    assert not mol.fix_salt_charges() and mol.to_bytes() == before
+
+
+@mark.parametrize('metal', ['[Zn]', '[Zn+2]'])
+def test_one_chloride_is_insufficient_for_zinc_beside_another_cation(metal):
+    mol = smiles(f'{metal}.Cl.{QUAT}')
+    before = mol.to_bytes()
+    assert not mol.fix_salt_charges() and mol.to_bytes() == before
+
+
+def test_an_amino_acid_sodium_salt_does_not_keep_an_unpaired_ammonium():
+    expected = smiles('NCC(N)C(=O)[O-].[Na+]')
+    for text in ('[NH3+]CC([NH3+])C(=O)O[Na]', '[NH3+]CC(N)C(=O)O.[Na+]', 'NCC(N)C(=O)O.[Na+]'):
+        mol = smiles(text)
+        mol.split_salts()
+        assert mol.fix_salt_charges() and mol == expected
+        assert not mol.canonicalize() and not mol.check_valence()
+
+
+@mark.parametrize('acid', ['NCC(O)=O', '[NH3+]CC(O)=O', '[NH3+]CC([O-])=O'])
+def test_water_stays_a_hydrate_of_sodium_glycinate(acid):
+    expected = smiles('[Na+].NCC([O-])=O')
+    for metal in ('[Na]', '[Na+]'):
+        for method in ('fix_salt_charges', 'canonicalize'):
+            m = smiles(f'{acid}.O.{metal}')
+            assert m.decompose_salts().equivalents_by_species() == {'salts:water': 1}
+            assert getattr(m, method)() and not int(m)
+            assert m.decompose_salts().without_stabilizers() == expected
+            assert not m.check_valence() and not m.canonicalize()
+
+
 @mark.parametrize('parts', ['Cl.Br', 'CCO', '[K+].CCO', '[K+].CCO.CCO', '[Na].Cl', '[Na+].Cl', '[Na+].Cl.Cl.Br'])
 def test_automatic_salt_repair_leaves_uncertain_or_incomplete_pairs_intact(parts):
     for method in ('fix_salt_charges', 'standardize', 'canonicalize'):

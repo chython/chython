@@ -265,8 +265,10 @@ hydroxide to ammonium.
     True [NH4+].[Cl-]
     True N.Cl
 
-**Mixed salts.** Repair requires enough donors for the whole drawing. A metal and a permanent
-cation can share the available counter-ions. One ethanol cannot balance both cations.
+**Mixed salts.** A metal and a permanent cation can share the available counter-ions.
+One ethanol cannot balance both cations. A component with a permanent positive charge
+and several sulfonic or phosphoric acid groups can supply anions for itself and a free
+metal. The strongest available acid sites are used first, ahead of water of hydration.
 
 .. testcode::
 
@@ -278,6 +280,29 @@ cation can share the available counter-ions. One ethanol cannot balance both cat
 
     True C[N+](C)(C)C.[Cl-].[Cl-].[Na+]
     False C[N+](C)(C)C.C(C)O.[K+]
+
+.. testcode::
+
+    salt = smiles('C[N+](C)(CS(=O)(=O)O)CS(=O)(=O)O.[Na].O')
+    assert salt.fix_salt_charges() and int(salt) == 0
+    dry = salt.decompose_salts().without_stabilizers()
+    assert dry == smiles('C[N+](C)(CS(=O)(=O)[O-])CS(=O)(=O)[O-].[Na+]')
+
+When the only partner of a free metal is a protonated amino acid, repair can remove
+excess ammonium protons if the neutralization probe confirms those sites and the acid
+sites exactly balance the metal. Water remains a hydrate even if the amino acid was
+drawn as a zwitterion.
+
+.. testcode::
+
+    glycinate = smiles('[NH3+]CC(=O)[O-].[Na+].O')
+    assert glycinate.fix_salt_charges()
+    assert glycinate.decompose_salts().without_stabilizers() == smiles('NCC(=O)[O-].[Na+]')
+
+A complete metal salt can be recognized in a drawing that still has an unmatched
+positive charge. This applies to halides beside an explicitly charged transition metal
+and to free metals paired with acid sites on a coordinated ligand. Repair preserves
+coordination bonds. Check ``charge_unbalanced`` after repair to detect any remaining charge.
 
 An uncertain site or an explicit hydrogen that would have to be removed also prevents the
 entire salt repair. ``canonicalize()`` folds ordinary explicit hydrogens before standardization.
