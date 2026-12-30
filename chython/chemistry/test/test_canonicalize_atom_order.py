@@ -705,3 +705,26 @@ def test_benzimidazole_shift_requires_an_available_c2_hydrogen(ring):
         before = molecule.canonical_bytes
         assert not molecule.standardize()
         assert molecule.canonical_bytes == before
+
+
+@mark.parametrize('first, second', [
+    ('CON=C1NC(=O)C(=C)S1', 'CONC1=NC(=O)C(=C)S1'),
+    ('c1ccccc1CON=C1NC(=O)C(=C)S1', 'c1ccccc1CONC1=NC(=O)C(=C)S1'),
+    ('NNC1=C(F)N=NC(=S)N1', 'S=C1NNC(F)=C(N1)N=N'),
+    ('Nc1nc(Nc2nnn[nH]2)nc(NC2=NNNN2)n1', 'Nc1nc(Nc2nnn[nH]2)nc(N=C2NNNN2)n1'),
+    ('Cc1nc(NC2=NNNN2)nc(NC2=NNNN2)n1', 'Cc1nc(NC2=NNNN2)nc(N=C2NNNN2)n1'),
+])
+def test_oxime_ether_and_nitrogen_heterocycles_reach_one_tautomer(first, second):
+    assert _one_form((first, second)) == smiles(first)
+
+
+@mark.parametrize('ion, acid', [('[I-]', 'I'), ('Cc1cc(C)c(S(=O)(=O)[O-])c(C)c1', 'Cc1cc(C)c(S(=O)(=O)O)c(C)c1')])
+def test_aminopyridinium_and_its_protonated_imine_give_the_same_base(ion, acid):
+    forms = ['Nc1cccc[n+]1C', 'C[N+]1=CC=CC=C1N', 'C[N+]1=C(N)C=CC=C1', 'CN1C(=[NH2+])C=CC=C1']
+    expected = 'CN1C(=N)C=CC=C1.' + acid
+    assert _one_form([s + '.' + ion for s in forms] + [expected]) == smiles(expected)
+
+
+def test_an_aminopyridinium_carboxylate_and_its_neutral_form_converge():
+    acid = 'N=C1C=C(C)C=CN1CCC(=O)O'
+    assert _one_form(('Nc1cc(C)cc[n+]1CCC([O-])=O', acid)) == smiles(acid)

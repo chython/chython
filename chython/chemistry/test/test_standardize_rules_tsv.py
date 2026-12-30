@@ -95,7 +95,7 @@ def test_check_mode_passes():
 
 def test_row_counts():
     """A change in either table's size must agree with the rule inventory in gen_standardize_rules."""
-    assert len(GROUPS) == 112
+    assert len(GROUPS) == 115
     assert len(METALS) == 19
 
 
@@ -181,7 +181,7 @@ TAUTOMER_ROWS = frozenset((
     'groups:64', 'groups:70', 'groups:71', 'groups:72', 'groups:73', 'groups:86', 'groups:87',
     'groups:92', 'groups:93', 'groups:94', 'groups:95', 'groups:96', 'groups:97', 'groups:98', 'groups:99',
     'groups:100', 'groups:101', 'groups:103', 'groups:104', 'groups:106', 'groups:107', 'groups:108', 'groups:109',
-    'groups:110', 'groups:111',
+    'groups:110', 'groups:111', 'groups:112', 'groups:113',
 ))
 
 # The two rows the port flags differently from V2, deliberately: both are diazo repairs that move a

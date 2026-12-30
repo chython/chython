@@ -28,6 +28,8 @@ second still gives sulfuric acid, and it is why `keep_charge=False` is one branc
 different algorithm.
 """
 from collections.abc import MutableSequence
+from typing import NamedTuple
+
 from ._implicit import check_valence, environment_of
 from ._tables import AcidRow, acids_rules_by_role
 from ..core import INFO, REFUSED, AutomorphismBudgetExceeded, LogRecord, MoleculeContainer, recording
@@ -64,13 +66,42 @@ def _dipolar_nitrogen(molecule: MoleculeContainer, n: int) -> bool:
                     for m in molecule.neighbors_of(n)))
 
 
-def _candidates(molecule: MoleculeContainer, role: str, positions: dict[int, int], *,
-                paths: dict[int, tuple[int, ...]] | None = None) -> dict[int, AcidRow]:
-    """Site atom -> the first row that claimed it, in file order, keyed in canonical position order.
+class _Transfer(NamedTuple):
+    path: tuple[int, ...]
+    ring_orders: tuple[tuple[int, int, int], ...] = ()
 
-    Every row of a role demands the same charge, so the first claim is as good as any and the id in
-    the log is the most specific pattern the table had.
-    """
+
+def _ring_transfer(molecule: MoleculeContainer, path: tuple[int, ...]) -> _Transfer | None:
+    """Require a valid Kekule form with N+=C. Localize only the participating aromatic system."""
+    n, c = path[:2]
+    trial = molecule.copy()
+    trial.thiele()
+    if trial.order_of(n, c) != 4:
+        return None
+    atoms, queue, edges = {n}, [n], []
+    for u in queue:
+        for v in trial.neighbors_of(u):
+            if trial.order_of(u, v) != 4:
+                continue
+            if v not in atoms:
+                atoms.add(v)
+                queue.append(v)
+            if u < v and {u, v} != {n, c}:
+                edges.append((u, v))
+    with trial.edit() as edit:
+        edit.set_order(n, c, 2)
+    result = trial.kekule(aromatic_bonds=edges, canonical=True)
+    if result.unresolved or any(r.severity != INFO for r in result.log):
+        return None
+    if any(i in atoms for i, _ in check_valence(trial)):
+        return None
+    return _Transfer(path, tuple((u, v, trial.order_of(u, v)) for u, v in edges
+                                 if trial.order_of(u, v) != molecule.order_of(u, v)))
+
+
+def _candidates(molecule: MoleculeContainer, role: str, positions: dict[int, int], *,
+                paths: dict[int, _Transfer] | None = None) -> dict[int, AcidRow]:
+    """Select sites in canonical order. Competing conjugated donors use the lowest ranked path."""
     out: dict[int, AcidRow] = {}
     for row in acids_rules_by_role()[role]:
         for mapping in row.query.get_mapping(molecule):
@@ -82,9 +113,14 @@ def _candidates(molecule: MoleculeContainer, role: str, positions: dict[int, int
                 if not molecule.implicit_h_of(path[-1]) or any(
                         molecule.order_of(u, v) == 8 for u in path for v in molecule.neighbors_of(u)):
                     continue
-                if n in paths and tuple(positions[i] for i in paths[n]) <= tuple(positions[i] for i in path):
+                if n in paths and tuple(positions[i] for i in paths[n].path) <= tuple(positions[i] for i in path):
                     continue
-                paths[n] = path
+                transfer = _Transfer(path) if molecule.order_of(*path[:2]) == 2 else _ring_transfer(molecule, path)
+                if transfer is None:
+                    continue
+                paths[n] = transfer
+                out[n] = row
+                continue
             # [N-] beside [N+]#X matches the degree and bond orders of an amide anion.
             if role == 'base' and _dipolar_nitrogen(molecule, n):
                 continue
@@ -116,8 +152,11 @@ def _proton_count(molecule: MoleculeContainer, n: int, delta: int, rule: str, lo
     return count
 
 
-def _deprotonate(edit, path, count):
+def _deprotonate(edit, transfer: _Transfer, count: int):
     """An ordinary donor has a one-atom path. An amidinium shifts N+=C-NH to N-C=N."""
+    path = transfer.path
+    for u, v, order in transfer.ring_orders:
+        edit.set_order(u, v, order)
     edit.set_charge(path[0], 0)
     edit.set_hydrogens(path[-1], count)
     for i, (u, v) in enumerate(zip(path, path[1:])):
@@ -131,15 +170,19 @@ def _admitted(molecule: MoleculeContainer, candidates: dict[int, AcidRow], delta
     used = set()
     for n, row in candidates.items():
         if paths and n in paths:
-            path = paths[n]
+            transfer = paths[n]
+            path = transfer.path
+            site = set(path)
+            for u, v, _ in transfer.ring_orders:
+                site.update((u, v))
             count = molecule.implicit_h_of(path[-1]) - 1
             trial = molecule.copy()
             with trial.edit() as edit:
-                _deprotonate(edit, path, count)
-            if not used.isdisjoint(path) or any(i in path for i, _ in check_valence(trial)):
+                _deprotonate(edit, transfer, count)
+            if not used.isdisjoint(site) or any(i in site for i, _ in check_valence(trial)):
                 lines.append(LogRecord(row.id, path, 'overlapping or invalid conjugated proton transfer', REFUSED))
                 continue
-            used.update(path)
+            used.update(site)
         else:
             count = _proton_count(molecule, n, delta, row.id, lines)
         if count is not None:
@@ -257,7 +300,7 @@ def neutralize(molecule: MoleculeContainer, *, keep_charge: bool = True) -> bool
     with molecule.edit() as edit:
         for n, m in moves:
             if n is not None:
-                _deprotonate(edit, paths.get(n, (n,)), counts[n])
+                _deprotonate(edit, paths.get(n, _Transfer((n,))), counts[n])
             if m is not None:
                 edit.set_charge(m, site_charges[m] + 1)
                 edit.set_hydrogens(m, counts[m])
@@ -270,7 +313,7 @@ def neutralize(molecule: MoleculeContainer, *, keep_charge: bool = True) -> bool
                                      f'atom {m} took a proton and is neutral; keep_charge=False, so '
                                      f'no cation paid for it', INFO))
             elif n in paths:
-                path = paths[n]
+                path = paths[n].path
                 target = f'to atom {m}' if m is not None else 'with keep_charge=False'
                 log.append(LogRecord(donors[n].id, path if m is None else (*path, m),
                                      f'atom {path[-1]} donated a proton {target}, neutralizing atom {n}', INFO))

@@ -1039,3 +1039,20 @@ def test_a_missing_oxadiazole_bond_does_not_charge_oxygen_or_consume_hcl():
     assert m == smiles('Cc1nc(C)on1.Cl')
     assert m.decompose_salts().without_stabilizers() == smiles('Cc1nc(C)on1')
     assert not m.check_valence() and not canonicalize(m)
+
+
+@mark.parametrize('drawn', ['Cn1c(C)n[N]c1', 'Cn1c(C)[N]nc1'])
+def test_an_underbonded_triazole_recovers_its_ring_double_bond(drawn):
+    molecule = smiles(drawn)
+    formula = molecule.brutto_formula
+    assert molecule.canonicalize()
+    assert molecule == smiles('Cn1c(C)nnc1') and molecule.brutto_formula == formula
+    assert not molecule.check_valence() and not molecule.canonicalize()
+    assert any(r.rule == 'groups:114' for r in molecule.log)
+
+
+def test_an_explicit_triazole_radical_is_not_a_missing_double_bond():
+    molecule = smiles('C[N+]1=C[N]N=C1 |^1:3|')
+    before = molecule.canonical_bytes
+    assert not molecule.standardize()
+    assert molecule.canonical_bytes == before

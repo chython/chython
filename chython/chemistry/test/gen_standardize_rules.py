@@ -222,9 +222,12 @@ ADDED = {
     'groups:106': 'a diazenyl dihydropyridazine',
     'groups:107': 'a beta-imino acyl carbamate',
     'groups:108': 'a thiosulfamic acid',
-    'groups:109': 'a diazenyl triazinone',
+    'groups:109': 'a diazenyl triazinone or triazinethione',
     'groups:110': 'a 5-amino-2H-benzimidazole',
     'groups:111': 'the corresponding benzimidazole imine with a hydrogen on C2',
+    'groups:112': 'an alkoxyimino thiazolidinone',
+    'groups:113': 'a tetrazolidinimine attached to a triazine',
+    'groups:114': 'an underbonded 1,2,4-triazole',
 }
 
 

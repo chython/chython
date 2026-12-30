@@ -28,6 +28,7 @@ id	role	smarts	probe	comment
 # --- acids: a cation with a proton to give ------------------------------------------------------- #
 acids:ammonium	acid	[N;+;h1,h2,h3,h4:1]	C[NH3+]	ammonium, iminium, amidinium, guanidinium, pyridinium: a cationic nitrogen holding an implicit hydrogen
 acids:amidinium	acid	[N;+;D3;h0;z2:1]=[C;z2:2][N;D1,D2;z1;h1,h2:3]	C[N+](C)=C(N)N	Amidinium or guanidinium with the charge on a substituted nitrogen
+acids:ring-amidinium	acid	[N;+;D3;h0;z2,z4:1]-,:;@[C;z2,z4:2][N;D1,D2;z1;h1,h2:3]	Nc1cccc[n+]1C	The same transfer when an aromatic ring admits a Kekule form with :1=:2
 acids:conjugated-amidinium	acid	[N;+;D3;h0;z2;r5:1]1=[C;z2:2][N;D2:3]=[C;z2:4]([N;D1,D2;z1;h1,h2;!R:5])[C]1=O	CNC1=NC=[N+](C)C1=O	An amino group conjugated to an iminium through a ring C=N
 acids:oxonium	acid	[O,S,Se;+;h1,h2,h3:1]	C[OH2+]	oxonium, sulfonium, selenonium: a protonated chalcogen, including a protonated carbonyl
 # --- bases: an anion that can take one ----------------------------------------------------------- #

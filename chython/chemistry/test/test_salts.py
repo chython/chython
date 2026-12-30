@@ -2144,3 +2144,38 @@ def test_an_iminium_without_an_available_proton_stays_charged(ion):
     m = smiles(ion + '.[Cl-]')
     assert not m.neutralize()
     assert not m.decompose_salts().stabilizers
+
+
+@mark.parametrize('cation', ['Nc1cccc[n+]1C', 'C[N+]1=CC=CC=C1N', 'C[N+]1=C(N)C=CC=C1'])
+def test_ring_amidinium_neutralization_is_local_and_independent_of_kekule_form(cation):
+    molecule = smiles(cation + '.[I-].c1ccccc1')
+    assert molecule.neutralize()
+    assert molecule == smiles('CN1C(=N)C=CC=C1.I.c1ccccc1')
+    assert not molecule.neutralize() and not molecule.check_valence()
+    free = smiles(cation)
+    assert not free.neutralize()
+    assert free.neutralize(keep_charge=False) and free == smiles('CN1C(=N)C=CC=C1')
+
+
+def test_ring_amidinium_still_balances_a_halide_drawn_as_hx():
+    for acid in ('I', '[I-]'):
+        molecule = smiles('Nc1cccc[n+]1C.' + acid)
+        molecule.canonicalize()
+        assert molecule == smiles('CN1C(=N)C=CC=C1.I')
+        assert not molecule.canonicalize()
+
+
+@mark.parametrize('ion', ['C[n+]1ccccc1', 'C[N+]1=CCCC=C1N', 'C[n+]1ccccc1N([2H])C', 'C[n+]1ccccc1N~[Cu]'])
+def test_ring_amidinium_requires_an_alternating_ring_and_a_mobile_hydrogen(ion):
+    molecule = smiles(ion + '.[Cl-]')
+    before = molecule.canonical_bytes
+    assert not molecule.neutralize()
+    assert molecule.canonical_bytes == before
+
+
+@mark.parametrize('ion', ['C[N+]1=CCCC=C1N', 'C[n+]1ccccc1N([2H])C'])
+def test_a_ring_without_a_valid_transfer_keeps_its_counterion(ion):
+    salt = smiles(ion + '.Cl')
+    assert salt.fix_salt_charges()
+    assert salt == smiles(ion + '.[Cl-]')
+    assert not salt.neutralize()

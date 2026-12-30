@@ -592,10 +592,19 @@ def _counter_ion_plan(drawing: MoleculeContainer, rows: list[dict], deficit: int
             return _ChargePlan()
         else:
             # A free proton or a site retaining a labelled hydrogen can survive neutralization.
+            # The ring query alone cannot prove that the required double bond is possible.
             if row['residual_charge'] > 0 and (not row['heavy_atoms'] or any(
-                    site.query.is_substructure(row['molecule']) for site in acids_rules_by_role()['acid'])):
+                    site.query.is_substructure(row['molecule']) for site in acids_rules_by_role()['acid']
+                    if site.id != 'acids:ring-amidinium')):
                 return _ChargePlan()
             permanent += row['residual_charge'] or min(0, row['charge'])
+            # A substituted ring nitrogen can lose its charge on the probe via another N-H.
+            # Keep its counter-ion assignment until the drawing itself can make the transfer.
+            if row['charge'] > 0 and not row['residual_charge']:
+                ring_charges = sum(drawing.element_of(n) == 7 and drawing.charge_of(n) == 1
+                                   and drawing.in_ring_of(n) and drawing.total_h_of(n) == 0
+                                   and not row['molecule'].charge_of(n) for n in row['atoms'])
+                permanent += min(row['charge'], ring_charges)
 
     # Drawn anions count first. Protonated amines alone do not justify adding an anion.
     permanent = max(0, min(nonmetal, permanent))

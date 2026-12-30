@@ -574,6 +574,8 @@ hydroxyls. Each shift is checked on a copy for valence, hydrogen balance and net
 A shift that would consume an explicit deuterium is declined and logged as ``REFUSED``.
 
 Hydroxyamino thiazolinones and N-hydroxyisocytosines take the hydroxyimino form.
+The corresponding O-alkyl thiazolinones form oxime ethers. Diazenyl triazinones
+and their thione analogues take the hydrazino form.
 Hydralazine and dihydralazine take the aromatic hydrazino form. A beta-imino acyl
 carbamate takes the conjugated enamine form.
 
@@ -863,6 +865,8 @@ Adding a proton to a molecule raises its net formal charge by one.
 ends neutral. Charges and implicit hydrogen counts change. When a substituted nitrogen
 carries the positive charge of an amidinium or guanidinium ion, a conjugated N-H can
 donate the proton. The intervening double bonds shift in the same edit.
+For a ring amidinium, the transfer can use another valid Kekulé form of that ring.
+This gives the same neutral imine from either placement of the ring double bonds.
 ``canonicalize()`` runs this step
 so a zwitterion and its neutral drawing share a key. If a salt is missing charges, use
 ``fix_salt_charges()`` as described in :doc:`salts`.
