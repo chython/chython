@@ -19,7 +19,8 @@
 """Canonical placement of mobile hydrogens and charges in conjugated nitrogen systems.
 
 * Exocyclic imines and open conjugated chains share N-H donors.
-  `_choose_imines` favours benzene rings, endocyclic double bonds and amides.
+  `_choose_imines` favours benzene rings, selected pyrazolone side-chain N-H donors,
+  endocyclic double bonds and amides.
 * Aromatic rings and conjugated rings stored in Kekule form use the same placement algorithm.
   `_aromatized` spells lactams aromatic on a copy and `_ring_orders` recovers their bond orders.
 * Amidines and guanidines outside these rings include partially saturated cyclic amidines.
@@ -37,6 +38,7 @@ from ._implicit import check_valence
 from ._kekule_form import standardize_kekule
 from ._protomers import _dipolar_nitrogen
 from ._standardize import standardize
+from ._tables import pyrazolone_preferences
 from ..core import INFO, LOST, AutomorphismBudgetExceeded, LogRecord, MoleculeContainer, recording
 
 
@@ -611,7 +613,7 @@ def _carbohydrazide(molecule: MoleculeContainer, carbon: int, neighbors, partner
     return sorted(ends) == [1, 2]
 
 
-def _chain_atom(molecule: MoleculeContainer, n: int, *, open_chain: bool = False) -> bool:
+def _chain_atom(molecule: MoleculeContainer, n: int, *, allow_oxime: bool = False) -> bool:
     """A carbon or nitrogen that can pass a double bond along a conjugated chain."""
     element = molecule.element_of(n)
     if element not in (6, 7) or molecule.charge_of(n) or molecule.radical_of(n):
@@ -642,9 +644,9 @@ def _chain_atom(molecule: MoleculeContainer, n: int, *, open_chain: bool = False
             if sum(molecule.element_of(x) == 8 and molecule.order_of(m, x) == 2 for x in molecule.neighbors_of(m)) == 2:
                 continue
         if molecule.element_of(m) == 8 and not molecule.charge_of(m) and not molecule.radical_of(m):
-            # An exocyclic oxime keeps its C=N. On an open chain both drawings must expose
-            # the same sites, including an oxime ether drawn as an alkoxyamine.
-            if open_chain or (molecule.implicit_h_of(m) == 1 and molecule.implicit_h_of(n) == 1):
+            # Open chains and pyrazolone side chains need the same sites from either drawing.
+            # Other exocyclic oximes keep their C=N.
+            if allow_oxime or (molecule.implicit_h_of(m) == 1 and molecule.implicit_h_of(n) == 1):
                 continue
         return False
     return True
@@ -658,13 +660,13 @@ def _open_chains(molecule: MoleculeContainer):
     seen = set()
     for n in molecule.atom_numbers:
         if (n in seen or molecule.element_of(n) != 7 or molecule.hybridization_of(n) != 2
-                or molecule.in_ring_of(n) or not _chain_atom(molecule, n, open_chain=True)):
+                or molecule.in_ring_of(n) or not _chain_atom(molecule, n, allow_oxime=True)):
             continue
         queue, links = [n], []
         seen.add(n)
         for u in queue:
             for v in molecule.neighbors_of(u):
-                if v in seen or molecule.in_ring_of(v) or not _chain_atom(molecule, v, open_chain=True):
+                if v in seen or molecule.in_ring_of(v) or not _chain_atom(molecule, v, allow_oxime=True):
                     continue
                 seen.add(v)
                 queue.append(v)
@@ -682,14 +684,35 @@ def _benzene_rings(molecule: MoleculeContainer, atoms):
             yield tuple((n, ring[i - 1]) for i, n in enumerate(ring))
 
 
+def _has_pyrazolone_ring(molecule: MoleculeContainer, atoms) -> bool:
+    """Screen for a possible pyrazolone using only the ring skeleton."""
+    return any(len(ring) == 5 and all(n in atoms for n in ring) and sum(molecule.element_of(n) == 7 for n in ring) == 2
+               for ring in molecule.sssr)
+
+
+def _pyrazolone_sites(molecule: MoleculeContainer):
+    """Find eligible C4 side chains after aromatization."""
+    for query, numbers in pyrazolone_preferences():
+        for mapping in query.get_mapping(molecule):
+            yield tuple(mapping[n] for n in numbers)
+
+
 def _imine_systems(molecule: MoleculeContainer, rings):
     """Contract each conjugated ring system to one vertex. Its links to other vertices form a tree.
 
-    Start at a ring with an exocyclic double bond. Walk the attached conjugated chains, including
-    already single-bonded amino groups and other rings competing for the same hydrogen.
+    Start at a ring with an exocyclic double bond, a fused quinoid, or a pyrazolone with an eligible
+    C4 side chain. Walk the attached conjugated chains and other rings competing for the same hydrogen.
     """
     blocks = {min(atoms): (atoms, bonds) for atoms, bonds in rings}
     owner = {n: root for root, (atoms, _) in blocks.items() for n in atoms}
+    preferred_carbons, donors = set(), set()
+    if blocks and _has_pyrazolone_ring(molecule, owner):
+        # The aryl substituent can arrive in Kekule form outside canonicalize().
+        probe = molecule.copy()
+        probe.thiele()
+        for carbon, _, donor, _, _ in _pyrazolone_sites(probe):
+            preferred_carbons.add(carbon)
+            donors.add(donor)
     seen = set()
     for root, (ring, edges) in blocks.items():
         if root in seen:
@@ -697,9 +720,10 @@ def _imine_systems(molecule: MoleculeContainer, rings):
         # A fused quinoid can regain a benzene ring by forming an exocyclic imine.
         quinoid = len(edges) > len(ring) and any(
             any(molecule.order_of(*edge) != 4 for edge in cycle) for cycle in _benzene_rings(molecule, ring))
-        if not any(x not in ring and ((molecule.order_of(c, x) == 2 and molecule.element_of(x) in (6, 7))
-                                      or (quinoid and molecule.element_of(x) == 7))
-                   for c in ring if molecule.element_of(c) == 6 for x in molecule.neighbors_of(c)):
+        if ring.isdisjoint(preferred_carbons) and not any(
+                x not in ring and ((molecule.order_of(c, x) == 2 and molecule.element_of(x) in (6, 7))
+                                   or (quinoid and molecule.element_of(x) == 7))
+                for c in ring if molecule.element_of(c) == 6 for x in molecule.neighbors_of(c)):
             continue
         queue, parents = [root], {root: None}
         seen.add(root)
@@ -719,7 +743,7 @@ def _imine_systems(molecule: MoleculeContainer, rings):
                     if other in blocks:
                         if molecule.element_of(v) != 6:
                             continue
-                    elif not _chain_atom(molecule, v):
+                    elif not _chain_atom(molecule, v, allow_oxime=v in donors):
                         continue
                     if other in parents:
                         cyclic = True
@@ -818,6 +842,7 @@ def _choose_imines(molecule: MoleculeContainer, atoms, bonds, links, owner, rank
         # The ring pass places it after the repair. Only pendant amides break this tie.
         amides = _amide_sites(molecule, (n for n in fixed if not molecule.in_ring_of(n)))
         benzenes = tuple(_benzene_rings(molecule, atoms))
+        check_pyrazolones = _has_pyrazolone_ring(molecule, atoms)
         fused = len(bonds) > len(atoms.intersection(owner))
     else:
         oxime, hydrazone = _imine_ends(molecule, fixed)
@@ -849,8 +874,15 @@ def _choose_imines(molecule: MoleculeContainer, atoms, bonds, links, owner, rank
                 standardize_kekule(trial)
             trial.thiele()
             aromatic = sum(all(trial.order_of(*edge) == 4 for edge in ring) for ring in benzenes)
+            # A quinoid substituent can become aryl only after this trial's N-H shift.
+            sites = _pyrazolone_sites(trial) if check_pyrazolones else ()
+            preferred = {c for c, x, donor, ring_n, ring_c in sites
+                         if atoms.issuperset((c, x, donor, ring_n, ring_c))
+                         and trial.order_of(c, x) == 2 and trial.implicit_h_of(donor)
+                         and trial.order_of(ring_n, ring_c) == 2}
             exocyclic = sum(trial.order_of(u, v) == 2 for u, v, _ in links if u in owner or v in owner)
-            preference = -aromatic, exocyclic, -trial.aromatic_bond_count, -sum(n in amides for n in occupied)
+            preference = (-aromatic, -len(preferred), exocyclic, -trial.aromatic_bond_count,
+                          -sum(n in amides for n in occupied))
             moved = any(u in owner or v in owner for u, v, _ in flips)
         else:
             score = _chain_key(trial, counts, oxime, hydrazone, targets)
@@ -1207,7 +1239,7 @@ def _orient_enols(molecule: MoleculeContainer) -> bool:
              and not molecule.charge_of(x) and not molecule.radical_of(x)
              for c in molecule.neighbors_of(x) if molecule.element_of(c) == 6
              and molecule.hybridization_of(c) == 2 and not molecule.in_ring_of(c)
-             and _chain_atom(molecule, c, open_chain=True)]
+             and _chain_atom(molecule, c, allow_oxime=True)]
     if not enols:
         return False
     return _place_isomers(molecule, chains=True, enols=enols)

@@ -41,9 +41,9 @@ __all__ = ['ACID_CLASSES', 'ACID_ROLES', 'AbbreviationRow', 'AcidRow', 'AuditCod
            'abbreviation_row', 'abbreviations_by_label', 'abbreviations_rows',
            'acids_rules', 'acids_rules_by_role', 'acids_table_text',
            'covalent_radii', 'crippen_rules', 'crippen_rules_by_role', 'first_match',
-           'groups_rules', 'hbond_rules', 'hbond_rules_by_role',
+           'groups_rules', 'hbond_rules', 'hbond_rules_by_role', 'hydrogen_repairs',
            'maccs_rules', 'maccs_rules_by_key', 'metals_rules',
-           'pharmacophore_rules', 'pharmacophore_rules_by_role', 'qed_alerts', 'read_table',
+           'pharmacophore_rules', 'pharmacophore_rules_by_role', 'pyrazolone_preferences', 'qed_alerts', 'read_table',
            'resonance_rules', 'resonance_rules_by_role', 'resonance_table_text', 'rotatable_rules',
            'rotatable_rules_by_role', 'salts_rows', 'salts_rows_by_klass',
            'salts_species_keys', 'salts_table_text', 'standardize_rules', 'stereo_audit_codes',
@@ -219,6 +219,51 @@ def metals_rules() -> tuple[Rule, ...]:
 def standardize_rules() -> tuple[Rule, ...]:
     """Both tables, groups first -- the order `standardize()` applies them in."""
     return groups_rules() + metals_rules()
+
+
+# --- hydrogen_repairs.tsv ----------------------------------------------------------------------- #
+
+class HydrogenRepair(NamedTuple):
+    id: str
+    query: QueryContainer
+    sites: tuple[int, ...]
+    description: str
+
+
+_HYDROGEN_CACHE: dict[str, tuple[HydrogenRepair, ...]] = {}
+
+
+def hydrogen_repairs() -> tuple[HydrogenRepair, ...]:
+    """Only explicitly mapped atoms can have their implicit count re-derived."""
+    if 'rows' not in _HYDROGEN_CACHE:
+        rows = []
+        for row in read_table('hydrogen_repairs.tsv'):
+            query, numbers, _ = compile_smarts(row['pattern'])
+            sites = tuple(numbers[i] for i in sorted(query.map_numbers().values()))
+            if not sites:
+                raise ValueError(f'{row["id"]}: no mapped hydrogen repair site')
+            rows.append(HydrogenRepair(row['id'], query, sites, row['description']))
+        _HYDROGEN_CACHE['rows'] = tuple(rows)
+    return _HYDROGEN_CACHE['rows']
+
+
+# --- pyrazolone_preferences.tsv ----------------------------------------------------------------- #
+
+_PYRAZOLONE_CACHE: dict[str, tuple[tuple[QueryContainer, tuple[int, ...]], ...]] = {}
+
+
+def pyrazolone_preferences() -> tuple[tuple[QueryContainer, tuple[int, ...]], ...]:
+    """Scaffold queries and the stable ids of their five mapped atoms, loaded on first use."""
+    if 'rows' not in _PYRAZOLONE_CACHE:
+        atom_maps = (1, 2, 3, 4, 5)
+        rows = []
+        for row in read_table('pyrazolone_preferences.tsv'):
+            query, numbers, _ = compile_smarts(row['pattern'])
+            if not set(atom_maps).issubset(query.map_numbers().values()):
+                raise ValueError(f'pyrazolone_preferences:{row["id"]}: pattern must map :1 through :5')
+            rows.append((query, tuple(numbers[n] for n in atom_maps)))
+        _PYRAZOLONE_CACHE['rows'] = tuple(rows)
+    return _PYRAZOLONE_CACHE['rows']
 
 
 # --- resonance.tsv ------------------------------------------------------------------------------ #
@@ -481,9 +526,8 @@ ACID_ROLES = ('acid', 'base')
 class AcidRow(NamedTuple):
     """One row of `tables/acids.tsv`, compiled.
 
-    `anchor` is the query stable id of the atom mapped `:1` -- the site the proton comes off or goes
-    onto.  A row may describe a neighbourhood (`acids:nitrate` names four atoms) and only the anchor
-    is the site, so the pass reads one atom out of every embedding.
+    `anchor` is the query stable id of the charged atom mapped `:1`. Further maps trace the
+    alternating bonds to a conjugated donor.
     """
     id: str
     role: str
@@ -492,6 +536,11 @@ class AcidRow(NamedTuple):
     smarts: str
     probe: str
     comment: str
+
+    @property
+    def path(self) -> tuple[int, ...]:
+        maps = self.query.map_numbers()
+        return tuple(sorted(maps, key=maps.__getitem__))
 
 
 _ACIDS_CACHE: dict[str, object] = {}

@@ -436,7 +436,8 @@ even if selected.
 If the selection would leave only unpaired metals, ammonia, recognized solvents or nothing at
 all, every component becomes a parent and the record gets the ``stabilizer_only`` tag. This keeps
 acetic acid monohydrate whole. A metal paired with hydroxide or an alkoxide counts as a salt,
-so any surplus solvent can leave.
+so any surplus solvent can leave. An ammine drawn as a neutral metal, separate ammonia
+molecules and water loses the water. Ammonia in water alone stays together.
 
 Three keywords widen or narrow what may leave, and nothing else does:
 

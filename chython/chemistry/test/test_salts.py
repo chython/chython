@@ -2102,3 +2102,45 @@ def test_step_1_refusal_message_names_the_cut():
     # each message names its own cut and not the other
     assert 'not known' in ce_log[0].message and 'not known' not in zn_log[0].message
     assert 'a count' in zn_log[0].message and 'a count' not in ce_log[0].message
+
+
+@mark.parametrize('dry', ['N.N.N.N.[Pt]', 'N.[ReH7]', 'N.N.Cl'])
+def test_water_leaves_an_ammine_or_ammonium_salt(dry):
+    m = smiles(dry + '.O.O')
+    m.canonicalize()
+    answer = m.decompose_salts()
+    assert answer.without_stabilizers() == smiles(dry)
+    assert answer.equivalents_by_species() == {'salts:water': 2}
+    assert 'stabilizer_only' not in answer.tags
+
+
+@mark.parametrize('text', ['[Pt].O', 'N.[Pt].CO', 'N.O', 'N.[Pt].O.CO'])
+def test_the_ammine_exception_is_limited_to_water(text):
+    assert not smiles(text).decompose_salts(classes=DEFAULT_STABILIZER_CLASSES + SOLVENT_CLASSES).stabilizers
+
+
+@mark.parametrize('ion, acid, base', [
+    ('C[N+](N)=C(N)N', 'I', 'CN(N)C(N)=N'),
+    ('CNC1=NC=[N+](C)C1=O', 'Cl', 'CN=C1N=CN(C)C1=O'),
+])
+def test_conjugated_iminium_halides_reach_the_free_base(ion, acid, base):
+    salt = smiles(f'[{acid}-].{ion}')
+    expected = smiles(base)
+    expected.canonicalize()
+    formula = salt.brutto_formula
+    assert salt.decompose_salts().parents[0].residual_charge == 0
+    assert salt.canonicalize() and not salt.canonicalize()
+    assert not int(salt) and salt.brutto_formula == formula and not salt.check_valence()
+    assert salt.decompose_salts().without_stabilizers() == expected
+    assert not smiles(ion).neutralize()
+    free = smiles(ion)
+    assert free.neutralize(keep_charge=False)
+    free.canonicalize()
+    assert free == expected
+
+
+@mark.parametrize('ion', ['C[N+](C)=C(N(C)C)N(C)C', 'C[N+](C)=CN([2H])C', 'C[N+](C)=CN~[Cu]'])
+def test_an_iminium_without_an_available_proton_stays_charged(ion):
+    m = smiles(ion + '.[Cl-]')
+    assert not m.neutralize()
+    assert not m.decompose_salts().stabilizers

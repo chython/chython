@@ -31,7 +31,7 @@ from collections.abc import MutableSequence
 from ._implicit import calc_implicit, check_valence
 from ._organometallics import unite_organometallics
 from ._salts import _repair_salt_charges
-from ._tables import Rule, groups_rules, metals_rules
+from ._tables import Rule, groups_rules, hydrogen_repairs, metals_rules
 from ..core import REFUSED, REPAIRED, LogRecord, MoleculeContainer, recording
 
 
@@ -211,13 +211,37 @@ def _pass(molecule: MoleculeContainer, rules: tuple[Rule, ...],
     return written
 
 
+def _repair_counts(molecule: MoleculeContainer, log: MutableSequence) -> bool:
+    """Correct specific invalid bracket counts before testing H conservation on a shift."""
+    changed = False
+    for row in hydrogen_repairs():
+        if not row.query.may_match(molecule):
+            continue
+        for mapping in list(row.query.get_mapping(molecule)):
+            sites = tuple(mapping[i] for i in row.sites)
+            if any(molecule.radical_of(n) or any(molecule.order_of(n, m) == 8 for m in molecule.neighbors_of(n))
+                   for n in sites):
+                continue
+            trial = molecule.copy()
+            counts = {n: calc_implicit(trial, n) for n in sites}
+            if any(h is None or h == molecule.implicit_h_of(n) for n, h in counts.items()):
+                continue
+            with molecule.edit() as edit:
+                for n, h in counts.items():
+                    edit.set_hydrogens(n, h)
+            log.append(LogRecord(row.id, sites, row.description, REPAIRED))
+            changed = True
+    return changed
+
+
 def standardize(molecule: MoleculeContainer, *, fix_hydrogens: bool = True,
                 fix_tautomers: bool = True) -> bool:
     """Repair functional groups, metal-organic bonding and missing salt charges in place. Did anything change?
 
-    Runs the functional-group rules, then the metal-organic ones, then completes any organozinc or
+    With `fix_hydrogens=True`, correct specific invalid bracket counts before local tautomer shifts.
+    Run the functional-group rules, then the metal-organic ones, then complete any organozinc or
     Grignard that arrived one-coordinate -- bonding a free halide to it, or charging it when the drawing
-    offers none -- then moves the charges a salt was drawn without, and then recomputes the implicit
+    offers none -- then move the charges a salt was drawn without, and then recompute the implicit
     hydrogen count of every atom a patch wrote -- charge, radical state and bond order all change what
     the valence collection gives an atom.  `fix_hydrogens=False` skips that recompute, for a caller about
     to kekulise anyway.  `molecule.log` takes a record per patch applied and per patch refused.
@@ -228,6 +252,7 @@ def standardize(molecule: MoleculeContainer, *, fix_hydrogens: bool = True,
     environment, so kekulise first or an aromatic atom whose charge a patch changed gets `H_UNKNOWN`.
     """
     with recording(molecule, stage='standardize') as lg:
+        corrected = fix_hydrogens and _repair_counts(molecule, lg)
         written = _pass(molecule, groups_rules(), lg, fix_tautomers, fix_hydrogens)
         written |= _pass(molecule, metals_rules(), lg, fix_tautomers, fix_hydrogens)
         # third: bonds a free halide to a one-coordinate metal.  No `metals:` row matches a sigma
@@ -237,7 +262,7 @@ def standardize(molecule: MoleculeContainer, *, fix_hydrogens: bool = True,
         written |= unite_organometallics(molecule, lg)
         written |= _repair_salt_charges(molecule, lg, fix_hydrogens=False)
     if not written:
-        return False
+        return corrected
     if fix_hydrogens:
         for n in sorted(written):
             calc_implicit(molecule, n)

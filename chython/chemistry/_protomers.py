@@ -18,9 +18,8 @@
 #
 """Proton transfer between charged sites and validation of individual proton changes.
 
-Reads `tables/acids.tsv` -- an `acid` row is a cation holding an implicit hydrogen, a `base` row an
-anion that can take one -- and moves the proton from one to the other, leaving both ends neutral.  No
-bond and no atom changes: a charge and an implicit count do.
+Reads `tables/acids.tsv` and moves an implicit proton from a cation to an anion. An amidinium
+can donate from a nitrogen conjugated to the positive charge by shifting its double bonds.
 
 NOTHING OVERSHOOTS ZERO.  A move is admissible when it takes every component it touches closer to
 charge zero, or when it is a pair inside ONE component, which leaves that component's charge alone.
@@ -29,7 +28,7 @@ second still gives sulfuric acid, and it is why `keep_charge=False` is one branc
 different algorithm.
 """
 from collections.abc import MutableSequence
-from ._implicit import environment_of
+from ._implicit import check_valence, environment_of
 from ._tables import AcidRow, acids_rules_by_role
 from ..core import INFO, REFUSED, AutomorphismBudgetExceeded, LogRecord, MoleculeContainer, recording
 from ..core._core import valence_check
@@ -65,7 +64,8 @@ def _dipolar_nitrogen(molecule: MoleculeContainer, n: int) -> bool:
                     for m in molecule.neighbors_of(n)))
 
 
-def _candidates(molecule: MoleculeContainer, role: str, positions: dict[int, int]) -> dict[int, AcidRow]:
+def _candidates(molecule: MoleculeContainer, role: str, positions: dict[int, int], *,
+                paths: dict[int, tuple[int, ...]] | None = None) -> dict[int, AcidRow]:
     """Site atom -> the first row that claimed it, in file order, keyed in canonical position order.
 
     Every row of a role demands the same charge, so the first claim is as good as any and the id in
@@ -75,6 +75,16 @@ def _candidates(molecule: MoleculeContainer, role: str, positions: dict[int, int
     for row in acids_rules_by_role()[role]:
         for mapping in row.query.get_mapping(molecule):
             n = mapping[row.anchor]
+            if role == 'acid' and len(trace := row.path) > 1:
+                if paths is None or _dipolar_nitrogen(molecule, n):
+                    continue
+                path = tuple(mapping[i] for i in trace)
+                if not molecule.implicit_h_of(path[-1]) or any(
+                        molecule.order_of(u, v) == 8 for u in path for v in molecule.neighbors_of(u)):
+                    continue
+                if n in paths and tuple(positions[i] for i in paths[n]) <= tuple(positions[i] for i in path):
+                    continue
+                paths[n] = path
             # [N-] beside [N+]#X matches the degree and bond orders of an amide anion.
             if role == 'base' and _dipolar_nitrogen(molecule, n):
                 continue
@@ -106,12 +116,32 @@ def _proton_count(molecule: MoleculeContainer, n: int, delta: int, rule: str, lo
     return count
 
 
+def _deprotonate(edit, path, count):
+    """An ordinary donor has a one-atom path. An amidinium shifts N+=C-NH to N-C=N."""
+    edit.set_charge(path[0], 0)
+    edit.set_hydrogens(path[-1], count)
+    for i, (u, v) in enumerate(zip(path, path[1:])):
+        edit.set_order(u, v, 1 + i % 2)
+
+
 def _admitted(molecule: MoleculeContainer, candidates: dict[int, AcidRow], delta: int,
-              counts: dict[int, int], lines: list[LogRecord]) -> dict[int, AcidRow]:
+              counts: dict[int, int], lines: list[LogRecord], paths=None) -> dict[int, AcidRow]:
     """Record each admitted site's new hydrogen count before opening the edit scope."""
     out: dict[int, AcidRow] = {}
+    used = set()
     for n, row in candidates.items():
-        count = _proton_count(molecule, n, delta, row.id, lines)
+        if paths and n in paths:
+            path = paths[n]
+            count = molecule.implicit_h_of(path[-1]) - 1
+            trial = molecule.copy()
+            with trial.edit() as edit:
+                _deprotonate(edit, path, count)
+            if not used.isdisjoint(path) or any(i in path for i, _ in check_valence(trial)):
+                lines.append(LogRecord(row.id, path, 'overlapping or invalid conjugated proton transfer', REFUSED))
+                continue
+            used.update(path)
+        else:
+            count = _proton_count(molecule, n, delta, row.id, lines)
         if count is not None:
             out[n] = row
             counts[n] = count
@@ -130,8 +160,8 @@ def neutralize(molecule: MoleculeContainer, *, keep_charge: bool = True) -> bool
     """Move every proton the acid/base table can move from a cation onto an anion.  Anything moved?
 
     `[NH3+]CC(=O)[O-]` becomes `NCC(=O)O` and `C[NH3+].[Cl-]` becomes `CN.Cl`.  Charges and implicit
-    hydrogen counts are the only things written; the atoms, the bonds and the components are untouched,
-    which is what separates this from `split_salts`, which cuts a bond.
+    hydrogen counts change. A conjugated amidinium donor also shifts its double bonds.
+    Connectivity and component membership stay intact.
 
     `keep_charge=True` moves protons in PAIRS, so the total charge is exactly preserved and a record
     that cannot be balanced comes back partly neutral -- `[NH3+]CC[NH3+].[O-][N+](=O)[O-]` gives
@@ -146,7 +176,8 @@ def neutralize(molecule: MoleculeContainer, *, keep_charge: bool = True) -> bool
     """
     lines: list[LogRecord] = []
     positions = _positions(molecule)
-    acids = _candidates(molecule, 'acid', positions)
+    paths = {}
+    acids = _candidates(molecule, 'acid', positions, paths=paths)
     bases = _candidates(molecule, 'base', positions)
     if not acids and not bases:
         return False
@@ -154,7 +185,7 @@ def neutralize(molecule: MoleculeContainer, *, keep_charge: bool = True) -> bool
         return False    # nothing to pair with, so no decision was made and there is nothing to log
 
     counts: dict[int, int] = {}
-    donors = _admitted(molecule, acids, -1, counts, lines)
+    donors = _admitted(molecule, acids, -1, counts, lines, paths)
     acceptors = _admitted(molecule, bases, 1, counts, lines)
     labels = molecule.component_labels()
     charges = _charges(molecule, labels)
@@ -226,8 +257,7 @@ def neutralize(molecule: MoleculeContainer, *, keep_charge: bool = True) -> bool
     with molecule.edit() as edit:
         for n, m in moves:
             if n is not None:
-                edit.set_charge(n, site_charges[n] - 1)
-                edit.set_hydrogens(n, counts[n])
+                _deprotonate(edit, paths.get(n, (n,)), counts[n])
             if m is not None:
                 edit.set_charge(m, site_charges[m] + 1)
                 edit.set_hydrogens(m, counts[m])
@@ -239,6 +269,11 @@ def neutralize(molecule: MoleculeContainer, *, keep_charge: bool = True) -> bool
                 log.append(LogRecord(acceptors[m].id, (m,),
                                      f'atom {m} took a proton and is neutral; keep_charge=False, so '
                                      f'no cation paid for it', INFO))
+            elif n in paths:
+                path = paths[n]
+                target = f'to atom {m}' if m is not None else 'with keep_charge=False'
+                log.append(LogRecord(donors[n].id, path if m is None else (*path, m),
+                                     f'atom {path[-1]} donated a proton {target}, neutralizing atom {n}', INFO))
             elif m is None:
                 log.append(LogRecord(donors[n].id, (n,),
                                      f'atom {n} gave its proton up and is neutral; keep_charge=False, '

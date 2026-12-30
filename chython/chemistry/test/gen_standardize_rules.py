@@ -215,6 +215,16 @@ ADDED = {
     'groups:99': 'an iminopyrazolone',
     'groups:100': 'an acyclic enol of a carboxylic acid, ester or amide',
     'groups:101': 'a terminal ketenimine or carbodiimide with an N-H',
+    'groups:102': 'an underbonded 1,2,4-oxadiazole',
+    'groups:103': 'a hydroxyimino thiazolidinone',
+    'groups:104': 'N-hydroxyisocytosine',
+    'groups:105': 'a mesoionic imine',
+    'groups:106': 'a diazenyl dihydropyridazine',
+    'groups:107': 'a beta-imino acyl carbamate',
+    'groups:108': 'a thiosulfamic acid',
+    'groups:109': 'a diazenyl triazinone',
+    'groups:110': 'a 5-amino-2H-benzimidazole',
+    'groups:111': 'the corresponding benzimidazole imine with a hydrogen on C2',
 }
 
 

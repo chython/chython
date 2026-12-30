@@ -36,7 +36,7 @@
 # `tautomer` = 0/1, AND THE DEFINITION IS MECHANICAL: 1 when the repair moves a hydrogen from one heavy atom to
 # another.  Since no row writes a hydrogen count, a displacement is a CONSEQUENCE of the bond and charge edits
 # and cannot be read off the patch columns -- which is why it is a column and not something the engine infers.
-# 38 rows carry it and `standardize(fix_tautomers=False)` withholds exactly those 38.
+# `standardize(fix_tautomers=False)` withholds every flagged row.
 #
 # WITHHOLDING A FLAGGED ROW CAN LEAVE AN ILLEGAL VALENCE.  Measured: the hypervalent sulfur of `OS(=N)(=N)O` and
 # `OS(=N)(=N)C` is repaired by `groups:71` and by no other row, so with the flag off nothing fires and the
@@ -175,8 +175,18 @@ groups:93	[N;D1;h2;z1][C;D3;z2;x1;R](-[C;z1])=[C;D3;z2;x0;R](-[C;z1])-[C;z1]	-	1
 groups:94	[N;D2;h1;z1;r6]1[C;z2](=[C;D1,D2;z2;x0;!R])[C;z2]=[C;z2][C;z2]=[C;z2]1	-	1:2:2;2:3:1	1	-	CC=C1C=CC=CN1>>CCC1=NC=CC=C1;C=C1C=CC=CN1>>CC1=NC=CC=C1	A 2-alkylidene dihydropyridine gives its N-H hydrogen to the exocyclic carbon, restoring the pyridine ring
 groups:95	[N;D2;h1;z1;r6]1[C;z2]=[C;z2][C;z2](=[C;D1,D2;z2;x0;!R])[C;z2]=[C;z2]1	-	1:2:2;2:3:1;3:4:2;4:5:1	1	-	CC=C1C=CNC=C1>>CCC1=CC=NC=C1;C=C1C=CNC=C1>>CC1=CC=NC=C1	A 4-alkylidene dihydropyridine gives its N-H hydrogen to the exocyclic carbon, restoring the pyridine ring
 groups:96	[P;D3;h0;z1]([O;D1;h1;z1])([O;z1])[O;z1]	-	1:2:2	1	-	P(O)(O)O>>[PH](=O)(O)O;COP(O)OC>>CO[PH](=O)OC	A trivalent phosphite with an O-H forms a P=O and transfers the hydrogen to phosphorus
-groups:97	[O;D1;z2]=[N;D2;z2][C;z2;r6]1=[C;z2][C;z2]=[C;z2]([O;D1;h1;z1])[C;z2]=[C;z2]1	-	1:2:1;2:3:2;3:4:1;4:5:2;5:6:1;6:7:2	1	-	O=NC1=CC=C(O)C=C1>>ON=C1C=CC(=O)C=C1	A para-nitrosophenol transfers the phenolic hydrogen to the nitroso oxygen, forming a quinone monoxime
+groups:97	[O;D1;z2]=[N;D2;z2][C;z2;r6]1=[C;z2][C;z2]=[C;z2]([O;D1;h1;z1])[C;z2]-,=[C;z2]1	-	1:2:1;2:3:2;3:4:1;4:5:2;5:6:1;6:7:2	1	-	O=NC1=CC=C(O)C=C1>>ON=C1C=CC(=O)C=C1	A para-nitrosophenol transfers the phenolic hydrogen to the nitroso oxygen, forming a quinone monoxime
 groups:98	[N;D2;z2;!R]=[N;D2;z2;!R][C;z2;!R]=[C;z2;!R][N;D2;h1;z1;!R][N,O;z1]	-	1:2:1;2:3:2;3:4:1;4:5:2	1	-	CN=NC=CNN>>CNN=CC=NN;CN=NC=CNO>>CNN=CC=NO	An acyclic azoalkene bearing a hydrazino or hydroxylamino group transfers N-H across the alkene to form two C=N bonds
 groups:99	[N;D1;h1;z2]=[C;z2;r5]1[C;z1;h2][C;z2](=[O;D1])[N;z1][N;z1;h1]1	-	1:2:1;2:3:2	1	-	N=C1CC(=O)N(C)N1>>NC1=CC(=O)N(C)N1	An iminopyrazolone transfers a methylene hydrogen to the exocyclic nitrogen, forming the conjugated aminopyrazolone
 groups:100	[O;D1;h1;z1][C;D3;z2;!R]([O,N;z1])=[C;z2;x0;!R]	-	1:2:2;2:4:1	1	-	C=C(O)O>>CC(=O)O;C=C(O)OC>>CC(=O)OC;C=C(O)N>>CC(=O)N	An acyclic enol of a carboxylic acid, ester or amide transfers its O-H to carbon. Both alkene carbons must be outside rings and the receiving carbon must have no heteroatom neighbour
 groups:101	[N;D1;h1;z2]=[C;D2;z5]=[C&z2,C&z5,N&z2]	-	1:2:3;2:3:1	1	-	C=C=N>>CC#N;C=C=C=N>>C=CC#N;CN=C=N>>CNC#N	A terminal HN=C=C or HN=C=N transfers its hydrogen to the far carbon or nitrogen to give a nitrile or cyanamide
+groups:102	[O;+;D2]1=[C][N;D2]=[C][N;D2;h0;z1]1	1:-1:-	1:2:1;2:3:2;3:4:1;4:5:2	0	-	[O+]1=C(C)N=C(C)[N]1>>O1C(C)=NC(C)=N1	Restore the two C=N bonds of a 1,2,4-oxadiazole drawn with an underbonded ring nitrogen
+groups:103	[O;D1;h1][N;D2;h1][C]1=[N;D2][C](=O)[C][S;D2]1	-	2:3:2;3:4:1	1	-	ONC1=NC(=O)C(=C)S1>>ON=C1NC(=O)C(=C)S1	A hydroxyamino thiazolinone puts the hydrogen on the lactam nitrogen and forms an oxime
+groups:104	[O;D1;h1][N;D2;h1][C]1=[N;D2][C]=[C][C](=O)[N;z1]1	-	2:3:2;3:4:1	1	-	ONC1=NC=CC(=O)N1>>ON=C1NC=CC(=O)N1	N-hydroxyisocytosine takes the oxime form with an endocyclic N-H
+groups:105	[N;D1,D2;!R]=[C]1[N;D2;-][N;+;D3]=[C,N;z2][O,N;z1]1	1:-1:-;3:1:-	1:2:1;2:3:2	0	-	N=C1[N-][N+](C)=NO1>>[NH-]C1=N[N+](C)=NO1;CN=C1[N-][N+](C)=CN1C>>C[N-]C1=N[N+](C)=CN1C	A mesoionic imine places its negative charge on the exocyclic nitrogen and restores conjugation
+groups:106	[N;D1;h1]=[N;D2;!R][C]1[N;D2;h1][N;D2;h1][C]=[C][C]=1	-	1:2:1;4:5:2	1	-	N=NC1NNC=CC=1>>NNC1N=NC=CC=1	A diazenyl dihydropyridazine transfers both ring hydrogens to the diazene and restores the aromatic ring
+groups:107	[C][N;D2;!R]=[C;D2;h1;!R][C;D2;h2;!R][C;!R](=O)[N;D2;h1][C](=O)[O;z1]	-	2:3:1;3:4:2	1	-	CN=CCC(=O)NC(=O)OC>>CNC=CC(=O)NC(=O)OC	A beta-imino acyl carbamate forms the conjugated beta-enamino amide
+groups:108	[O;D1;h1][S;D4](=[S;D1])(=[O;D1])[N;z1]	-	1:2:2;2:3:1	1	-	CNS(O)(=O)=S>>CNS(=O)(=O)S	A thiosulfamic acid places the hydrogen on terminal sulfur to give the supported sulfonamide valence
+groups:109	[N;D1;h1]=[N;D2][C]1=[C][N;D2;h1][N;z1][C](=O)[N;D2;h1]1	-	1:2:1;3:4:1;4:5:2;3:9:2	1	-	N=NC1=C(F)NNC(=O)N1>>FC1=NNC(=O)N=C1NN	A diazenyl triazinone transfers two ring hydrogens to the terminal diazene and forms the hydrazino tautomer
+groups:110	[C;z1;h1,h2]1[N;D2]=[C]2[C]=[C][C]([N;D1;h2])=[C][C]2=[N;D2]1	-	1:2:2;2:3:1;3:9:2;9:10:1	1	-	CC1N=C2C=CC(N)=CC2=N1>>CC1=NC2C=CC(N)=CC=2N1;C1N=C2C=CC(N)=CC2=N1>>C1=NC2C=CC(N)=CC=2N1	A 5-amino-2H-benzimidazole transfers a C2 hydrogen to a ring nitrogen, restoring both aromatic rings
+groups:111	[C;z1;h1,h2]1[N;D2]=[C]2[C]=[C][C](=[N;D1;h1])[C]=[C]2[N;D2;h1]1	-	1:2:2;2:3:1;3:9:2;9:8:1;8:6:2;6:7:1	1	-	CC1N=C2C=CC(=N)C=C2N1>>CC1=NC2C=CC(N)=CC=2N1;C1N=C2C=CC(=N)C=C2N1>>C1=NC2C=CC(N)=CC=2N1	A C2 hydrogen moves to the exocyclic imine nitrogen, restoring the amino group and both aromatic rings of benzimidazole

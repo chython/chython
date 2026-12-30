@@ -1,15 +1,16 @@
 # The acid/base endpoint collection: which charged atoms can give a proton away and which can take one.
 # Read by chython/chemistry/_tables.py, applied by chython/chemistry/_protomers.py.
 #
-# EVERY ROW IS A CHARGED SITE.  An `acid` row matches a cation holding an implicit hydrogen, a `base` row
+# EVERY ROW IS A CHARGED SITE.  An `acid` row matches a cation with a proton to give, a `base` row
 # an anion that can take one, and both ends come back NEUTRAL -- that is the whole of neutralize().  A
 # neutral acid (phenol, carboxylic acid) and a neutral base (amine, pyridine) are not here: protonating or
 # deprotonating one CREATES charge, which is `enumerate_charged_forms`' question and not this one.
 #
 # COLUMNS
 #   id       the row's stable identity; it travels in every log record, so a report names a pattern.
-#   role     `acid` (the proton comes off the `:1` atom) or `base` (the proton goes onto it).
-#   smarts   chython SMARTS.  The endpoint is the atom mapped `:1` and every row maps exactly one.
+#   role     `acid` (proton donor) or `base` (proton acceptor).
+#   smarts   The charged site is :1. Additional maps trace alternating double and single bonds
+#            from :1 to the proton-bearing nitrogen of an amidinium ion.
 #   probe    a SMILES the pattern MUST match, checked by chython/chemistry/test/test_acids_tsv.py.  A
 #            pattern matching nothing is invisible: the pass just stops recognizing that site.
 #   comment  what the row claims.  Documentation only.
@@ -26,6 +27,8 @@
 id	role	smarts	probe	comment
 # --- acids: a cation with a proton to give ------------------------------------------------------- #
 acids:ammonium	acid	[N;+;h1,h2,h3,h4:1]	C[NH3+]	ammonium, iminium, amidinium, guanidinium, pyridinium: a cationic nitrogen holding an implicit hydrogen
+acids:amidinium	acid	[N;+;D3;h0;z2:1]=[C;z2:2][N;D1,D2;z1;h1,h2:3]	C[N+](C)=C(N)N	Amidinium or guanidinium with the charge on a substituted nitrogen
+acids:conjugated-amidinium	acid	[N;+;D3;h0;z2;r5:1]1=[C;z2:2][N;D2:3]=[C;z2:4]([N;D1,D2;z1;h1,h2;!R:5])[C]1=O	CNC1=NC=[N+](C)C1=O	An amino group conjugated to an iminium through a ring C=N
 acids:oxonium	acid	[O,S,Se;+;h1,h2,h3:1]	C[OH2+]	oxonium, sulfonium, selenonium: a protonated chalcogen, including a protonated carbonyl
 # --- bases: an anion that can take one ----------------------------------------------------------- #
 acids:oxo-acid	base	[O,S,Se;D1;z1;-:1]-[C,N,P,S,Cl,Se,Br,I,Si]=O	CC(=O)[O-]	carboxylate, sulfonate, phosphate, perchlorate, nitrite and their S/Se analogues

@@ -8110,9 +8110,9 @@ cdef class MoleculeContainer:
     def neutralize(self, *, keep_charge=True):
         """Move every proton the acid/base table can from a cation onto an anion.  Anything moved?
 
-        `[NH3+]CC(=O)[O-]` becomes `NCC(=O)O` and `C[NH3+].[Cl-]` becomes `CN.Cl`.  ONLY CHARGES AND
-        IMPLICIT COUNTS ARE WRITTEN: no bond is cut and no component is deleted, which is what separates
-        this from `split_salts` above.  `canonicalize()` runs it as a stage, so a
+        `[NH3+]CC(=O)[O-]` becomes `NCC(=O)O` and `C[NH3+].[Cl-]` becomes `CN.Cl`. Charges and implicit
+        hydrogen counts change. A conjugated amidinium donor can also shift its double bonds.
+        Connectivity and components stay intact. `canonicalize()` runs it as a stage, so a
         zwitterion and its neutral drawing share a key; call it by hand on a molecule you are not
         canonicalizing.
 

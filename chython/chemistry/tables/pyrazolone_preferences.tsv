@@ -1,0 +1,8 @@
+# C4 side chains that favour a conjugated N-H donor next to the pyrazolone carbonyl.
+# Match both starting forms by allowing single or double bonds along the proton transfer path.
+# :1 and :2 are the C4 attachment, :3 is the side-chain nitrogen, :4 and :5 are the ring imine.
+# Prefer a trial with :1=:2, :4=:5 and an N-H on :3.
+id	pattern	description
+aminomethylene	[C;D3;r5:1]1(-,=[C;D2,D3;!R:2]-,=[N;D2;!R:3][C,N,O])[C;D3](=[O;D1])[N]-,=[N;D2:4]-,=[C:5]-,=1	An N-substituted enamine retains the N-H next to the exocyclic alkene
+aminoalkylidene	[C;D3;r5:1]1(-,=[C;D3;!R:2](-[C])-,=[N;D1;!R:3])[C;D3](=[O;D1])[N]-,=[N;D2:4]-,=[C:5]-,=1	An aminoalkylidene retains the terminal amino group
+hydrazono	[C;D3;r5:1]1(-,=[N;D2;!R:2]-,=[N;D2;!R:3][C&a,C&r5&z2])[C;D3](=[O;D1])[N]-,=[N;D2:4]-,=[C:5]-,=1	The hydrazone retains its conjugated N-H donor

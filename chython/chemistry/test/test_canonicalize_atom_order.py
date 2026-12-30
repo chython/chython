@@ -165,6 +165,39 @@ def test_a_ring_prefers_endocyclic_double_bonds_and_keeps_its_carbonyl(endo, exo
     assert _one_form((endo, exo)) == smiles(endo)
 
 
+@mark.parametrize('forms', [
+    ('CC1=NN(C)C(=O)C1=CNc1ccccc1', 'CC1=C(C=Nc2ccccc2)C(=O)N(C)N1'),
+    ('CC1=NN(C)C(=O)C1=CNNC(=O)c1ccccc1', 'CC1=C(C=NNC(=O)c2ccccc2)C(=O)N(C)N1'),
+    ('CC1=NN(C)C(=O)C1=CNNC=O', 'CC1=C(C=NNC=O)C(=O)N(C)N1'),
+    ('C1=NN(C)C(=O)C1=NNc1ccncc1', 'C1=C(N=Nc2ccncc2)C(=O)N(C)N1'),
+    ('C1=NN(C)C(=O)C1=NNc1ccc(N)cc1', 'C1=C(N=Nc2ccc(N)cc2)C(=O)N(C)N1',
+     'C1=C(NN=C2C=CC(=N)C=C2)C(=O)N(C)N1'),
+    ('C1=NNC(=O)C1=NNc1cccs1', 'C1=C(N=Nc2cccs2)C(=O)NN1', 'N(C1=CN=NC1=O)Nc1cccs1'),
+], ids=['arylaminomethylene', 'benzoylhydrazinomethylene', 'formylhydrazinomethylene',
+        'arylhydrazono', 'quinoid-arylhydrazono', 'unsubstituted-ring-nh'])
+def test_a_pyrazolone_prefers_the_conjugated_side_chain_nh(forms):
+    assert _one_form(forms) == smiles(forms[0])
+
+
+def test_pyrazolone_isomer_placement_accepts_a_kekule_aryl_group():
+    molecule = smiles('C1=C(N=Nc2ccncc2)C(=O)N(C)N1')
+    assert not molecule.kekule().unresolved and not molecule.aromatic_bond_count
+    assert molecule.standardize_isomers()
+    molecule.thiele()
+    assert molecule == smiles('C1=NN(C)C(=O)C1=NNc1ccncc1')
+    assert not molecule.standardize_isomers()
+
+
+@mark.parametrize('text', ['C1=NN(C)C(=O)/C1=N/Nc1ccncc1', r'C1=NN(C)C(=O)/C1=N\Nc1ccncc1'])
+def test_a_pyrazolone_keeps_a_configured_hydrazone(text):
+    assert _one_form((text,)) == smiles(text)
+
+
+@mark.parametrize('diketone', ['CC(=O)CC(=O)C', 'O=C1CC(=O)CCC1'])
+def test_a_1_3_diketone_keeps_both_carbonyls(diketone):
+    assert _one_form((diketone,)) == smiles(diketone)
+
+
 @mark.parametrize('preferred, other', [
     ('C1=CNC=NC1', 'C1=CN=CNC1'),
     ('C1=CNC(C)=NC1', 'C1=CN=C(C)NC1'),
@@ -631,3 +664,44 @@ def test_competing_repairs_at_one_site_pick_the_same_winner_from_every_atom_orde
         molecule.canonicalize()
         forms.add(str(molecule))
     assert len(forms) == 1, sorted(forms)
+
+
+@mark.parametrize('forms', [
+    ('CC1=NN(C)C(=O)C1=CNC', 'CC1=C(C=NC)C(=O)N(C)N1'),
+    ('CC1=NN(C)C(=O)C1=C(C)NC', 'CC1=C(C(C)=NC)C(=O)N(C)N1'),
+    ('CC1=NN(C)C(=O)C1=C(C)N', 'CC1=C(C(C)=N)C(=O)N(C)N1'),
+    ('CC1=NN(C)C(=O)C1=CNO', 'CC1=C(C=NO)C(=O)N(C)N1'),
+    ('CC1=NN(C)C(=O)C1=NNC1=C(C)NN(C)C1=O', 'CC1=C(N=NC2=C(C)NN(C)C2=O)C(=O)N(C)N1'),
+    ('ON=C1NC(=O)C(=C)S1', 'ONC1=NC(=O)C(=C)S1'),
+    ('ON=C1NC=C(C)C(=O)N1', 'ONC1=NC=C(C)C(=O)N1'),
+    ('[NH-]c1on[n+](C)n1', 'N=C1[N-][N+](C)=NO1'),
+    ('n1(C)nc([N-]C)[n+](C)c1', 'CN=C1[N-][N+](C)=CN1C'),
+    ('NNc1nncc2ccccc12', 'c1c2c(c([nH][nH]c2)N=N)ccc1'),
+    ('NNc1nnc(NN)c2ccccc12', 'NN=C1c2c(C(NN1)=NN)cccc2', 'c1([nH][nH]c(NN)c2ccccc12)N=N'),
+    ('NNC1=C(F)N=NC(=O)N1', 'O=C1NNC(F)=C(N1)N=N', 'FC1=NNC(=O)N=C1NN', 'FC1=NNC(=O)NC1=NN'),
+    ('CNC=CC(=O)NC(=O)OC', 'CN=CCC(=O)NC(=O)OC'),
+    ('ON=C1C=C(N)C(=O)c2ccccc12', 'O=Nc1cc(N)c(O)c2ccccc12'),
+])
+def test_conjugated_forms_converge_from_either_placement(forms):
+    assert _one_form(forms) == smiles(forms[0])
+
+
+@mark.parametrize('substituent', ['', 'C', 'c3ccccc3', 'c3cccnc3'])
+def test_amino_benzimidazole_recovers_both_aromatic_rings(substituent):
+    branch = f'(-{substituent})' if substituent else ''
+    amino = f'C1{branch}N=C2C=CC(N)=CC2=N1'
+    imino = f'C1{branch}N=C2C=CC(=N)C=C2N1'
+    aromatic = f'Nc1ccc2[nH]c{branch}nc2c1'
+    result = _one_form((amino, imino, aromatic))
+    assert result.aromatic_bond_count == smiles(aromatic).aromatic_bond_count
+    assert any(result.element_of(n) == 7 and result.implicit_h_of(n) == 2 for n in result.atom_numbers)
+
+
+@mark.parametrize('ring', ['N=C2C=CC(N)=CC2=N1', 'N=C2C=CC(=N)C=C2N1'])
+def test_benzimidazole_shift_requires_an_available_c2_hydrogen(ring):
+    assert not smiles('CC1' + ring).standardize(fix_tautomers=False)
+    for blocked in ('CC1(C)', 'CC1([2H])'):
+        molecule = smiles(blocked + ring)
+        before = molecule.canonical_bytes
+        assert not molecule.standardize()
+        assert molecule.canonical_bytes == before

@@ -1,0 +1,12 @@
+# Re-derive only the mapped implicit H counts, before local tautomer shifts.
+# An explicit radical, a coordinated site or an underivable count excludes the site.
+id	pattern	description
+hydrogens:imine	[N;D2;h1,h2,h3;z2:1](=[C,N])[C,N,O,S]	Remove excess H on a neutral imine nitrogen
+hydrogens:amine	[N;D2;h2,h3;z1:1]	Remove excess H on a neutral two-coordinate amine
+hydrogens:amidine	[N;D1;z1;h0:1][C;D3]=[N;D2;z2]	Restore the missing amino hydrogens of an amidine
+hydrogens:azine	[O;D1;h0:1][C;z2]1-,=[N;D2;z2]-,=[C;z2]-,=[C,N;z2]-,=[C,N;z2]-,=[C;z2]-,=1[O;D1;h0:2]	Restore two adjacent hydroxyl groups on an azine
+hydrogens:indole	[C;D2;h1;z1:1]1[C]=[N][C;z2]2-,=[C;z2]1-,=[C;z2]-,=[C;z2]-,=[C;z2]-,=[C;z2]-,=2	Restore the missing methylene hydrogen of a 3H-indole
+hydrogens:triazole	[N;D2;h0;z1:1]1[C]=[N][N]=[C]1	Restore the missing N-H of a 1,2,4-triazole
+hydrogens:aci-nitro	[O;D1;h0:1][N;+;D3]([O;D1;-])=[C]	Restore the missing aci-nitro hydroxyl hydrogen
+hydrogens:thiophosphate	[S;D1;z1;h0:1][P;D4](=[O;D1])([O;D2])[O;D2]	Restore the S-H of a phosphorothioate diester before the P=S shift
+hydrogens:nitropyrimidine	[O;D1;h0:1][C;z2]1-,=[N;D2;z2]-,=[C;z2]-,=[N;D2;z2]-,=[C;z2]-,=[C;z2]-,=1[N;+](=O)[O;-]	Restore the hydroxyl hydrogen of a 5-nitropyrimidin-4-ol before lactam formation

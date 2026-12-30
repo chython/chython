@@ -573,6 +573,14 @@ are outside rings. Conjugated ring enols such as dimedone's enol keep their
 hydroxyls. Each shift is checked on a copy for valence, hydrogen balance and net charge.
 A shift that would consume an explicit deuterium is declined and logged as ``REFUSED``.
 
+Hydroxyamino thiazolinones and N-hydroxyisocytosines take the hydroxyimino form.
+Hydralazine and dihydralazine take the aromatic hydrazino form. A beta-imino acyl
+carbamate takes the conjugated enamine form.
+
+In a 5-amino-2H-benzimidazole, a hydrogen moves from C2 to a ring nitrogen.
+In the corresponding imino drawing, it moves from C2 to the exocyclic nitrogen.
+Both shifts give the amino form with both fused rings aromatic.
+
 A tetrahedral sign or double-bond geometry does not prevent a hydrogen shift. A sign
 disappears when its centre becomes planar or its double bond becomes single. Configurations
 elsewhere can survive the shift.
@@ -590,6 +598,19 @@ A neutral nitrogen drawn with two single bonds and one double bond to heavy atom
 already overvalent. When a shift reduces the double bond, the nitrogen has no room for
 hydrogen. The rule corrects any invalid implicit H count there and logs the change as
 ``REPAIRED``. For example, ``CN1=CCC=N1`` gives neutral 1-methylpyrazole (``Cn1nccc1``).
+
+Before a tautomer shift, ``standardize()`` checks the patterns in ``hydrogen_repairs.tsv``.
+They cover excess implicit hydrogens on neutral two-coordinate nitrogen and selected
+missing counts, including a 3H-indole methylene and an amidoxime amino group.
+The pass derives the counts from valence and logs each correction as ``REPAIRED``.
+It skips explicitly marked radicals and coordinated sites. Passing ``fix_hydrogens=False``
+skips these corrections.
+
+.. testcode::
+
+    m = smiles('C1=CC=C2[CH]C=NC2=C1')
+    assert m.canonicalize() and m == smiles('c1ccc2[nH]ccc2c1')
+    assert any(r.rule == 'hydrogens:indole' for r in m.log.repaired())
 
 A terminal ``HN=C=C`` transfers its hydrogen to the far carbon to form a nitrile. A terminal
 ``HN=C=N`` gives a cyanamide. An ynamine can reach the same nitrile through a ketenimine.
@@ -839,7 +860,10 @@ Neutralize
 Adding a proton to a molecule raises its net formal charge by one.
 
 ``neutralize()`` moves a proton from a cation that has one onto an anion that can take one, leaving both
-ends neutral. Only charges and implicit hydrogen counts change. ``canonicalize()`` runs this step
+ends neutral. Charges and implicit hydrogen counts change. When a substituted nitrogen
+carries the positive charge of an amidinium or guanidinium ion, a conjugated N-H can
+donate the proton. The intervening double bonds shift in the same edit.
+``canonicalize()`` runs this step
 so a zwitterion and its neutral drawing share a key. If a salt is missing charges, use
 ``fix_salt_charges()`` as described in :doc:`salts`.
 
@@ -967,8 +991,12 @@ An exocyclic imine can **take a hydrogen from a ring nitrogen** anywhere along a
 In 4-aminopyridine the donor is three ring bonds from the imine carbon. Saturated carbons interrupt
 conjugation. The pass considers competing imines and their conjugated chains together.
 It checks each hydrogen distribution by finding compatible bond orders. It favours intact
-benzene rings, then fewer exocyclic C=N and C=C bonds, then more aromatic bonds and more
-acyclic amide N-H sites. Ring carbonyls stay in place.
+benzene rings first. In 4-aminoalkylidene and 4-hydrazono pyrazolones matching
+``pyrazolone_preferences.tsv``, it then favours the conjugated side-chain N-H that can
+hydrogen-bond to the ring carbonyl. Each trial is checked after aromatization, so an
+aryl group can start in a quinoid form.
+The remaining preferences are fewer exocyclic C=N and C=C bonds, more aromatic bonds
+and more acyclic amide N-H sites. Ring carbonyls stay in place.
 
 Cyclic amidines favour a C=N within the ring. Creatinine therefore takes the amino form
 and keeps its C=O. When either ring nitrogen of a dihydropyrimidine can take the double

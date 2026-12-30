@@ -103,7 +103,8 @@ def test_acid_site_has_a_proton(row):
     """`h` reads IMPLICIT hydrogens, so an acid row that forgot it would match an aprotic cation."""
     molecule = read_smiles(row.probe)
     for mapping in row.query.get_mapping(molecule):
-        assert molecule.implicit_h_of(mapping[row.anchor]), \
+        assert row.path[0] == row.anchor and len(row.path) % 2 == 1
+        assert molecule.implicit_h_of(mapping[row.path[-1]]), \
             f'{row.id}: matched an atom with no implicit hydrogen to give away'
 
 

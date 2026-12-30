@@ -993,3 +993,49 @@ def test_a_reaction_keeps_its_stored_collections():
     assert [m.parity_of(2) for m in rxn.molecules()] == signs
     assert rxn.reactants[0].stereo_groups() == {(3, 2): [2]}
     assert not rxn.log.by_stage('stereo-groups')
+
+
+@mark.parametrize('drawn, target, rule', [
+    ('[N]C(C)=NO', 'NC(C)=NO', 'amidine'),
+    ('[N]C(C)=NN', 'NC(C)=NN', 'amidine'),
+    ('[O]c1nccnc1[O]', 'O=C1NC=CNC1=O', 'azine'),
+    ('C1=CC=C2[CH]C=NC2=C1', 'c1ccc2[nH]ccc2c1', 'indole'),
+    ('CC1=NN=C(C)[N]1', 'CC1=NN=C(C)N1', 'triazole'),
+    ('C=[N+]([O-])[O]', 'C[N+]([O-])=O', 'aci-nitro'),
+    ('COP(=O)([S])OC', 'COP(=S)(O)OC', 'thiophosphate'),
+    ('[O]c1ncncc1[N+](=O)[O-]', 'O=C1NC=NC=C1[N+](=O)[O-]', 'nitropyrimidine'),
+    ('NC1=NCN=[NH]1', 'Nc1[nH]cnn1', 'imine'),
+    ('N=C([NH3]Cl)N', 'N=C(NCl)N', 'amine'),
+    ('CCNC(NC(=O)OC)=[NH]C(=O)OC', 'CCN=C(NC(=O)OC)NC(=O)OC', 'imine'),
+])
+def test_invalid_bracket_count_is_repaired_before_tautomer_placement(drawn, target, rule):
+    m, expected = smiles(drawn), smiles(target)
+    assert m.check_valence()
+    assert canonicalize(m)
+    canonicalize(expected)
+    assert m == expected and not m.check_valence()
+    assert [r.rule for r in m.log.repaired() if r.rule.startswith('hydrogens:')] == [f'hydrogens:{rule}']
+    assert not canonicalize(m)
+
+
+@mark.parametrize('text', [
+    '[N]C(C)=NO |^1:0|', '[O]c1nccnc1[O] |^1:0,7|', '[N]=O', '[O]N=O',
+    'CC1(C)CCCC(C)(C)N1[O]', '[C](c1ccccc1)(c1ccccc1)c1ccccc1',
+    '[N](N(c1ccccc1)c1ccccc1)c1c([N+](=O)[O-])cc([N+](=O)[O-])cc1[N+](=O)[O-]',
+    '[O]c1c(C(C)(C)C)cc(C=C2C=C(C(C)(C)C)C(=O)C(C(C)(C)C)=C2)cc1C(C)(C)C',
+    '[O]C1=CC=CC=C1', '[CH3]', 'C[NH2](~[Fe])C',
+])
+def test_a_radical_or_unrelated_bracket_atom_keeps_its_hydrogens(text):
+    m = smiles(text)
+    before = [(m.radical_of(n), m.implicit_h_of(n)) for n in m.atom_numbers]
+    canonicalize(m)
+    assert [(m.radical_of(n), m.implicit_h_of(n)) for n in m.atom_numbers] == before
+    assert not any(r.rule.startswith('hydrogens:') for r in m.log.repaired())
+
+
+def test_a_missing_oxadiazole_bond_does_not_charge_oxygen_or_consume_hcl():
+    m = smiles('Cc1nc(C)o[N]1.Cl')
+    assert canonicalize(m)
+    assert m == smiles('Cc1nc(C)on1.Cl')
+    assert m.decompose_salts().without_stabilizers() == smiles('Cc1nc(C)on1')
+    assert not m.check_valence() and not canonicalize(m)

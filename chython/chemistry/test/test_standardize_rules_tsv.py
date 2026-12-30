@@ -95,7 +95,7 @@ def test_check_mode_passes():
 
 def test_row_counts():
     """A change in either table's size must agree with the rule inventory in gen_standardize_rules."""
-    assert len(GROUPS) == 102
+    assert len(GROUPS) == 112
     assert len(METALS) == 19
 
 
@@ -170,7 +170,7 @@ def test_no_metal_rule_is_a_tautomer_fix():
     assert not any(rule.tautomer for rule in METALS)
 
 
-# The 38 rows whose repair moves a hydrogen from one heavy atom to another, which is what the column
+# The rows whose repair moves a hydrogen from one heavy atom to another, which is what the column
 # means -- see the TSV header.  Listed rather than counted because the flag is consumed:
 # `standardize(fix_tautomers=False)` withholds exactly these, so a row joining or leaving the set is a
 # behaviour change for every caller who passes the flag.
@@ -180,7 +180,8 @@ TAUTOMER_ROWS = frozenset((
     'groups:52', 'groups:53', 'groups:54', 'groups:55', 'groups:56', 'groups:57', 'groups:62',
     'groups:64', 'groups:70', 'groups:71', 'groups:72', 'groups:73', 'groups:86', 'groups:87',
     'groups:92', 'groups:93', 'groups:94', 'groups:95', 'groups:96', 'groups:97', 'groups:98', 'groups:99',
-    'groups:100', 'groups:101',
+    'groups:100', 'groups:101', 'groups:103', 'groups:104', 'groups:106', 'groups:107', 'groups:108', 'groups:109',
+    'groups:110', 'groups:111',
 ))
 
 # The two rows the port flags differently from V2, deliberately: both are diazo repairs that move a

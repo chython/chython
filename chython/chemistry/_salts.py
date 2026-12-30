@@ -996,6 +996,7 @@ def decompose_salts(molecule: MoleculeContainer, *, classes=DEFAULT_STABILIZER_C
     A stabilizer must meet the selection and size limits below. Intrinsically charged components,
     metals, organometallics, ammonia and counter-ions stay. If the remaining parents consist only of
     unpaired metals, ammonia and recognized solvents, every component becomes a parent.
+    An ammine drawn as a neutral metal, ammonia and water can lose its water.
 
     | argument      | is                                                                          |
     | ---           | ---                                                                         |
@@ -1021,6 +1022,13 @@ def decompose_salts(molecule: MoleculeContainer, *, classes=DEFAULT_STABILIZER_C
     # A counter-ion can supply the parent in a salt hydrate. A lone metal or ammonia alone cannot.
     guarded = not metal_pair and not any(role == 'parent' and not row['is_lone_metal'] and not row['is_ammonia']
                                          and row['klass'] not in SOLVATE_CLASSES for row, role in zip(build, roles))
+    # Some ammines are drawn as a neutral metal and separate NH3 ligands.
+    # Remove only water from this drawing. NH3 or a free metal alone stays in solution.
+    if (guarded and any(row['is_ammonia'] for row in build) and any(row['is_lone_metal'] for row in build)
+            and 'stabilizer' in roles
+            and all(not row['charge'] and (row['is_ammonia'] or row['is_lone_metal'] or row['klass'] == 'water')
+                    for row in build)):
+        guarded = False
     if guarded:
         roles = ['parent'] * len(build)
 
