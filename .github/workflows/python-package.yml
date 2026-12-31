@@ -108,6 +108,8 @@ jobs:
         echo "retagging as $tag"
         python -m wheel tags --remove --platform-tag "$tag" dist/*.whl
     - name: Check release archive
+      # PowerShell passes dist/* literally to Python on Windows.
+      shell: bash
       run: python scripts/check_release_artifacts.py dist/*
     - name: Publish package
       if: github.event_name == 'release'
