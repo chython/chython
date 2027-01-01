@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 #
-#  Copyright 2026 Ramil Nugmanov <nougmanoff@protonmail.com>
+#  Copyright 2026, 2027 Ramil Nugmanov <nougmanoff@protonmail.com>
 #  This file is part of chython.
 #
 #  chython is free software; you can redistribute it and/or modify
@@ -31,7 +31,7 @@
 The metrics of stability and convention follow below the defects. Every function takes a plane already
 rescaled by `rescaled()`.
 """
-from itertools import combinations, islice
+from itertools import combinations
 from math import atan2, cos, degrees, fsum, hypot, pi, sin, sqrt
 
 from ...core import smiles
@@ -222,32 +222,6 @@ def shift_rmsd(pairs):
     return sqrt(fsum((q[0] - p[0] - dx) ** 2 + (q[1] - p[1] - dy) ** 2 for p, q in pairs) / n) / L
 
 
-def _automorphisms(mol, cap):
-    return islice(mol.as_query().get_mapping(mol), cap)
-
-
-def _ring_systems(mol):
-    systems = []
-    for ring in mol.sssr:
-        ring = set(ring)
-        for s in [s for s in systems if s & ring]:
-            systems.remove(s)
-            ring |= s
-        systems.append(ring)
-    return systems
-
-
-def pose(mol, plane, ref, cap=1000):
-    """Distance, in `L`, of each ring system of `plane` from the reviewed `ref`, the best automorphism,
-    translation only; an acyclic molecule is one unit."""
-    units = sorted(sorted(s) for s in _ring_systems(mol)) or [list(mol)]
-    best = [float('inf')] * len(units)
-    for m in _automorphisms(mol, cap):
-        for k, u in enumerate(units):
-            best[k] = min(best[k], shift_rmsd([(ref[x], plane[m[x]]) for x in u]))
-    return best
-
-
 def _environment(mol, x):
     """What a mapped atom must keep to count as unchanged: its element and each mapped neighbour's bond."""
     env = []
@@ -284,20 +258,3 @@ def rxn(reaction, planes):
     if not pairs:
         return None
     return sqrt(fsum(shift_rmsd(g) ** 2 * len(g) for g in pairs) / sum(len(g) for g in pairs))
-
-
-def ser(core, members, cap=50):
-    """RMSD, in `L`, of `core` in each member against the first member, the best embedding each; None when
-    fewer than two members hold the core."""
-    q = core.as_query()
-    ref = None
-    out = []
-    for mol, plane in members:
-        embeds = list(islice(q.get_mapping(mol), cap))
-        if not embeds:
-            continue
-        if ref is None:
-            ref = {c: plane[x] for c, x in embeds[0].items()}
-            continue
-        out.append(min(shift_rmsd([(ref[c], plane[x]) for c, x in e.items()]) for e in embeds))
-    return fsum(out) / len(out) if out else None

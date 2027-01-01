@@ -23,7 +23,7 @@ from math import cos, pi, sin
 import pytest
 
 from chython.core import ReactionContainer, smiles
-from chython.depict.layout.quality import L, defects, perm, pose, rescaled, rxn, ser, shape, shift_rmsd
+from chython.depict.layout.quality import L, defects, perm, rescaled, rxn, shape, shift_rmsd
 from scripts.depict.scoring import CORPUS, layout_fn, read_corpus, score_row
 
 
@@ -156,24 +156,6 @@ def test_shift_rmsd_ignores_translation_not_rotation():
     assert shift_rmsd([(p, (-p[0], p[1])) for p in a]) == pytest.approx(1.)
 
 
-def test_pose_is_automorphism_invariant_and_orientation_aware():
-    mol = smiles('C1CCCCC1')
-    ref = _hexagon(mol)
-    xs = list(mol)
-    rolled = {xs[k]: ref[xs[(k + 1) % 6]] for k in range(6)}   # the same drawing, atoms renamed
-    turned = {x: (-p[1], p[0]) for x, p in ref.items()}        # the drawing turned 90 degrees
-    assert pose(mol, rolled, ref) == pytest.approx([0], abs=1e-9)
-    assert pose(mol, turned, ref)[0] > .15
-
-
-def test_a_mirror_misses_only_when_it_is_not_a_symmetry():
-    for smi, miss in (('CCC', False), ('CC(O)CC', True)):
-        mol = smiles(smi)
-        ref = {x: (k * L * .866, (k % 2) * L * .5) for k, x in enumerate(mol)}
-        mirrored = {x: (-p[0], p[1]) for x, p in ref.items()}
-        assert (pose(mol, mirrored, ref)[0] > .15) is miss, smi
-
-
 def _reaction(smi):
     r = smiles(smi)
     assert isinstance(r, ReactionContainer)
@@ -194,15 +176,6 @@ def test_rxn_counts_unchanged_atoms_only():
 def test_rxn_without_a_usable_mapping_is_none(smi):
     r = _reaction(smi)
     assert rxn(r, [{x: (float(k), 0.) for k, x in enumerate(m)} for m in r.molecules()]) is None
-
-
-def test_ser_scores_the_scaffold_against_the_first_member():
-    core = smiles('c1ccccc1')
-    a, b = smiles('Cc1ccccc1'), smiles('Oc1ccccc1')
-    pa = {x: (float(k), 0.) for k, x in enumerate(a)}
-    pb = {x: (float(k) + 3, 1.) for k, x in enumerate(b)}
-    assert ser(core, [(a, pa), (b, pb)]) == pytest.approx(0, abs=1e-12)
-    assert ser(core, [(a, pa)]) is None
 
 
 SLICE_STRATA = ('hard', 'drug', 'metal', 'rxn')         # peptide and large exceed the budget on smilesdrawer
@@ -249,16 +222,3 @@ def test_a_small_unit_plane_is_rescaled():
     mol = smiles('CCCC')
     plane = rescaled(mol, {x: (.3 * k, 0.) for k, x in enumerate(mol)})
     assert [plane[x][0] for x in mol] == pytest.approx([0., L, 2 * L, 3 * L])
-
-
-def test_pose_scores_each_ring_system():
-    """A ring drawn as reviewed with its side chain flipped misses nothing; an acyclic molecule is one unit."""
-    mol = smiles('C1CCCCC1CCO')
-    xs = list(mol)
-    ref = _hexagon(xs[:6])
-    ref.update({xs[6]: (2 * L, 0.), xs[7]: (3 * L, .5 * L), xs[8]: (4 * L, 0.)})
-    flipped = {**ref, xs[7]: (3 * L, -.5 * L), xs[8]: (4 * L, 0.)}
-    assert pose(mol, flipped, ref) == pytest.approx([0.], abs=1e-9)
-    line = smiles('CCC')
-    plane = {x: (k * L, 0.) for k, x in enumerate(line)}
-    assert pose(line, plane, plane) == pytest.approx([0.], abs=1e-9)

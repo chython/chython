@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 #
-#  Copyright 2026 Ramil Nugmanov <nougmanoff@protonmail.com>
+#  Copyright 2026, 2027 Ramil Nugmanov <nougmanoff@protonmail.com>
 #  This file is part of chython.
 #
 #  chython is free software; you can redistribute it and/or modify
@@ -53,8 +53,8 @@ from .rings import bridge_block, cage_block, embed_block, macro_block, planar_bl
 from .templates import template_block
 
 
-__all__ = ['Move', 'TARGET_TYPES', 'targets', 'targets_typed', 'outside_angles', 'candidates', 'arc_moves', 'apply',
-           'masked', 'broken', 'move_key', 'variants', 'embed']
+__all__ = ['Move', 'targets', 'outside_angles', 'candidates', 'arc_moves', 'apply', 'masked', 'broken', 'move_key',
+           'variants', 'embed']
 
 TARGETS = 4
 SAME = radians(5)
@@ -134,38 +134,29 @@ def outside_angles(scope, plane, x, k, ring=None):
     return [(s + w * t / (k + 1)) % (2 * pi) for t in range(1, k + 1)]
 
 
-TARGET_TYPES = ('lattice', 'bisector', 'split', 'turn')
-
-
-def targets_typed(scope, plane, pivot, other):
-    """`[(direction, type)]` from `pivot` the side through `other` may turn onto, nearest its bond first; `type`
-    names its row of the rotation-target table, an index into `TARGET_TYPES`."""
+def targets(scope, plane, pivot, other):
+    """Absolute directions from `pivot` the side through `other` may turn onto, nearest its bond first."""
     cur = _dir(plane, pivot, other)
     rest = [y for y in scope.adj[pivot] if y != other]
     held = [_dir(plane, pivot, y) for y in rest]
     listed = []
     for h in held:
-        listed += [((h + 2 * pi / 3) % (2 * pi), 0), ((h - 2 * pi / 3) % (2 * pi), 0)]
+        listed.extend(((h + 2 * pi / 3) % (2 * pi), (h - 2 * pi / 3) % (2 * pi)))
     if len(held) > 1:
         for s, w, i, j in _gaps(held):
             if (pivot, frozenset((rest[i], rest[j]))) not in scope.corners:
-                listed.append(((s + w / 2) % (2 * pi), 1))
+                listed.append((s + w / 2) % (2 * pi))
     exits = sum(frozenset((pivot, y)) not in scope.ring_bonds for y in scope.adj[pivot])
-    listed += [(a, 2) for a in outside_angles(scope, plane, pivot, exits)]
+    listed.extend(outside_angles(scope, plane, pivot, exits))
     n = len(scope.adj[pivot])
     if n >= 4 and not any(frozenset((pivot, y)) in scope.ring_bonds for y in rest):
-        listed += [((cur + 2 * pi / n) % (2 * pi), 3), ((cur - 2 * pi / n) % (2 * pi), 3)]
+        listed.extend(((cur + 2 * pi / n) % (2 * pi), (cur - 2 * pi / n) % (2 * pi)))
     out = []
-    for a, t in listed:
-        if all(_off(a, h) >= CLEAR for h in held) and _off(a, cur) >= SAME and all(_off(a, b) >= SAME for b, _ in out):
-            out.append((a, t))
-    out.sort(key=lambda p: round(_off(p[0], cur), 9))
+    for a in listed:
+        if all(_off(a, h) >= CLEAR for h in held) and _off(a, cur) >= SAME and all(_off(a, b) >= SAME for b in out):
+            out.append(a)
+    out.sort(key=lambda a: round(_off(a, cur), 9))
     return out[:TARGETS]
-
-
-def targets(scope, plane, pivot, other):
-    """Absolute directions from `pivot` the side through `other` may turn onto, nearest its bond first."""
-    return [a for a, _ in targets_typed(scope, plane, pivot, other)]
 
 
 def _sided(scope, n, m):

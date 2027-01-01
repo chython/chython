@@ -22,8 +22,8 @@ Its moves are flips, rotations, stretches and whole-drawing turns.
 
 | part | rule |
 | --- | --- |
-| start | `tree.tree_embedding`, then each templated ring system drawn: fewest broken cis/trans units, then \
-defects, then the order of its drawings; built once per molecule component by `Initial`, copied for every rollout |
+| start | `Initial` builds one tree per component and ranks ring templates by broken cis/trans units, defects and \
+drawing order. Each new environment copies that plane. |
 | templates | each ring system `cascade.system_drawing` draws: a shape, a regular polygon, a cached system drawing \
 with its rings evened by `relax`'s ring steps, or a macrocycle of small-ring units; the drawing or its mirror image, \
 whichever breaks fewer cis/trans units, then adds fewer defects; any other macrocycle stays on the tree |
@@ -636,15 +636,13 @@ class Initial:
 class PrimitiveEnv:
     """One component from its tree embedding to `stop`, by primitive steps."""
     primitive = True
-    __slots__ = ('initial', 'mol', 'scope', 'plane', 'terms', 'ct', 'steps', 'cap', 'done', 'moves', 'blocks',
-                 'drawn', 'everywhere', '_legal')
+    __slots__ = ('initial', 'mol', 'scope', 'plane', 'terms', 'ct', 'steps', 'cap', 'done', 'moves', '_legal')
 
     def __init__(self, initial):
         self.initial = initial
         self.mol, self.scope = initial.mol, initial.scope
         self.plane, self.terms, self.ct = dict(initial.plane), initial.terms, initial.ct
         self.steps, self.cap, self.done, self.moves = 0, min(CAP * len(initial.scope.atoms) + 8, LIMIT), False, []
-        self.blocks, self.drawn, self.everywhere = [], [], True      # read by `features`
         self._legal = None
 
     @property
@@ -665,14 +663,6 @@ class PrimitiveEnv:
             return (len(KINDS),)
         rank = self.scope.rank
         return KINDS[move.kind], rank.get(move.pivot, -1), rank.get(move.other, -1), round(move.arg, 9)
-
-    def fork(self):
-        f = PrimitiveEnv.__new__(PrimitiveEnv)
-        f.initial, f.mol, f.scope = self.initial, self.mol, self.scope
-        f.plane, f.terms, f.ct = dict(self.plane), self.terms, self.ct
-        f.steps, f.cap, f.done, f.moves = self.steps, self.cap, self.done, list(self.moves)
-        f.blocks, f.drawn, f.everywhere, f._legal = [], [], True, None
-        return f
 
     def _moved(self, m):
         plane = self.plane

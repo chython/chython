@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 #
-#  Copyright 2026 Ramil Nugmanov <nougmanoff@protonmail.com>
+#  Copyright 2026, 2027 Ramil Nugmanov <nougmanoff@protonmail.com>
 #  This file is part of chython.
 #
 #  chython is free software; you can redistribute it and/or modify
@@ -48,7 +48,7 @@ from .lattice import L
 from .quality import _inside, linear_atoms
 
 
-__all__ = ['regularize', 'wheels', 'fair', 'seat', 'cross_atoms', 'count_defects', 'defect_atoms']
+__all__ = ['regularize', 'wheels', 'fair', 'seat', 'count_defects', 'defect_atoms']
 
 CLOSE = .61 * L         # the scorecard's `ovl61`
 ALIGNS = 0, .5, 1       # fractions of the way a regularized ring's one-bond branch turns onto its exit
@@ -870,11 +870,6 @@ def _moved(plane, part, pivot, other, move):
         dx, dy = (a[0] - o[0]) * k, (a[1] - o[1]) * k
         out = {x: (p[0] + dx, p[1] + dy) for x, p in out.items()}
     return out
-
-
-def cross_atoms(mol):
-    """Acyclic atoms of four neighbours, drawn as a right-angled cross, a tetrahedral centre included."""
-    return {x for x in mol if len(mol.neighbors_of(x)) == 4 and not mol.in_ring_of(x)}
 
 
 def _kept(mol, plane, move, part, ctx):

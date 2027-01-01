@@ -320,18 +320,3 @@ def test_the_kernel_scores_as_the_python_oracle(text):
         if env.done:
             break
         env.step(best_step(env, legal))
-
-
-def test_a_fork_is_independent_and_cheap():
-    from time import perf_counter
-    mol = smiles('C' * 60 + 'c1ccccc1' + 'C' * 60)
-    env = Env(mol, set(mol), mol.canonical_order(), ring_blocks(mol), everywhere=True)
-    env.step(next(s for s in env.legal() if s.move.kind == 'embed'))
-    env.legal()
-    t = perf_counter()
-    copy = env.fork()
-    assert perf_counter() - t < .01
-    s = next(s for s in copy.legal() if s.move.kind != 'stop')
-    before = dict(env.plane)
-    copy.step(s)
-    assert env.plane == before and env.steps == copy.steps - 1 and env.moves != copy.moves

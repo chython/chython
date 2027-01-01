@@ -144,16 +144,6 @@ class Env:
             self._legal = out + [stop]
         return self._legal
 
-    def fork(self):
-        """A copy whose steps leave this one as it is: the plane, terms, counts and moves copied, the molecule, scope
-        and variants shared, no legal steps cached."""
-        f = Env.__new__(Env)
-        f.mol, f.scope, f.root, f.blocks, f.drawings = self.mol, self.scope, self.root, self.blocks, self.drawings
-        f.plane, f.terms, f.ct = dict(self.plane), self.terms, self.ct
-        f.drawn, f.redrawn, f.steps, f.cap = list(self.drawn), set(self.redrawn), self.steps, self.cap
-        f.done, f.moves, f.everywhere, f._legal = self.done, list(self.moves), self.everywhere, None
-        return f
-
     def step(self, s):
         """Take the legal step `s`."""
         m = s.move
@@ -177,17 +167,15 @@ class PeptideEnv:
     `peptide.solve` completes the flattest backbone around the pins. A pin drawing more stated cis/trans units against
     their parity than the state does is never offered. A step's `terms` is the change of the five places of
     `search._peptide_score`, its `moved` the atoms the new drawing puts elsewhere, its `state` the pins and the
-    drawing. `scope`, `blocks`, `drawn`, `terms` and `ct` let `features` read it as it reads an `Env`."""
-    __slots__ = ('ctx', 'mol', 'scope', 'blocks', 'drawn', 'frames', 'pins', 'relax', 'inv', 'plane', 'score', 'ct',
-                 'steps', 'cap', 'done', 'moves', 'seen', '_legal')
+    drawing."""
+    __slots__ = ('ctx', 'mol', 'frames', 'pins', 'relax', 'inv', 'plane', 'score', 'ct', 'steps', 'cap', 'done',
+                 'moves', 'seen', '_legal')
 
     def __init__(self, ctx):
         from .peptide import solve
         from .search import STEPS as BUDGET, _peptide_score
         self.ctx = ctx
         self.mol = ctx.mol
-        self.scope = Scope(ctx.mol, set(ctx.mol), ctx.rank, [])
-        self.blocks, self.drawn = [], []
         self.frames = _frames(ctx.mol, {x: None for x in ctx.mol})
         self.pins, self.relax = {}, frozenset()
         self.inv = solve(ctx, self.pins, self.relax)
@@ -199,10 +187,6 @@ class PeptideEnv:
         self.moves = []
         self.seen = {self.inv}
         self._legal = None
-
-    @property
-    def terms(self):
-        return self.score + (0,) * (len(TERMS) - len(self.score))     # read as an `Env`'s by `features`
 
     @property
     def rank(self):

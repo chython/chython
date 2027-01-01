@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 #
-#  Copyright 2026 Ramil Nugmanov <nougmanoff@protonmail.com>
+#  Copyright 2026, 2027 Ramil Nugmanov <nougmanoff@protonmail.com>
 #  This file is part of chython.
 #
 #  chython is free software; you can redistribute it and/or modify
@@ -31,7 +31,7 @@ A hexagon centred at `c` has vertices `c + DIRS[k]` in order: vertical sides, a 
 from math import hypot, sqrt
 
 
-__all__ = ['L', 'DIRS', 'Board', 'add', 'sub', 'scale', 'project', 'sublattice', 'honeycomb_dirs', 'direction',
+__all__ = ['L', 'DIRS', 'Board', 'add', 'sub', 'project', 'sublattice', 'direction',
            'rotate', 'reflect', 'apply', 'SYMMETRIES']
 
 L = .825
@@ -50,22 +50,12 @@ def sub(p, q):
     return p[0] - q[0], p[1] - q[1]
 
 
-def scale(p, k):
-    return p[0] * k, p[1] * k
-
-
 def project(p):
     return L * C30 * p[0], L * (p[0] / 2 + p[1])
 
 
 def sublattice(p):
     return (p[0] - p[1]) % 3
-
-
-def honeycomb_dirs(p):
-    """The three honeycomb step indices of `p`, empty for a hexagon centre."""
-    s = sublattice(p)
-    return (0, 2, 4) if s == 0 else (1, 3, 5) if s == 1 else ()
 
 
 def direction(v):

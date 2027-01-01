@@ -41,7 +41,7 @@ def test_only_primitive_steps_are_offered():
                                                                                 'stop'}
 
 
-def test_the_initial_layout_is_built_once_and_every_rollout_starts_from_it():
+def test_every_environment_starts_from_the_same_initial_layout():
     mol, init = _initial('c1ccccc1CCO')
     a, b = init.env(), init.env()
     s = next(s for s in a.legal() if s.move.kind == 'rotate')
@@ -74,14 +74,6 @@ def test_no_primitive_breaks_a_cis_trans_or_bends_a_linear_atom(text):
     mol, init = _initial(text)
     env = drive(init.env(), best_step)
     assert shape(mol, env.plane)['ct'] == 0 and shape(mol, env.plane)['lin'] == 0
-
-
-def test_a_primitive_fork_is_independent():
-    mol, init = _initial('CC(=O)Oc1ccccc1C(=O)O')
-    env = init.env()
-    f = env.fork()
-    f.step(next(s for s in f.legal() if s.move.kind != 'stop'))
-    assert env.plane == init.plane and f.steps == 1
 
 
 def test_a_primitive_chooser_lays_out_from_the_tree_with_no_post_step():
@@ -139,9 +131,8 @@ def test_a_rotation_sets_its_angle_against_the_anchor_whatever_came_before():
         if s.move.kind == 'rotate':
             m = s.move
             a = init.anchor[(m.pivot, m.other)]
-            f = env.fork()
-            f.step(s)
-            assert _at(f.plane, a, m.pivot, m.other) == pytest.approx(abs(degrees(m.arg)), abs=1e-6)
+            plane = {**env.plane, **s.moved}
+            assert _at(plane, a, m.pivot, m.other) == pytest.approx(abs(degrees(m.arg)), abs=1e-6)
 
 
 def test_a_rotation_already_met_is_not_offered():

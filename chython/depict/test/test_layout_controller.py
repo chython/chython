@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 #
-#  Copyright 2026 Ramil Nugmanov <nougmanoff@protonmail.com>
+#  Copyright 2026, 2027 Ramil Nugmanov <nougmanoff@protonmail.com>
 #  This file is part of chython.
 #
 #  chython is free software; you can redistribute it and/or modify
@@ -16,21 +16,25 @@
 #  You should have received a copy of the GNU Lesser General Public License
 #  along with this program; if not, see <https://www.gnu.org/licenses/>.
 #
-"""The layout controller: score, tree embedding, edits, search."""
+"""Scoring, tree embedding, edits and greedy layout."""
+from functools import partial
 from math import atan2, cos, degrees, hypot, isfinite, pi, radians, sin
 
 import pytest
 
 from chython.core import MoleculeContainer, smiles
-from chython.depict.layout import search as search_mod
+from chython.depict.layout import env as env_mod
 from chython.depict.layout.edits import TARGETS, VARIANTS, Move, apply, candidates, embed, masked, targets, variants
-from chython.depict.layout.search import controller_layout
+from chython.depict.layout.greedy import best_step
 from chython.depict.layout.lattice import L
 from chython.depict.layout.quality import defects, perm, rescaled, shape
 from chython.depict.layout.rings import ring_blocks
 from chython.depict.layout.score import Scope, add, better, delta, frontier, full, key, open_closures
 from chython.depict.layout.search import controller_layout
 from chython.depict.layout.tree import tree_embedding
+
+
+greedy_layout = partial(controller_layout, choose=best_step)
 
 
 def _chain(n, turn=120):
@@ -167,7 +171,7 @@ def test_a_metal_of_six_neighbours_is_60_apart():
 
 def _drawn(text):
     mol = smiles(text)
-    return mol, Scope(mol, set(mol), mol.canonical_order(), []), controller_layout(mol)
+    return mol, Scope(mol, set(mol), mol.canonical_order(), []), greedy_layout(mol)
 
 
 def _dir(plane, x, y):
@@ -290,7 +294,7 @@ def test_an_angular_methyl_leaves_along_the_fused_bond():
 
 def test_cholesterol_embeds_closed():
     log = []                                            # its pentagon's lattice chord is regular after the post-steps
-    controller_layout(smiles('CC(C)CCCC(C)C1CCC2C1(CCC3C2CC=C4C3(CCC(C4)O)C)C'), log)
+    greedy_layout(smiles('CC(C)CCCC(C)C1CCC2C1(CCC3C2CC=C4C3(CCC(C4)O)C)C'), log)
     assert not [r for r in log if r.rule == 'depict:open-ring']
 
 
@@ -299,7 +303,7 @@ def test_two_ring_systems_on_a_chain_both_close():
     assert open_closures(s, plane) == []
 
 
-# --- search ----------------------------------------------------------------------------------------------
+# --- greedy layout ---------------------------------------------------------------------------------------
 
 def _clean(mol, plane):
     return all(v == 0 for k, v in defects(mol, rescaled(mol, plane)).items() if k != 'ovl61')
@@ -315,24 +319,24 @@ def _whole(mol, plane):
 def test_public_compounds_draw_clean_closed_and_order_blind(text):
     mol = smiles(text)
     log = []
-    plane = controller_layout(mol, log)
+    plane = greedy_layout(mol, log)
     assert _whole(mol, plane)
     assert _clean(mol, plane)
     assert not [r for r in log if r.rule == 'depict:open-ring']
-    assert perm(mol, controller_layout, k=3) == 0
+    assert perm(mol, greedy_layout, k=3) == 0
 
 
 @pytest.mark.parametrize('text', ['C/C=C/C=C/CCC(/C)=C/C', 'OC/C=C\\CCC/C=C/C'])
-def test_stated_cis_trans_survive_the_search(text):
+def test_stated_cis_trans_survive_greedy_layout(text):
     mol = smiles(text)
-    assert shape(mol, controller_layout(mol))['ct'] == 0
+    assert shape(mol, greedy_layout(mol))['ct'] == 0
 
 
 def test_empty_single_atom_and_salt():
-    assert controller_layout(MoleculeContainer()) == {}
-    assert len(controller_layout(smiles('[Na+]'))) == 1
+    assert greedy_layout(MoleculeContainer()) == {}
+    assert len(greedy_layout(smiles('[Na+]'))) == 1
     mol = smiles('[Na+].[O-]C(=O)c1ccccc1')
-    plane = controller_layout(mol)
+    plane = greedy_layout(mol)
     assert _whole(mol, plane)
     xs = sorted({round(plane[x][0], 3) for x in mol})
     assert len(xs) > 1
@@ -340,34 +344,34 @@ def test_empty_single_atom_and_salt():
 
 def test_a_metal_of_six_cyanides_is_finite():
     mol = smiles('N#C[Fe-4](C#N)(C#N)(C#N)(C#N)C#N')
-    assert _whole(mol, controller_layout(mol))
+    assert _whole(mol, greedy_layout(mol))
 
 
 def test_a_long_chain_ends_within_its_budget():
     mol = smiles('C' * 40)
     stats = []
-    plane = controller_layout(mol, stats=stats)
+    plane = greedy_layout(mol, stats=stats)
     assert _whole(mol, plane) and stats[0]['moves'] <= 16
 
 
 def test_explicit_hydrogens_are_terminal_atoms():
     mol = smiles('[H]C([H])([H])C([H])([H])O[H]')
-    plane = controller_layout(mol)
+    plane = greedy_layout(mol)
     assert _whole(mol, plane) and _clean(mol, plane)
 
 
 def test_a_ring_no_block_function_draws_stays_a_tree_and_is_logged(monkeypatch):
-    monkeypatch.setattr(search_mod, 'variants', lambda scope, block: [])
+    monkeypatch.setattr(env_mod, 'variants', lambda scope, block: [])
     mol = smiles('C1CC2CCC1CC2')                         # bicyclo[2.2.2]octane: no tree closes a bridge
     log = []
-    plane = controller_layout(mol, log)
+    plane = greedy_layout(mol, log)
     assert _whole(mol, plane)
     assert [r.rule for r in log] == ['depict:open-ring']
 
 
-def test_the_search_is_deterministic():
+def test_greedy_layout_is_deterministic():
     mol = smiles('CC(C)CCCC(C)C1CCC2C1(CCC3C2CC=C4C3(CCC(C4)O)C)C')
-    assert controller_layout(mol) == controller_layout(mol)
+    assert greedy_layout(mol) == greedy_layout(mol)
 
 
 # --- review fixes ----------------------------------------------------------------------------------------
@@ -404,13 +408,13 @@ def test_every_embed_delta_matches_the_full_score():
 @pytest.mark.parametrize('text', ['CC/C=C1\\CCC[C@H]1C', 'OC/C=C1/CCOC1', 'CC/C=C1/CCCCC1C'])
 def test_an_exocyclic_cis_trans_is_kept_by_the_ring_embedding(text):
     mol = smiles(text)                                  # the tree's ring path cannot hold it: the variant must
-    assert shape(mol, controller_layout(mol))['ct'] == 0
+    assert shape(mol, greedy_layout(mol))['ct'] == 0
 
 
 @pytest.mark.parametrize('text', ['FS(F)(F)(F)(F)F', 'F[P-](F)(F)(F)(F)F', 'N#C[Fe-4](C#N)(C#N)(C#N)(C#N)C#N'])
 def test_the_ligands_of_one_centre_do_not_crowd_each_other(text):
     mol = smiles(text)
-    plane = controller_layout(mol)
+    plane = greedy_layout(mol)
     lengths = [hypot(plane[b.n][0] - plane[b.m][0], plane[b.n][1] - plane[b.m][1]) for b in mol.bonds()]
     assert max(lengths) == pytest.approx(min(lengths), rel=1e-6)
 
@@ -432,25 +436,25 @@ def test_a_macrocycle_exit_points_out_of_the_ring_at_a_reflex_corner():
 
 def test_artemisinin_draws_the_same_from_any_atom_order():
     mol = smiles('C[C@@H]1CC[C@H]2[C@H](C(=O)O[C@H]3[C@@]24[C@H]1CC[C@](O3)(OO4)C)C')
-    assert perm(mol, controller_layout, k=10) == 0
+    assert perm(mol, greedy_layout, k=10) == 0
 
 
 def test_a_cis_trans_between_two_ring_systems_is_kept():
     # PubChem 5614546: an exocyclic C=C joining a pyrrolopyrazole to a cyclohexadienone
     mol = smiles('CCOC1=C(C=C(C=C1)[C@H]2C\\3=C(C(=O)N2CCO)NN/C3=C\\4/C=C(C(=CC4=O)C)Cl)OCC')
     log = []
-    plane = controller_layout(mol, log)
+    plane = greedy_layout(mol, log)
     assert shape(mol, plane)['ct'] == 0
     assert not [r for r in log if r.rule == 'depict:open-ring']
 
 
-def test_the_beam_prefers_the_drawing_that_keeps_every_cis_trans():
+def test_two_exocyclic_cis_trans_bonds_are_kept():
     # PubChem 9987107: two exocyclic C=C, one between two ring systems drawn one after the other
     mol = smiles('CN\\1C2=C(C=CC3=CC=CC=C32)S/C1=C\\4/C(=O)N(/C(=C\\C5=CC=CC=[N+]5CC=C)/S4)CC6CCCO6')
-    assert shape(mol, controller_layout(mol))['ct'] == 0
+    assert shape(mol, greedy_layout(mol))['ct'] == 0
 
 
-# --- moves of the removed passes -------------------------------------------------------------------------
+# --- geometry edits --------------------------------------------------------------------------------------
 
 def _turned(plane, part, o, a):
     c, s = cos(a), sin(a)
@@ -471,7 +475,7 @@ def test_an_even_move_spaces_terminal_ligands_at_their_slots():
     mol = smiles('F[P-](F)(F)(F)(F)F')
     p = next(x for x in mol if mol.atom(x).atomic_symbol == 'P')
     s = Scope(mol, set(mol), mol.canonical_order(), [])
-    plane = dict(controller_layout(mol))
+    plane = dict(greedy_layout(mol))
     f = min((x for x in mol if x != p), key=s.rank.__getitem__)
     _turned(plane, {f}, p, radians(25))
     moves = [m for m in candidates(s, plane, frontier(s, plane) | {p}) if m.kind == 'even']
@@ -486,7 +490,7 @@ def test_an_even_move_spaces_terminal_ligands_at_their_slots():
 def test_a_pivot_move_turns_a_spiro_half_opposite_the_other():
     mol = smiles('C1CCC2(C1)CCCCC2')                    # spiro atom 4: rings 1-5 and 4, 6-10
     s = Scope(mol, set(mol), mol.canonical_order(), [])
-    plane = dict(controller_layout(mol))
+    plane = dict(greedy_layout(mol))
     _turned(plane, {6, 7, 8, 9, 10}, 4, radians(50))
 
     def bisector(ys):
@@ -514,7 +518,7 @@ def test_a_ring_seated_into_a_macrocycle_draws_the_same_from_any_atom_order():
         'C[C@H]1[C@H]([C@@](C[C@@H](O1)O[C@H]2[C@@H]3[C@H]4C5=NC(=CS5)C(=O)N[C@@H](COC(=O)C6=C(CO3)'
         'C7=C(COC2=O)C=CC=C7N6O)C8=NC(=CS8)C9=N/C(=C/1\\NC(=CS1)C(=O)NCCN(C)C)/C(=O)C=C9C1=NC(=CS1)C'
         '(=O)N[C@H](C(=O)N/C(=C(\\C)/OC)/C1=NC(=CS1)C(=O)N4)[C@@H](C)O)(C)O)N(C)C')
-    assert perm(mol, controller_layout, k=3) == 0
+    assert perm(mol, greedy_layout, k=3) == 0
 
 
 @pytest.mark.xfail(strict=False, reason='regularize, wheels and fair sum over neighbours in storage order; the noise '
@@ -525,7 +529,7 @@ def test_a_seat_after_noisy_ring_post_steps_draws_the_same_from_any_atom_order()
         'CCC1=C(C2=CC3=NC(=CC4=NC(=C5C6=C(C7=C(C(=CC1=N2)N=C75)C)NC8=CC9=C(C=C8N6)NC1=C2C(=C5C=C6C('
         '=C(C(=N6)C=C6C(=C(C(=CC7=NC(=C(C2=N5)C(=O)N91)C(C7C)CCC(=O)OC)N6)C)C=C)C)C)C)C(C4C)CCC(=O)'
         'OC)C(=C3C=C)C)C')
-    assert perm(mol, controller_layout, k=6) == 0
+    assert perm(mol, greedy_layout, k=6) == 0
 
 
 def test_a_tree_with_conjugated_cis_trans_ignores_atom_order():

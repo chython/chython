@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 #
-#  Copyright 2026 Ramil Nugmanov <nougmanoff@protonmail.com>
+#  Copyright 2026, 2027 Ramil Nugmanov <nougmanoff@protonmail.com>
 #  This file is part of chython.
 #
 #  chython is free software; you can redistribute it and/or modify
@@ -31,8 +31,6 @@
 | first ring | turned on its shape to honour its cis/trans bonds, then, alone in its block, to put exits outward |
 | | an atom of two exits also keeps both ring neighbours off 240-degree corners |
 | bridge | one atom across a hexagon's para atoms: the rest on the lattice, the atom `LIFT` off the centre |
-| round | a macrocycle drawn as a ribbon, isoperimetric ratio under `ROUND`, is walked again on each polyhex of up
-  to three rows, roundest first; the `TURNS` cheapest clean turns of each go to the engine |
 | regrid | a macrocycle whose small-ring unit walked off its own drawing: each unit is placed as drawn alone |
 | | at the lattice symmetry and shift nearest the walk; chain atoms over `KEEP` bonds away keep their points |
 | | the rest rewalk; kept when conflicts, broken bonds and crowding do not grow |
@@ -47,7 +45,7 @@ from ...core.wedge import SU_CIS_TRANS, cis_trans_frame
 from .lattice import C30, DIRS, L, ON_BOND, SYMMETRIES, Board, _crosses, _seg_dist, add, apply, project, sub, sublattice
 
 
-__all__ = ['ring_blocks', 'bridge_block', 'embed_block', 'macro_block', 'planar_block', 'round_block', 'roundness',
+__all__ = ['ring_blocks', 'bridge_block', 'embed_block', 'macro_block', 'planar_block', 'roundness',
            'sphere_block', 'cage_block']
 
 MOVES = tuple([(d, 0.) for d in DIRS] +
@@ -71,14 +69,10 @@ EYE = 3.             # the perspective eye's distance from a sphere's centre, in
 SPHERE_STEPS = 400   # subspace iterations of a sphere's coordinates
 CAGE = 12            # fewest atoms of a dense cage drawn as a projected model
 DENSE = .4           # least rings per atom of a dense cage: dodecahedrane .55, adamantane .3
-KNOT = .25           # least rings per atom of a cage whose flat drawing stretches a bond to `STRAIN` times another
-STRAIN = 2.5         # bond length ratio of a flat drawing that a `KNOT`-dense cage trades for a model
 CAGE_STEPS = 300     # stress-majorization iterations of a dense cage's coordinates
 VIEWS = 400          # view directions tried for a dense cage, spread evenly over the sphere
 KEEP = 5             # bonds from a regridded unit beyond which a macrocycle chain atom keeps its walked point
 SNAP = .02           # squared residual per atom, in squared L, below which a walked unit is not bent
-ROUND = .35          # isoperimetric ratio of a macrocycle polygon below which it is a ribbon
-TURNS = 8            # cheapest clean turns of one polyhex a ribbon macrocycle is redrawn with
 LIFT = .2            # a one-atom bridge's offset from the centre of the hexagon it spans, in bonds
 
 
@@ -505,64 +499,6 @@ def roundness(poly):
     area = abs(fsum(poly[i - 1][0] * poly[i][1] - poly[i][0] * poly[i - 1][1] for i in range(n))) / 2
     per = fsum(hypot(poly[i][0] - poly[i - 1][0], poly[i][1] - poly[i - 1][1]) for i in range(n))
     return 4 * pi * area / per ** 2
-
-
-@lru_cache(maxsize=None)
-def _round_shapes(n):
-    """`(roundness, cycle)` of `n` lattice points rounder than `ROUND`, roundest first: boundaries of polyhexes of up to
-    three rows, each row starting under the one above or a cell either side, of perimeter `n` or bulged from `n - 1`."""
-    step = add(DIRS[5], DIRS[0])
-    down = add(DIRS[4], DIRS[5])
-    found = {}
-    for a in range(1, (n + 2) // 4 + 1):                  # a row of `a` cells bounds the perimeter by 4a + 2
-        for b in range(a + 1):
-            for c in range(b + 1):
-                for o in (-1, 0, 1) if b else (0,):
-                    for u in (-1, 0, 1) if c else (0,):
-                        cells = [(step[0] * i, step[1] * i) for i in range(a)]
-                        cells += [add(down, (step[0] * (i + o), step[1] * (i + o))) for i in range(b)]
-                        cells += [add(add(down, down), (step[0] * (i + o + u), step[1] * (i + o + u)))
-                                  for i in range(c)]
-                        cycle = _boundary(cells)
-                        if cycle is None or len(cycle) not in (n, n - 1):
-                            continue
-                        if len(cycle) == n - 1:
-                            cycle = _bulge(cycle, None)
-                        k = roundness([project(p) for p in cycle])
-                        if k > ROUND:
-                            found.setdefault(tuple(sorted(cycle)), (k, tuple(cycle)))
-    return sorted(found.values(), key=lambda t: (-t[0], t[1]))
-
-
-def round_block(mol, atoms, rings, rank):
-    """Per polyhex of `_round_shapes`, `(roundness, [{atom: point}])`: the `TURNS` cheapest clean embeddings of the
-    block with its largest ring laid first on it, every turn and mirror tried, the other rings walked as ears."""
-    macro = max(rings, key=lambda r: (len(r), [-rank[x] for x in r]))
-    ct = _ring_ct(mol, atoms, rank)
-    exo = {x: n for x in atoms if (n := sum(y not in atoms for y in mol.neighbors_of(x)))}
-    n = len(macro)
-    turns = [macro[k:] + macro[:k] for k in range(n)]
-    turns += [t[::-1] for t in turns]
-    todo = [r for r in rings if r is not macro]
-    for k, shape in _round_shapes(n):
-        found = []
-        for j, t in enumerate(turns):
-            if _ct_broken(dict(zip(t, shape)), ct):
-                continue
-            board = Board()
-            for x, p in zip(t, shape):
-                board.put(x, p)
-            for i in range(n):
-                board.link(t[i], t[(i + 1) % n])
-            placed = set(t)
-            small = [[project(p) for p in shape]]
-            conflicts, total = _ears(mol, board, placed, list(todo), rank, sublattice((0, 0)), small,
-                                     [0, EXPANSIONS * len(rings)])
-            r = _finish(mol, atoms, board, placed, conflicts, total, ct, exo)
-            if r is not None and not any(r[1:4]):
-                found.append((r[4], j, r[0]))
-        found.sort(key=lambda f: f[:2])
-        yield k, [f[2] for f in found[:TURNS]]
 
 
 def _regrid(mol, atoms, rings, rank, pos, ct, exo):

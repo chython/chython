@@ -16,146 +16,26 @@
 #  You should have received a copy of the GNU Lesser General Public License
 #  along with this program; if not, see <https://www.gnu.org/licenses/>.
 #
-"""The controller's search: a beam over edits of the tree embedding, ranked by the score alone.
-
-| step | rule |
-| --- | --- |
-| embed | each ring system, in rank order, takes one of its `variants`; a masked variant is dropped, so is one leaving \
-more cis/trans broken than another, and a system with none left keeps its tree drawing |
-| repair | the frontier's flips, rotations and stretches, and each other variant of a drawn system on the frontier, \
-once per system; bends only for a state no other move betters |
-| beam | the `BEAM` best distinct planes, by broken cis/trans units, then score, ties by `move_key` |
-| stop | no successor betters the best state, or `2 × systems + STEPS` moves |
-| post | `regularize`, `wheels`, `fair`, `seat`, then `pose`: `level`, `horizontal`, `straight` and `upright` |
-| log | `depict:budget` when the move budget ends the search, `depict:open-ring` for a closure left off `L` |
-"""
-from typing import NamedTuple
-
+"""Greedy molecule layout and beam search over peptide backbone pins."""
 from ...core import AutomorphismBudgetExceeded, LogRecord
-from .edits import Move, apply, broken, candidates, embed, masked, move_key, variants
 from .env import Env
 from .greedy import drive
 from .pose import GAP, horizontal, level, straight, upright
-from .relax import _ct_broken, fair, regularize, seat, wheels
+from .relax import fair, regularize, seat, wheels
 from .rings import ring_blocks
-from .score import Scope, add, delta, frontier, full, key, open_closures
-from .tree import tree_embedding
+from .score import open_closures
 
 
-__all__ = ['State', 'search', 'controller_layout', 'peptide_search']
+__all__ = ['controller_layout', 'peptide_search']
 
 BEAM = 4
 STEPS = 16
 
 
-class State(NamedTuple):
-    plane: dict
-    score: tuple
-    ct: int                 # stated cis/trans units drawn against their parity
-    drawn: tuple            # per ring system: its variant index, -1 while undrawn
-    redrawn: frozenset      # ring systems drawn a second time
-    moves: tuple            # the moves taken, in order
-
-
-def _hash(scope, plane):
-    return tuple(round(c, 4) for x in scope.atoms for c in plane[x])
-
-
-def _successors(scope, state, moves, blocks, drawings, root):
-    """The unmasked successors of `state`; of one ring system's redraws only those leaving fewest cis/trans broken."""
-    out = []
-    least = {}                                              # ring system -> fewest broken units among its redraws
-    for m in moves:
-        if m.kind == 'embed':
-            moved = embed(scope, state.plane, blocks[m.pivot][0], drawings[m.pivot][m.other], root)
-        else:
-            moved = apply(scope, state.plane, m)
-        if masked(scope, state.plane, moved):
-            continue
-        ct = state.ct - _ct_broken(scope.mol, state.plane, scope.frames, set(moved)) + broken(scope, state.plane, moved)
-        if m.kind == 'embed':
-            least[m.pivot] = min(least.get(m.pivot, ct), ct)
-        out.append((add(state.score, delta(scope, state.plane, moved)), m, state, moved, ct))
-    return [t for t in out if t[1].kind != 'embed' or t[4] == least[t[1].pivot]]
-
-
-def _rank(ct, score):
-    """States compare by broken cis/trans units first, then by score."""
-    return ct, key(score)
-
-
-def _keep(scope, succ, beam):
-    """The `BEAM` best distinct successors as states."""
-    order = {id(s): k for k, s in enumerate(beam)}
-    succ.sort(key=lambda t: (_rank(t[4], t[0]), order[id(t[2])], move_key(scope, t[1])))
-    out, seen = [], set()
-    for score, m, s, moved, ct in succ:
-        plane = {**s.plane, **moved}
-        h = _hash(scope, plane)
-        if h in seen:
-            continue
-        seen.add(h)
-        drawn, redrawn = s.drawn, s.redrawn
-        if m.kind == 'embed':
-            if drawn[m.pivot] >= 0:
-                redrawn = redrawn | {m.pivot}
-            drawn = drawn[:m.pivot] + (m.other,) + drawn[m.pivot + 1:]
-        out.append(State(plane, score, ct, drawn, redrawn, s.moves + (m,)))
-        if len(out) == BEAM:
-            break
-    return out
-
-
-def search(scope, blocks, root, plane, stats=None):
-    """The best `State` reached from `plane`; `stats` collects `moves`, `candidates` per step and `budget`."""
-    drawings = [variants(scope, b) for b in blocks]
-    ct = _ct_broken(scope.mol, plane, scope.frames, set(plane))
-    beam = [State(dict(plane), full(scope, plane), ct, (-1,) * len(blocks), frozenset(), ())]
-    cap = 2 * len(blocks) + STEPS
-    counts = []
-    for i, block in enumerate(blocks):
-        moves = [Move('embed', i, j, 0., frozenset()) for j in range(len(drawings[i]))]
-        succ = [t for s in beam for t in _successors(scope, s, moves, blocks, drawings, root)]
-        if succ:
-            counts.append(len(succ))
-            beam = _keep(scope, succ, beam)
-    best = min(beam, key=lambda s: _rank(s.ct, s.score))
-    budget = False
-    while True:
-        if len(best.moves) >= cap:
-            budget = True
-            break
-        succ = []
-        for s in beam:
-            front = frontier(scope, s.plane)
-            if not front:
-                continue
-            moves = candidates(scope, s.plane, front)
-            for i, block in enumerate(blocks):
-                if s.drawn[i] >= 0 and i not in s.redrawn and block[0] & front:
-                    moves += [Move('embed', i, j, 0., frozenset()) for j in range(len(drawings[i])) if j != s.drawn[i]]
-            gen = _successors(scope, s, moves, blocks, drawings, root)
-            if not any(_rank(t[4], t[0]) < _rank(s.ct, s.score) for t in gen):
-                gen += _successors(scope, s, candidates(scope, s.plane, front, violate=True), blocks, drawings, root)
-            succ += gen
-        if not succ:
-            break
-        counts.append(len(succ))
-        top = _keep(scope, succ, beam)
-        if _rank(top[0].ct, top[0].score) >= _rank(best.ct, best.score):
-            break
-        beam, best = top, top[0]
-    if stats is not None:
-        stats.update(atoms=len(scope.atoms), systems=len(blocks), moves=len(best.moves), candidates=counts,
-                     budget=budget, undrawn=sum(not d for d in drawings))
-    return best
-
-
-def controller_layout(mol, log=None, stats=None, choose=None):
+def controller_layout(mol, log=None, stats=None, *, choose):
     """`{atom: (x, y)}` for every atom of `mol`, mean bond near `L`; `stats`, a list, gets one dict per component.
-    With `choose`, each component is driven greedily through an `Env` by `choose(env, steps)` instead of the beam; a
-    chooser whose `everywhere` attribute is true is offered edits on every atom, and one whose `primitive` attribute is
-    true drives a `primitive.PrimitiveEnv` from the tree embedding, with no post-step."""
+    The callback `choose(env, steps)` drives each component through an `Env`. Set `choose.everywhere` to offer edits
+    on every atom or `choose.primitive` to use `PrimitiveEnv` without relaxation or reorientation."""
     if not len(mol):
         return {}
     rank = mol.canonical_order()
@@ -186,15 +66,10 @@ def controller_layout(mol, log=None, stats=None, choose=None):
             if stats is not None:
                 stats.append(st)
             continue
-        if choose is None:
-            tree = tree_embedding(Scope(mol, c, rank, []))
-            scope = Scope(mol, c, rank, tree.closures)
-            pts = dict(search(scope, own, tree.root, tree.plane, st).plane)
-        else:
-            env = drive(Env(mol, c, rank, own, everywhere=getattr(choose, 'everywhere', False)), choose)
-            scope, pts = env.scope, dict(env.plane)
-            st.update(atoms=len(c), systems=len(own), moves=env.steps, budget=env.steps >= env.cap,
-                      candidates=[], undrawn=sum(d == -2 for d in env.drawn))
+        env = drive(Env(mol, c, rank, own, everywhere=getattr(choose, 'everywhere', False)), choose)
+        scope, pts = env.scope, dict(env.plane)
+        st.update(atoms=len(c), systems=len(own), moves=env.steps, budget=env.steps >= env.cap,
+                  candidates=[], undrawn=sum(d == -2 for d in env.drawn))
         rings = [r for _, rs in own for r in rs]
         regularize(mol, pts, rings, rank)
         wheels(mol, pts, rings, rank)

@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 #
-#  Copyright 2019-2026 Ramil Nugmanov <nougmanoff@protonmail.com>
+#  Copyright 2019-2027 Ramil Nugmanov <nougmanoff@protonmail.com>
 #  Copyright 2019, 2020 Dinar Batyrshin <batyrshin-dinar@mail.ru>
 #  This file is part of chython.
 #
@@ -602,20 +602,6 @@ def rescale2d(mol) -> bool:
         _store_plane(mol, plane)
         return True
     return False
-
-
-def _fix_plane_mean(mol, shift_x: float, shift_y=0., component=None) -> float:
-    plane = _stored_plane(mol)
-    max_x = _shift_plane_mean(mol, plane, shift_x, shift_y, component)
-    _store_plane(mol, plane)
-    return max_x
-
-
-def _fix_plane_min(mol, shift_x: float, shift_y=0., component=None) -> float:
-    plane = _stored_plane(mol)
-    max_x = _shift_plane_min(mol, plane, shift_x, shift_y, component)
-    _store_plane(mol, plane)
-    return max_x
 
 
 def _deferred_hydrogens(mol, bonds):
