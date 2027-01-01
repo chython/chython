@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 #
-#  Copyright 2026 Ramil Nugmanov <nougmanoff@protonmail.com>
+#  Copyright 2026, 2027 Ramil Nugmanov <nougmanoff@protonmail.com>
 #  This file is part of chython.
 #
 #  chython is free software; you can redistribute it and/or modify
@@ -63,9 +63,11 @@ class StatedChannels(NamedTuple):
     ``MRV_IMPLICIT_H`` data S-group and an ``.mrv`` with ``hydrogenCount``.  `count` states a count
     outright; `valence` states a total valence and is ``None`` for a dialect with no such channel
     (CML), which tells the reader not to offer it.
+    ``prefer_explicit_valence`` gives a valid stated valence priority over derivation in KET.
     """
     count: str
     valence: str | None
+    prefer_explicit_valence: bool = False
 
 
 #: The molfile family's channels, and the default: `Ctab` is the molfile intermediate before it is
@@ -377,6 +379,12 @@ def calc_implicit(mol, stated=None, valences=None, channels=MOLFILE_CHANNELS):
                                      f'atom {sid}: stated hydrogen count {given} out of range, recomputed',
                                      REPAIRED))
             else:
+                counts[sid] = given
+                continue
+
+        if channels.prefer_explicit_valence and valence is not None:
+            given = implicit_from_valence(mol, sid, valence)
+            if given is not None:
                 counts[sid] = given
                 continue
 

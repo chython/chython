@@ -25,6 +25,8 @@ MDL molfile        ``mol``         --                                     --
 MDL RXN            ``rxn``         --                                     --
 ChemDraw CDX       ``cdx``         --                                     --
 ChemDraw CDXML     ``cdxml``       --                                     --
+ChemAxon CXON      ``cxon``        ``read_cxon``                          ``write_cxon``
+Ketcher KET        ``ket``         ``read_ket``                           ``write_ket``
 HELM               ``helm``        --                                     --
 BILN               ``biln``        --                                     --
 MRV                ``mrv``         ``read_mrv``                           ``write_mrv``
@@ -646,6 +648,96 @@ subclasses of ``XmlError``.
     with open('structures.mrv', 'w') as fh:
         fh.write(mrv_string)
     assert read_mrv('structures.mrv') == [mol]
+
+
+ChemAxon CXON and Ketcher KET
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+``cxon(data)`` and ``ket(data)`` write JSON text from a molecule or reaction. Both also read JSON
+text, bytes, a decoded ``dict``, a ``pathlib.Path``, or an open text or binary stream. Use
+``read_cxon``, ``read_ket``, ``write_cxon`` or ``write_ket`` to state the direction explicitly.
+Writers accept ``indent=`` for pretty printing, and readers accept ``ignore_stereo=True`` to skip
+stereo perception.
+
+CXON returns a single container for a one-record document and a list for an empty or multi-record
+document. Pass a list or tuple of molecules and reactions to write a multi-record CXON document.
+A KET sketch without an arrow reads as one molecule with possibly disconnected components.
+A single-arrow KET sketch reads as a reaction whose participants are assigned by their positions
+relative to the arrow.
+
+Both formats carry atom maps, isotopes, charges, radicals, implicit hydrogen counts, coordinates
+and stereo drawn with wedges or double-bond geometry. Call ``clean2d()`` before export when the
+structure needs a drawing to express its stereo. KET export arranges the reaction participants
+around an arrow and leaves the source coordinates intact.
+
+CXON accepts explicit structures. Unsupported features and multi-arrow KET reactions raise
+``UnsupportedStructureJson``. Invalid documents raise ``MalformedStructureJson``. When converting
+to or from molecule and reaction containers, omissions such as S-groups are reported through
+``log=``. Both exception types inherit from ``StructureJsonError``.
+
+.. testcode::
+
+    from chython import cxon, ket, smiles
+
+    molecule = smiles('C[C@H](O)F')
+    molecule.clean2d()
+    cxon_text = cxon(molecule, indent=2)
+    assert cxon(cxon_text) == molecule
+
+    reaction = smiles('[CH3:1]Br>O>[CH3:1]O')
+    reaction.clean2d()
+    assert ket(ket(reaction)) == reaction
+
+Ketcher queries and R-groups
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+``read_ket`` returns a ``KetDocument`` when a sketch contains query atoms, query bonds, hydrogen
+bonds, or R-group definitions or attachments. ``write_ket(document)`` exports the original JSON
+fields, including custom SMARTS, fragment alternatives, attachment points and R-group logic. ``document.data``
+returns a copy of the decoded JSON and ``document.r_groups`` returns the R-group definitions
+in canvas order. Use ``read_ket(source, as_document=True)`` to retain the complete sketch for any
+supported input. Fields that KET also uses for explicit structures, such as ``implicitHCount`` and
+``explicitValence``, do not on their own select document mode.
+
+Use ``document.as_query()`` to compile a supported drawing into a ``QueryContainer``. It handles
+included and excluded atom lists, the A/Q/M/X labels and their hydrogen-inclusive forms, bond
+alternatives, ring and chain bonds, substitution counts including “as drawn,” and KET
+``hCount`` constraints. It also accepts simple custom atom and bond SMARTS, including
+``[N;!H0]`` and ``-,=;!@``. The query preserves the drawn bond orders, and an atom constraint
+that allows hydrogen can match a hydrogen atom present in the target graph. For a single-arrow
+reaction, ``as_query()`` returns a ``KetReactionQuery`` with ``reactants``, ``agents``, and
+``products`` tuples of queries. Atom maps and fragments drawn without plus signs are retained.
+
+Advanced constraints such as exact implicit hydrogen counts, connectivity, positive ring bond
+counts, and Markush alternatives remain in the document. Attempting to compile any constraint
+the native matcher cannot express raises ``UnsupportedStructureJson``. Indigo's
+``loadQueryMolecule()`` accepts the exported KET for constraints such as exact ``implicitHCount``.
+
+Bare and singly numbered Ketcher R labels read as R markers. For a document with R-group
+definitions, ``document.scaffold(log=records)`` builds the canvas as an explicit structure and
+logs the definitions and attachment information omitted from that structure. A site referencing
+multiple groups becomes an unnumbered R marker in the scaffold. A canvas containing query atoms
+or bonds raises ``UnsupportedStructureJson`` when converted to a scaffold.
+
+.. testcode::
+
+    from json import loads
+    from chython import read_ket, smiles, write_ket
+
+    drawing = {
+        'root': {'nodes': [{'$ref': 'mol0'}]},
+        'mol0': {
+            'type': 'molecule',
+            'atoms': [{'type': 'atom-list', 'elements': ['N', 'O']}, {'label': 'C'}],
+            'bonds': [{'type': 5, 'atoms': [0, 1]}],
+        },
+    }
+    document = read_ket(drawing)
+    query = document.as_query()
+    assert query <= smiles('C=O')
+    assert query <= smiles('CN')
+    assert not query <= smiles('CS')
+    assert loads(write_ket(document)) == drawing
 
 
 CDX and CDXML

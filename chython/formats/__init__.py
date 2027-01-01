@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 #
-#  Copyright 2026 Ramil Nugmanov <nougmanoff@protonmail.com>
+#  Copyright 2026, 2027 Ramil Nugmanov <nougmanoff@protonmail.com>
 #  This file is part of chython.
 #
 #  chython is free software; you can redistribute it and/or modify
@@ -16,8 +16,8 @@
 #  You should have received a copy of the GNU Lesser General Public License
 #  along with this program; if not, see <https://www.gnu.org/licenses/>.
 #
-"""File formats: MDL V2000/V3000 with SDF and RDfile framing, ChemDraw CDX and CDXML, Tripos MOL2, XYZ,
-PDBx/mmCIF, legacy PDB and the XML family.  Strings -- SMILES, SMARTS, InChI, names -- are not files and live elsewhere.
+"""File formats: MDL V2000/V3000 with SDF and RDfile framing, ChemDraw CDX and CDXML, CXON and KET,
+Tripos MOL2, XYZ, PDBx/mmCIF, legacy PDB and the XML family. SMILES, SMARTS, InChI and names live in core or interop.
 A reader returns what the file said and normalises nothing; a writer neither repairs nor mutates its
 argument; an unparsable record is stored with its error (``SDFRead.failed``) rather than raised past.
 Unmodelled constructs round-trip, stored on the container so a molecule-only consumer cannot lose them.
@@ -27,6 +27,8 @@ from .cdx import CdxError, MalformedCdx, UnsupportedCdx, cdx, cdxml
 from .ctfile import (ERDFWrite, ESDFWrite, FIELDDISP_TAIL, FailedRecord, RDFRead, RDFWrite, SDFRead,
                      SDFWrite, SGroup, SGroupStore, STEREOLABEL, add_data_sgroup, data_sgroups, mol,
                      promote_stereo_labels, rxn, stereo_labels)
+from .json import (KetDocument, KetReactionQuery, MalformedStructureJson, StructureJsonError, UnsupportedStructureJson,
+                   cxon, ket, read_cxon, read_ket, write_cxon, write_ket)
 from .mol2 import Mol2ParseError, mol2, mol2_mol, read_mol2
 from .xml import (ForbiddenXml, MalformedXml, UnsupportedXml, XmlError, cml, mrv, read_cml, read_mrv,
                   read_xml, write_cml, write_mrv)
@@ -63,6 +65,9 @@ _set_sgroup_fns(add_data_sgroup=add_data_sgroup, data_sgroups=data_sgroups,
 __all__ = ['SDFRead', 'SDFWrite', 'ESDFWrite', 'RDFRead', 'RDFWrite', 'ERDFWrite',
            'FailedRecord', 'mol', 'rxn',
            'cdx', 'cdxml', 'CdxError', 'MalformedCdx', 'UnsupportedCdx',
+           'cxon', 'ket', 'read_cxon', 'read_ket', 'write_cxon', 'write_ket',
+           'KetDocument', 'KetReactionQuery',
+           'StructureJsonError', 'MalformedStructureJson', 'UnsupportedStructureJson',
            'SGroup', 'SGroupStore', 'add_data_sgroup', 'data_sgroups', 'FIELDDISP_TAIL',
            'STEREOLABEL', 'stereo_labels', 'promote_stereo_labels',
            # `mol2` shadows its own module inside this package, as `xyz` already does: the facade is the

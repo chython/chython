@@ -19,6 +19,7 @@ Library for processing molecules and reactions in a Python way.
 **File formats**
 
 - Read and write MDL RDF/RXN and SDF/MOL (V2000 and V3000, including atom parity and enhanced stereo), Marvin MRV, CML, ChemDraw CDX and CDXML, SMILES, and InChI with InChIKey (InChI Trust library)
+- Read and write ChemAxon CXON and Ketcher KET JSON, including Ketcher query and R-group drawings
 - Read and write HELM and BILN biopolymer notations, canonical on write, against the Pistoia HELMCoreLibrary or a monomer library you attach
 - Read SMARTS and SMIRKS, Tripos MOL2, PDBx/mmCIF, legacy PDB, and XYZ
 - Read IUPAC names with OPSIN and generate them with Openclatura, NISPO, or Orthonym

@@ -15,7 +15,7 @@ The integration pages list the dependencies for third-party tools.
 **Key capabilities:**
 
 - Read and write SMILES, InChI, MDL MOL/SDF/RXN/RDF in both V2000 and V3000,
-  CML, Marvin MRV, and ChemDraw CDX/CDXML
+  CML, Marvin MRV and CXON, Ketcher KET, and ChemDraw CDX/CDXML
 - Read SMARTS, SMIRKS and Tripos MOL2
 - Read coordinate records from PDBx/mmCIF, legacy PDB, and XYZ. Build molecules explicitly, with
   separate passes for inferring missing connectivity or bond orders. See :doc:`io`.
