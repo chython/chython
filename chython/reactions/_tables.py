@@ -18,13 +18,12 @@
 #
 """Read the reaction corpus out of `tables/` and compose it into `ReactionTemplate`s.
 
-`chemistry/_tables.py`'s conventions: TSV in `tables/`, a NamedTuple per row, a module-level cache, an
-accessor, nothing loaded at import, rule ids qualified by their table (`reactions:13`).  A reaction row
-names `functional.tsv` groups rather than repeating them.  This is the knowledge half of the package
-and may not import the enumerators beside it.
+Like `chemistry/_tables.py`, this module uses TSVs in `tables/`, a NamedTuple per row, cached accessors
+that load on first use, and rule ids qualified by their table (`reactions:13`).  A reaction row names
+its `functional.tsv` groups.  The table loader is independent of the enumerators beside it.
 """
 import re
-from functools import lru_cache
+from functools import cache
 from importlib.resources import files
 from itertools import product as cartesian
 from typing import NamedTuple
@@ -179,22 +178,6 @@ class RetroTemplate(NamedTuple):
 #: The map number every `roles.tsv` row gives its cap, so the enumerator finds the marker by number
 #: instead of scanning the product for an R -- an input that already carries one stays distinguishable.
 ROLE_CAP = 20
-
-_FUNCTIONAL_CACHE: dict[str, FunctionalGroup] = {}
-
-#: The composed corpus grouped by reaction name, or `None` before anything asked for it.
-_RULES_CACHE: dict[str, tuple[ReactionRule, ...]] | None = None
-
-#: `protective.tsv` composed and sorted, keyed by name, or `None`.  Separate from `_RULES_CACHE` so a
-#: process that only deprotects does not compile the reaction corpus.
-_PROTECTIVE_CACHE: dict[str, ProtectiveGroup] | None = None
-
-#: `roles.tsv` composed and grouped by role name, or `None` before anything asked for it.
-_ROLES_CACHE: dict[str, tuple[Role, ...]] | None = None
-
-#: `reactions.tsv` composed backwards, keyed by rule id, or `None`.  Separate from `_RULES_CACHE` so
-#: `react()` never pays for it.
-_RETRO_CACHE: dict[str, tuple[RetroTemplate, ...]] | None = None
 
 
 def read_table(name: str) -> list[dict[str, str]]:
@@ -517,11 +500,9 @@ def compose_retro(groups: tuple[str, ...], product: str) -> tuple[tuple[str, tup
     return tuple(out)
 
 
+@cache
 def retro_templates() -> dict[str, tuple[RetroTemplate, ...]]:
     """Every row of `reactions.tsv` composed backwards, keyed by rule id, on first use."""
-    global _RETRO_CACHE
-    if _RETRO_CACHE is not None:
-        return _RETRO_CACHE
     out = {}
     for family in reaction_rules().values():
         for rule in family:
@@ -531,7 +512,6 @@ def retro_templates() -> dict[str, tuple[RetroTemplate, ...]]:
                 raise ValueError(f'{rule.id} ({rule.name}): {e}') from e
             out[rule.id] = tuple(RetroTemplate(_read(smirks, rule.id, rule.name), smirks, hydrogens)
                                  for smirks, hydrogens in composed)
-    _RETRO_CACHE = out
     return out
 
 
@@ -547,6 +527,7 @@ def _parse_site(cell: str, query: QueryContainer, row_id: str) -> tuple[str, int
     return prefix, atoms[0]
 
 
+@cache
 def functional_rules() -> dict[str, FunctionalGroup]:
     """Every row of `functional.tsv` by name, compiled on first use.
 
@@ -555,25 +536,24 @@ def functional_rules() -> dict[str, FunctionalGroup]:
     TWO QUESTIONS: this reads the rows, `functional_groups(molecule)` asks a molecule which of them
     it carries.
     """
-    if not _FUNCTIONAL_CACHE:
-        for row in read_table('functional.tsv'):
-            name = row['name']
-            if name in _FUNCTIONAL_CACHE:
-                raise ValueError(f'functional.tsv: {name!r} is defined twice')
-            row_id = 'functional:%s' % row['id']
-            try:
-                query = read_smarts(row['smarts'])
-            except Exception as e:
-                raise ValueError(f'{row_id}: {row["smarts"]!r} does not read as SMARTS: {e}') from e
-            _FUNCTIONAL_CACHE[name] = FunctionalGroup(row_id, name, row['smarts'], query,
-                                                      row['example'],
-                                                      tuple(filter(None, row['decoys'].split(','))),
-                                                      row['description'],
-                                                      tuple(filter(None, row['precursor'].split(','))),
-                                                      _parse_site(row['site'], query, row_id))
-    return _FUNCTIONAL_CACHE
+    groups = {}
+    for row in read_table('functional.tsv'):
+        name = row['name']
+        if name in groups:
+            raise ValueError(f'functional.tsv: {name!r} is defined twice')
+        row_id = 'functional:%s' % row['id']
+        try:
+            query = read_smarts(row['smarts'])
+        except Exception as e:
+            raise ValueError(f'{row_id}: {row["smarts"]!r} does not read as SMARTS: {e}') from e
+        groups[name] = FunctionalGroup(row_id, name, row['smarts'], query, row['example'],
+                                       tuple(filter(None, row['decoys'].split(','))), row['description'],
+                                       tuple(filter(None, row['precursor'].split(','))),
+                                       _parse_site(row['site'], query, row_id))
+    return groups
 
 
+@cache
 def reaction_rules() -> dict[str, tuple[ReactionRule, ...]]:
     """The whole corpus -- every row of `reactions.tsv` -- composed and cached, GROUPED BY NAME.
 
@@ -588,9 +568,6 @@ def reaction_rules() -> dict[str, tuple[ReactionRule, ...]]:
     table in the order it was written.  Caching is what keeps composition free: one lex per row per
     process, rather than a SMARTS lex inside `react()`'s loop.
     """
-    global _RULES_CACHE
-    if _RULES_CACHE is not None:
-        return _RULES_CACHE
     out = []
     for row in read_table('reactions.tsv'):
         row_id = 'reactions:%s' % row['id']
@@ -614,8 +591,7 @@ def reaction_rules() -> dict[str, tuple[ReactionRule, ...]]:
     grouped: dict[str, list[ReactionRule]] = {}
     for rule in out:
         grouped.setdefault(rule.name, []).append(rule)
-    _RULES_CACHE = {name: tuple(family) for name, family in grouped.items()}
-    return _RULES_CACHE
+    return {name: tuple(family) for name, family in grouped.items()}
 
 
 #: The elements a `protects` value is allowed to unmask, checked against the atoms each row keeps.
@@ -673,7 +649,7 @@ class MetabolismRule(NamedTuple):
     reference: str
 
 
-@lru_cache(maxsize=1)
+@cache
 def metabolism_rules() -> tuple[MetabolismRule, ...]:
     """Compile the public transformation corpus in file order."""
     rules = {}
@@ -707,13 +683,13 @@ def metabolism_rules() -> tuple[MetabolismRule, ...]:
     return tuple(rules.values())
 
 
-@lru_cache(maxsize=1)
+@cache
 def metabolism_catalogue() -> tuple[MetabolismRuleInfo, ...]:
     """Return the id, family, phase, category and public reference of each metabolism rule."""
     return tuple(MetabolismRuleInfo(r.id, r.family, r.phase, r.category, r.reference) for r in metabolism_rules())
 
 
-@lru_cache(maxsize=1)
+@cache
 def _metabolism_evidence() -> tuple[MetabolismEvidence, ...]:
     rule_ids = {rule.id for rule in metabolism_catalogue()}
     taxa = {}
@@ -748,6 +724,7 @@ def metabolism_evidence(*, rule_id: str | None = None, taxon_id: int | None = No
                  and (taxon_id is None or record.taxon_id == taxon_id))
 
 
+@cache
 def protective_rules() -> dict[str, ProtectiveGroup]:
     """Every row of `protective.tsv`, composed and cached, BY NAME, MOST SPECIFIC FIRST.
 
@@ -763,9 +740,6 @@ def protective_rules() -> dict[str, ProtectiveGroup]:
     makes that safe is that overlap is resolved by CLAIM (`_enumerate._claims`): the sort decides who is
     asked first, the claim decides who wins.
     """
-    global _PROTECTIVE_CACHE
-    if _PROTECTIVE_CACHE is not None:
-        return _PROTECTIVE_CACHE
     out = []
     seen = set()
     for row in read_table('protective.tsv'):
@@ -793,8 +767,7 @@ def protective_rules() -> dict[str, ProtectiveGroup]:
                                    row['role'] == 'leaving'))
     # `sorted` is stable, so table order IS the tiebreak and no row needs to carry its own index; dict
     # insertion order then carries the sort, which is why `.values()` needs no re-sorting.
-    _PROTECTIVE_CACHE = {rule.name: rule for rule in sorted(out, key=lambda rule: -rule.size)}
-    return _PROTECTIVE_CACHE
+    return {rule.name: rule for rule in sorted(out, key=lambda rule: -rule.size)}
 
 
 _PROTECTIVE_ROLES = frozenset(('', 'leaving'))
@@ -850,15 +823,13 @@ def _keep_at_the_site(template: ReactionTemplate, row_id: str) -> None:
                          f'keeps what it cut.')
 
 
+@cache
 def roles() -> dict[str, tuple[Role, ...]]:
     """Every row of `roles.tsv`, grouped by role name, composed on first use.
 
     Grouped rather than flat because a role IS the unit a caller selects:
     `sticky_fragments('aryl_halide')` wants all three halides at once.
     """
-    global _ROLES_CACHE
-    if _ROLES_CACHE is not None:
-        return _ROLES_CACHE
     known = functional_rules()
     out: dict[str, list[Role]] = {}
     for row in read_table('roles.tsv'):
@@ -873,5 +844,4 @@ def roles() -> dict[str, tuple[Role, ...]]:
         out.setdefault(row['name'], []).append(
             Role(row_id, row['name'], row['group'], row['product'], template,
                  row['example'], tuple(filter(None, row['decoys'].split(','))), row['description']))
-    _ROLES_CACHE = {name: tuple(rows) for name, rows in out.items()}
-    return _ROLES_CACHE
+    return {name: tuple(rows) for name, rows in out.items()}

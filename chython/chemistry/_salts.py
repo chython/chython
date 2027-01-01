@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 #
-#  Copyright 2026 Ramil Nugmanov <nougmanoff@protonmail.com>
+#  Copyright 2026, 2027 Ramil Nugmanov <nougmanoff@protonmail.com>
 #  This file is part of chython.
 #
 #  chython is free software; you can redistribute it and/or modify
@@ -22,7 +22,7 @@
 `decompose_salts` reports the assignment without changing the drawing or its log.
 """
 from collections.abc import Iterable, MutableSequence
-from functools import lru_cache
+from functools import cache, lru_cache
 from typing import NamedTuple
 from ._hydrogens import implicify_hydrogens
 from ._organometallics import _candidates as _organometallic_candidates
@@ -46,24 +46,17 @@ _CHARGE_MIN = -4
 #: table-qualified everywhere in this package, so the test is not a heuristic.
 _ID_MARK = ':'
 
-_SYMBOLS: dict[str, int] = {}
 
-
-def _atomic_number(symbol: str, label: str) -> int:
-    """`'Na'` -> 11, cached.
-
-    Through a throwaway container because `chython.core` exposes no symbol table.  If core ever grows
-    a public `atomic_number()`, this goes.
-    """
-    if symbol not in _SYMBOLS:
-        probe = MoleculeContainer()
-        try:
-            _SYMBOLS[symbol] = probe.element_of(probe.add_atom(symbol))
-        except ValueError:
-            raise ValueError(f'{label} item {symbol!r} is none of: a row id (those carry a '
-                             f'{_ID_MARK!r}, as in \'salts:water\'), a class '
-                             f'({", ".join(SALT_CLASSES)}), or an element symbol') from None
-    return _SYMBOLS[symbol]
+@cache
+def _atomic_number(symbol: str) -> int:
+    """Resolve an element symbol through the core, including indexed R groups."""
+    probe = MoleculeContainer()
+    try:
+        return probe.element_of(probe.add_atom(symbol))
+    except ValueError:
+        raise ValueError(f'keep item {symbol!r} is none of: a row id (those carry a '
+                         f'{_ID_MARK!r}, as in \'salts:water\'), a class '
+                         f'({", ".join(SALT_CLASSES)}), or an element symbol') from None
 
 
 class _Keep:
@@ -92,7 +85,7 @@ class _Keep:
                 elif item in SALT_CLASSES:
                     self.classes.add(item)
                 else:
-                    self.elements.add(_atomic_number(item, 'keep'))
+                    self.elements.add(_atomic_number(item))
             else:
                 raise TypeError(f'keep items are row ids, classes or element symbols, not '
                                 f'{type(item).__name__}')

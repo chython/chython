@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 #
-#  Copyright 2026 Ramil Nugmanov <nougmanoff@protonmail.com>
+#  Copyright 2026, 2027 Ramil Nugmanov <nougmanoff@protonmail.com>
 #  This file is part of chython.
 #
 #  chython is free software; you can redistribute it and/or modify
@@ -24,6 +24,7 @@ written down instead.  Knowledge only, applying nothing: the pass that consumes 
 what to do when a file and a template disagree.  Loading is lazy and cached.
 """
 from collections.abc import Mapping
+from functools import cache
 from types import MappingProxyType
 from typing import NamedTuple
 from ._tables import read_table
@@ -65,9 +66,6 @@ class ResidueTemplate(NamedTuple):
     bonds: tuple[tuple[str, str, int], ...]
     link_in: str | None
     link_out: str | None
-
-
-_RESIDUES_CACHE: dict[str, Mapping[str, ResidueTemplate]] = {}
 
 
 def normalize_atom_name(name: str, kind: str | None = None) -> str:
@@ -174,11 +172,10 @@ def _compile() -> Mapping[str, ResidueTemplate]:
     return out
 
 
+@cache
 def residue_templates() -> Mapping[str, ResidueTemplate]:
     """Every row of `tables/residues.tsv`, keyed by component id, loaded lazily on first use."""
-    if 'rows' not in _RESIDUES_CACHE:
-        _RESIDUES_CACHE['rows'] = MappingProxyType(_compile())
-    return _RESIDUES_CACHE['rows']
+    return MappingProxyType(_compile())
 
 
 def residue_template(name: str) -> ResidueTemplate | None:

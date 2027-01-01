@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 #
-#  Copyright 2026 Ramil Nugmanov <nougmanoff@protonmail.com>
+#  Copyright 2026, 2027 Ramil Nugmanov <nougmanoff@protonmail.com>
 #  This file is part of chython.
 #
 #  chython is free software; you can redistribute it and/or modify
@@ -25,6 +25,8 @@ file-handle question, answered by one rule -- no ``<``, no document.
 
 from io import BytesIO, StringIO
 from pathlib import Path
+from subprocess import run
+from sys import executable
 
 from pytest import mark, raises
 
@@ -328,11 +330,16 @@ def test_the_stdlib_backend_is_always_available():
 
 
 def test_the_backends_are_not_imported_at_import_time():
-    """The backend cache is built on first use: importing the optional dependency at import time
-    would make "no hard dependency" unmeasurable."""
-    from .. import _tree
-    assert isinstance(_tree._BACKEND_CACHE, dict)
-    assert _tree._backends() is _tree._BACKEND_CACHE  # built once, returned by identity
+    script = '''
+import sys
+from chython.formats.xml._tree import _backends
+
+assert _backends.cache_info().currsize == 0
+assert 'defusedxml' not in sys.modules
+assert _backends() is _backends()
+'''
+    result = run([executable, '-c', script], cwd=Path(__file__).resolve().parents[4], capture_output=True, text=True)
+    assert result.returncode == 0, result.stderr
 
 
 # namespace helpers

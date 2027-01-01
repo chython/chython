@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 #
-#  Copyright 2026 Ramil Nugmanov <nougmanoff@protonmail.com>
+#  Copyright 2026, 2027 Ramil Nugmanov <nougmanoff@protonmail.com>
 #  This file is part of chython.
 #
 #  chython is free software; you can redistribute it and/or modify
@@ -27,6 +27,8 @@ returned container's `.log`, an export's to the caller's optional `log` list -- 
 A reaction converts as a `rdChemReactions.ChemicalReaction`, the one RDKit object that holds three
 sides and their atom-atom mapping at once, so `map_number` survives a round trip through it.
 """
+from functools import cache
+
 from ..core import (H_IMPLICIT_MAX, INFO, LOST, LogRecord, MoleculeContainer as V3Molecule,
                     ReactionContainer as V3Reaction, STEREO_ABS, STEREO_AND, STEREO_OR,
                     SU_CIS_TRANS, SU_TETRA)
@@ -39,29 +41,24 @@ from ._stereo import cis_trans_frame, kind_name, set_parity_by_probe
 _MAIN_GROUP = frozenset({1, 2, 5, 6, 7, 8, 9, 10, 14, 15, 16, 17, 18,
                          32, 33, 34, 35, 36, 51, 52, 53, 54})
 
-# Order 8 is chython's "unspecified or dative"; DATIVE is the closest RDKit type surviving a round trip.
-_ORDERS = None  # built on first use, since naming a BondType means importing RDKit
 
-
+@cache
 def _order_tables():
     """The two bond-order tables, built once, on the first conversion.
 
     Lazy because a module-level dict keyed by `BondType` would import RDKit at import time, which
     the dispatch test forbids.
     """
-    global _ORDERS
-    if _ORDERS is None:
-        from rdkit.Chem import BondType
+    from rdkit.Chem import BondType
 
-        out = {1: BondType.SINGLE, 2: BondType.DOUBLE, 3: BondType.TRIPLE, 4: BondType.AROMATIC,
-               8: BondType.DATIVE}
-        # Every RDKit type chython can read, and only those.  Anything else is reported and stored as
-        # order 8, not as a single bond, which would be a statement the source never made.
-        back = {BondType.SINGLE: 1, BondType.DOUBLE: 2, BondType.TRIPLE: 3, BondType.AROMATIC: 4,
-                BondType.ZERO: 8, BondType.UNSPECIFIED: 8, BondType.DATIVE: 8,
-                BondType.DATIVEONE: 8, BondType.DATIVEL: 8, BondType.DATIVER: 8}
-        _ORDERS = (out, back)
-    return _ORDERS
+    # DATIVE is the closest RDKit type to Chython's order 8 for "unspecified or dative".
+    out = {1: BondType.SINGLE, 2: BondType.DOUBLE, 3: BondType.TRIPLE, 4: BondType.AROMATIC,
+           8: BondType.DATIVE}
+    # Unrecognized RDKit bond types are reported and stored as order 8.
+    back = {BondType.SINGLE: 1, BondType.DOUBLE: 2, BondType.TRIPLE: 3, BondType.AROMATIC: 4,
+            BondType.ZERO: 8, BondType.UNSPECIFIED: 8, BondType.DATIVE: 8,
+            BondType.DATIVEONE: 8, BondType.DATIVEL: 8, BondType.DATIVER: 8}
+    return out, back
 
 
 def _note(log, line, severity=INFO, *, rule='rdkit:note', atoms=()):

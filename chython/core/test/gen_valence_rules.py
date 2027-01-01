@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 #
-#  Copyright 2026 Ramil Nugmanov <nougmanoff@protonmail.com>
+#  Copyright 2026, 2027 Ramil Nugmanov <nougmanoff@protonmail.com>
 #  This file is part of chython.
 #
 #  chython is free software; you can redistribute it and/or modify
@@ -72,6 +72,7 @@ from __future__ import annotations
 import pathlib
 import sys
 from collections import Counter, defaultdict
+from functools import cache
 
 
 # The scan order's field order and the key packing are DEFINED in _valence.pxi (VAL_KEY_*).
@@ -194,6 +195,7 @@ class Rule:
                 str(self.h), format_env(self.env), self.provenance)
 
 
+@cache
 def symbols():
     """Atomic number -> symbol, from the core's own table.
 
@@ -205,24 +207,20 @@ def symbols():
     return {z: table[z] for z in range(1, len(table))}
 
 
-_SYMBOLS = None
-_NUMBERS = None
+@cache
+def _numbers_by_symbol():
+    return {s: z for z, s in symbols().items()}
 
 
 def symbol(z):
-    global _SYMBOLS
-    if _SYMBOLS is None:
-        _SYMBOLS = symbols()
-    return _SYMBOLS[z]
+    return symbols()[z]
 
 
 def number(name):
-    global _NUMBERS
-    if _NUMBERS is None:
-        _NUMBERS = {s: z for z, s in symbols().items()}
-    if name not in _NUMBERS:
+    numbers = _numbers_by_symbol()
+    if name not in numbers:
         raise ValueError(f'unknown element symbol {name!r}')
-    return _NUMBERS[name]
+    return numbers[name]
 
 
 def format_env(env):

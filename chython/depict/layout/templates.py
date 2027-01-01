@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 #
-#  Copyright 2026 Ramil Nugmanov <nougmanoff@protonmail.com>
+#  Copyright 2026, 2027 Ramil Nugmanov <nougmanoff@protonmail.com>
 #  This file is part of chython.
 #
 #  chython is free software; you can redistribute it and/or modify
@@ -36,6 +36,7 @@ order, rank lowest is drawn. A handed template keeps its authored hand where the
 | strychnidine | handed: benzene on the left; benzene, lactam and cyclohexane regular on the honeycomb, the indoline a |
 | | hexagon short of its top, the pyrrolidine above, the N-C4-C5 bridge down the right, the oxepane below it |
 """
+from functools import cache
 from math import asin, atan2, cos, pi, radians, sin, sqrt
 from ...core import smiles
 
@@ -151,20 +152,20 @@ TEMPLATES = (
     ('twistane', 'C1CC2CC3C1CC2CC3', _TWISTANE, False),
     ('strychnidine', 'C1CN2CC3=CCOC4CCN5C6C4C3CC2C61C7=CC=CC=C75', _STRYCHNIDINE, True),
 )
-_CACHE = {}
 
 
+@cache
 def _skeletons():
     """`(adjacency, coordinates, handed)` per template, by atom count; parsed on first use."""
-    if not _CACHE:
-        for name, s, xy, hand in TEMPLATES:
-            mol = smiles(s)
-            order = list(mol)
-            idx = {x: i for i, x in enumerate(order)}
-            adj = [sorted(idx[y] for y in mol.neighbors_of(x)) for x in order]
-            assert len(adj) == len(xy), name
-            _CACHE.setdefault(len(adj), []).append((adj, xy, hand))
-    return _CACHE
+    skeletons = {}
+    for name, s, xy, hand in TEMPLATES:
+        mol = smiles(s)
+        order = list(mol)
+        idx = {x: i for i, x in enumerate(order)}
+        adj = [sorted(idx[y] for y in mol.neighbors_of(x)) for x in order]
+        assert len(adj) == len(xy), name
+        skeletons.setdefault(len(adj), []).append((adj, xy, hand))
+    return skeletons
 
 
 def template_block(mol, atoms, rings, rank):

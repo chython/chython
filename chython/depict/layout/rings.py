@@ -37,7 +37,7 @@
 
 Every choice is ordered by `rank`, the canonical position of an atom, so the embedding ignores atom order.
 """
-from functools import lru_cache
+from functools import cache
 from heapq import heappop, heappush
 from math import atan2, cos, degrees, fsum, hypot, pi, sin
 
@@ -171,7 +171,7 @@ def _cell_neighbours(c):
     return [add(c, add(DIRS[k], DIRS[(k + 1) % 6])) for k in range(6)]
 
 
-@lru_cache(maxsize=None)
+@cache
 def _polyhexes():
     """{perimeter: cells} for the roundest simply connected polyhex found of each even perimeter."""
     best = {}
@@ -260,7 +260,7 @@ def _angle(u, v):
     return abs((a + 180) % 360 - 180)
 
 
-@lru_cache(maxsize=None)
+@cache
 def _turn(u, v):
     """Cost of the angle between bonds `u` and `v` leaving one atom."""
     return abs(_angle(u, v) - 120) / 60 * TURN
@@ -299,7 +299,7 @@ STRETCH = 2 / (3 ** .5 - 1) / L     # least price per unit of length beyond a un
 EXACT = 4                           # moves left up to which `_bound` is exact rather than a length bound
 
 
-@lru_cache(maxsize=None)
+@cache
 def _least(r, d, u):
     """Least price and turn cost of exactly `r` moves summing to the step `d` after the move `u`, obstacles and the
     turn at the far end aside; inf when none does."""

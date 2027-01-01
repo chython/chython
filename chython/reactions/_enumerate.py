@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 #
-#  Copyright 2026 Ramil Nugmanov <nougmanoff@protonmail.com>
+#  Copyright 2026, 2027 Ramil Nugmanov <nougmanoff@protonmail.com>
 #  This file is part of chython.
 #
 #  chython is free software; you can redistribute it and/or modify
@@ -30,8 +30,10 @@ either nitrogen of `CC1=NNC=C1` and no table carries a second spelling for the o
 """
 from collections import Counter
 from collections.abc import Iterable, Iterator, Mapping, Sequence
+from functools import cache
 from itertools import chain, combinations, product as cartesian
 from re import compile as _regex
+from threading import Lock
 from time import monotonic
 from typing import NamedTuple
 from ._tables import (PROTECTS_ELEMENTS, ProtectiveGroup, ReactionRule,
@@ -259,22 +261,14 @@ def _selected(rules: Mapping[str, tuple[ReactionRule, ...]],
     return chain.from_iterable(rules.values())
 
 
-#: `{rule id: (its groups as a set, its groups as a multiset)}`.  The prefilter's left-hand side is a
-#: constant of the row while the right-hand side is the pool's, so an enumerator walking many pools over
-#: one corpus would otherwise rebuild every row's `Counter` once per pool.
-_NEEDS_CACHE: dict[str, tuple[frozenset, Counter]] = {}
-
-
-def _needs(rule: ReactionRule) -> tuple[frozenset, Counter]:
-    """`rule.groups` as a set and as a multiset, built once per row.
+@cache
+def _needs(groups: tuple[str, ...]) -> tuple[frozenset, Counter]:
+    """A rule's groups as a set and as a multiset.
 
     Two spellings of one requirement because the set settles most pools on its own: only a row whose
     groups are all present at all goes on to the subtraction that also counts them.
     """
-    needs = _NEEDS_CACHE.get(rule.id)
-    if needs is None:
-        needs = _NEEDS_CACHE[rule.id] = (frozenset(rule.groups), Counter(rule.groups))
-    return needs
+    return frozenset(groups), Counter(groups)
 
 
 def _fitting(molecules: Sequence[MoleculeContainer], rules: Mapping[str, tuple[ReactionRule, ...]],
@@ -298,7 +292,7 @@ def _fitting(molecules: Sequence[MoleculeContainer], rules: Mapping[str, tuple[R
     have = available.keys()
 
     for rule in _selected(rules, reaction):
-        wanted, counts = _needs(rule)
+        wanted, counts = _needs(rule.groups)
         if not wanted <= have or counts - available:
             continue
         if any(wanted.isdisjoint(groups) for groups in carried):
@@ -637,7 +631,6 @@ def _precursors(parts: Sequence[MoleculeContainer], where: Mapping[int, int],
 
 _SINGLE = frozenset({'-', '-;!@', '-;@', '-@', '-!@'})
 _HYBRIDIZATION = _regex(r'^z[1-6](,z[1-6])*$')
-_SCREENS: dict[tuple[str, str], dict[int, frozenset[int]]] = {}
 
 
 def _smirks_bonds(side: str) -> list[tuple[int, int, str]] | None:
@@ -677,7 +670,8 @@ def _smirks_bonds(side: str) -> list[tuple[int, int, str]] | None:
     return bonds
 
 
-def _screen(rule: ReactionRule, smirks: str) -> dict[int, frozenset[int]]:
+@cache
+def _screen(slot_groups: tuple[str, ...], smirks: str) -> dict[int, frozenset[int]]:
     """`{map number: hybridizations}` a reverse template's target atom must have for the forward row to
     accept the precursor: the slot group's `a`/`z` on a carbon the patch changes only single bonds at.
 
@@ -685,10 +679,6 @@ def _screen(rule: ReactionRule, smirks: str) -> dict[int, frozenset[int]]:
     and every `isomer_forms()` form's, since a mobile hydrogen moves between heteroatoms.  The patch is
     built only for an embedding the screen passes, and building is what a reverse match costs: the
     `[C:1]-[C:101]` query of every C-C coupling meets every C-C bond, sp3-sp3 included."""
-    key = (rule.id, smirks)
-    screen = _SCREENS.get(key)
-    if screen is not None:
-        return screen
     screen = {}
     left, _, right = smirks.partition('>>')
     sides = []
@@ -697,7 +687,6 @@ def _screen(rule: ReactionRule, smirks: str) -> dict[int, frozenset[int]]:
         numbers = [int(m.group(1)) if m else None
                    for m in (_regex(r':(\d+)$').search(body) for body in _regex(r'\[([^\]]*)\]').findall(text))]
         if bonds is None:
-            _SCREENS[key] = screen
             return screen
         sides.append((numbers, bonds))
     incident = []
@@ -712,9 +701,9 @@ def _screen(rule: ReactionRule, smirks: str) -> dict[int, frozenset[int]]:
     groups = _group_table()
     for n in set(sides[0][0]) - {None}:
         changed = incident[0].get(n, set()) ^ incident[1].get(n, set())
-        if any(symbol not in _SINGLE for _, symbol in changed) or n // 100 >= len(rule.groups):
+        if any(symbol not in _SINGLE for _, symbol in changed) or n // 100 >= len(slot_groups):
             continue
-        found = _regex(r'\[([^\]]*):%d\]' % (n % 100)).search(groups[rule.groups[n // 100]].smarts)
+        found = _regex(r'\[([^\]]*):%d\]' % (n % 100)).search(groups[slot_groups[n // 100]].smarts)
         if found is None:
             continue
         terms = found.group(1).split(';')
@@ -728,7 +717,6 @@ def _screen(rule: ReactionRule, smirks: str) -> dict[int, frozenset[int]]:
                 allowed &= {int(z[1]) for z in term.split(',')}
         if len(allowed) < 6:
             screen[n] = allowed
-    _SCREENS[key] = screen
     return screen
 
 
@@ -745,16 +733,11 @@ def _screened(template: ReactionTemplate, screen: Mapping[int, frozenset[int]], 
     return accept
 
 
-_CUTS: dict[str, tuple[tuple[tuple[int, int], ...], tuple[int, ...]]] = {}
-
-
+@cache
 def _cuts(smirks: str) -> tuple[tuple[tuple[int, int], ...], tuple[int, ...]]:
     """A reverse SMIRKS's target-side bonds it breaks or changes between numbered atoms, as map-number pairs,
     and the numbered atoms no such bond covers whose bond to an unnumbered atom changes -- a C-H the forward
     step makes, a C-Cl it installs: the disconnection, in the template's numbers."""
-    found = _CUTS.get(smirks)
-    if found is not None:
-        return found
     sides = []
     for text in smirks.split('>>'):
         bonds = _smirks_bonds(text) or []
@@ -784,9 +767,7 @@ def _cuts(smirks: str) -> tuple[tuple[tuple[int, int], ...], tuple[int, ...]]:
             if a in left and b in left:
                 pairs.add((a, b))
     atoms.difference_update(n for pair in pairs for n in pair)
-    found = tuple(sorted(pairs)), tuple(sorted(atoms))
-    _CUTS[smirks] = found
-    return found
+    return tuple(sorted(pairs)), tuple(sorted(atoms))
 
 
 def retro(molecule: MoleculeContainer, reaction: str | None = None,
@@ -855,7 +836,7 @@ def _retro(molecule: MoleculeContainer, reaction: str | None,
     orbit = None
     for rule in _selected(reaction_rules(), reaction):
         for retro_template in reverse[rule.id]:
-            accept = _screened(retro_template.template, _screen(rule, retro_template.smirks), hybridization)
+            accept = _screened(retro_template.template, _screen(rule.groups, retro_template.smirks), hybridization)
             for rxn, where in retro_template.template(target.molecule, automorphism_filter=False, report=True,
                                                       accept=accept):
                 # `>=`: a clock as coarse as Windows' 15.6 ms reads the deadline itself, and `timeout=0` does no work
@@ -963,17 +944,12 @@ def _revealed(molecule: MoleculeContainer, claim: _Claim) -> int | None:
     return None
 
 
-_SITES_CACHE: list | None = None
-
-
+@cache
 def _sites() -> list:
     """The groups of `functional.tsv` that name a site, largest first: `[(query, site atom, prefix)]`."""
-    global _SITES_CACHE
-    if _SITES_CACHE is None:
-        groups = [group for group in _group_table().values() if group.site is not None]
-        groups.sort(key=lambda group: -len(group.query))           # stable: table order breaks ties
-        _SITES_CACHE = [(group.query, group.site[1], group.site[0]) for group in groups]
-    return _SITES_CACHE
+    groups = [group for group in _group_table().values() if group.site is not None]
+    groups.sort(key=lambda group: -len(group.query))           # stable: table order breaks ties
+    return [(group.query, group.site[1], group.site[0]) for group in groups]
 
 
 #: The family a revealed atom belongs to when no functional group names its site.
@@ -1258,8 +1234,10 @@ def _bare_site(molecule: MoleculeContainer, claim: _Claim, claims) -> str | None
     return _site(patched, atom, claim.rule)
 
 
-_INPUT_SITES: dict = {}                 # id(input) -> (input, its claims, {claim: site}); the input held so
-_INPUT_SITES_MAX = 4                    # its id cannot be reused while the entry stands
+# Keep the input alive while its identity is a cache key. Its generation invalidates labels after an edit.
+_INPUT_SITES: dict[int, tuple[MoleculeContainer, int, list[_Claim], dict[_Claim, str | None]]] = {}
+_INPUT_SITES_MAX = 4
+_INPUT_SITES_LOCK = Lock()
 
 
 def _input_site(molecule: MoleculeContainer, claim: _Claim) -> str | None:
@@ -1272,14 +1250,18 @@ def _input_site(molecule: MoleculeContainer, claim: _Claim) -> str | None:
     ids = set(molecule.atom_numbers)
     if not set(claim.deleted) <= ids or _revealed(molecule, claim) not in ids:
         return None
-    entry = _INPUT_SITES.get(id(molecule))
-    if entry is None or entry[0] is not molecule:
-        if len(_INPUT_SITES) >= _INPUT_SITES_MAX:
-            _INPUT_SITES.pop(next(iter(_INPUT_SITES)))
-        entry = _INPUT_SITES[id(molecule)] = (molecule, _claims(molecule, protective_rules().values()), {})
-    sites = entry[2]
+    key = id(molecule)
+    generation = molecule.generation
+    entry = _INPUT_SITES.get(key)
+    if entry is None or entry[1] != generation:
+        entry = (molecule, generation, _claims(molecule, protective_rules().values()), {})
+        with _INPUT_SITES_LOCK:
+            if key not in _INPUT_SITES and len(_INPUT_SITES) >= _INPUT_SITES_MAX:
+                _INPUT_SITES.pop(next(iter(_INPUT_SITES)))
+            _INPUT_SITES[key] = entry
+    _, _, claims, sites = entry
     if claim not in sites:
-        sites[claim] = _bare_site(molecule, claim, entry[1])
+        sites[claim] = _bare_site(molecule, claim, claims)
     return sites[claim]
 
 

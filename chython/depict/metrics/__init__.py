@@ -21,7 +21,7 @@
 Loaded lazily into a per-family cache on first use, never at import.
 """
 from csv import reader
-from functools import lru_cache
+from functools import cache
 from importlib.resources import files
 from typing import NamedTuple
 
@@ -56,7 +56,7 @@ class Glyph(NamedTuple):
     ury: int
 
 
-@lru_cache(maxsize=None)
+@cache
 def font_metrics(family: str) -> dict[str, Glyph]:
     """`{character: Glyph}` for one family.  Cached; the TSV is read once per process.
 

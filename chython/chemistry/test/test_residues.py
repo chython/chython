@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 #
-#  Copyright 2026 Ramil Nugmanov <nougmanoff@protonmail.com>
+#  Copyright 2026, 2027 Ramil Nugmanov <nougmanoff@protonmail.com>
 #  This file is part of chython.
 #
 #  chython is free software; you can redistribute it and/or modify
@@ -472,11 +472,10 @@ def test_the_table_loads_lazily():
 
     In this one the cache is long since populated by the tests above.
     """
-    script = ('import chython.chemistry as c\n'
-              'from chython.chemistry import _residues\n'
-              'assert not _residues._RESIDUES_CACHE, _residues._RESIDUES_CACHE\n'
-              'assert _residues.residue_template("ALA") is not None\n'
-              'assert _residues._RESIDUES_CACHE\n')
+    script = ('from chython.chemistry import residue_template, residue_templates\n'
+              'assert residue_templates.cache_info().currsize == 0\n'
+              'assert residue_template("ALA") is not None\n'
+              'assert residue_templates.cache_info().currsize == 1\n')
     result = run([executable, '-c', script], capture_output=True, text=True,
                  cwd=str(Path(__file__).resolve().parents[3]))
     assert result.returncode == 0, result.stderr

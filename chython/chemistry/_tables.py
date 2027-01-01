@@ -23,7 +23,7 @@ may not import the passes beside them, which `test/test_dependency_direction.py`
 lexed by the core's `read_smarts`, the standardization tables through `compile_smarts` for its numbering.
 """
 from collections.abc import Sequence
-from functools import lru_cache
+from functools import cache
 from importlib.resources import files
 from typing import Any, NamedTuple
 from ._smarts import compile_smarts
@@ -75,7 +75,6 @@ class Rule(NamedTuple):
 
 
 _RADICAL = {'-': None, '0': False, '1': True}
-_RULES_CACHE: dict[str, tuple[Rule, ...]] = {}
 
 
 def read_table(name: str) -> list[dict[str, str]]:
@@ -203,18 +202,16 @@ def _compile(name: str) -> tuple[Rule, ...]:
     return tuple(rules)
 
 
+@cache
 def groups_rules() -> tuple[Rule, ...]:
     """The functional-group repairs in file order."""
-    if 'groups' not in _RULES_CACHE:
-        _RULES_CACHE['groups'] = _compile('standardize_groups.tsv')
-    return _RULES_CACHE['groups']
+    return _compile('standardize_groups.tsv')
 
 
+@cache
 def metals_rules() -> tuple[Rule, ...]:
     """The 19 metal-organic repairs, in file order."""
-    if 'metals' not in _RULES_CACHE:
-        _RULES_CACHE['metals'] = _compile('standardize_metals.tsv')
-    return _RULES_CACHE['metals']
+    return _compile('standardize_metals.tsv')
 
 
 def standardize_rules() -> tuple[Rule, ...]:
@@ -231,40 +228,32 @@ class HydrogenRepair(NamedTuple):
     description: str
 
 
-_HYDROGEN_CACHE: dict[str, tuple[HydrogenRepair, ...]] = {}
-
-
+@cache
 def hydrogen_repairs() -> tuple[HydrogenRepair, ...]:
     """Only explicitly mapped atoms can have their implicit count re-derived."""
-    if 'rows' not in _HYDROGEN_CACHE:
-        rows = []
-        for row in read_table('hydrogen_repairs.tsv'):
-            query, numbers, _ = compile_smarts(row['pattern'])
-            sites = tuple(numbers[i] for i in sorted(query.map_numbers().values()))
-            if not sites:
-                raise ValueError(f'{row["id"]}: no mapped hydrogen repair site')
-            rows.append(HydrogenRepair(row['id'], query, sites, row['description']))
-        _HYDROGEN_CACHE['rows'] = tuple(rows)
-    return _HYDROGEN_CACHE['rows']
+    rows = []
+    for row in read_table('hydrogen_repairs.tsv'):
+        query, numbers, _ = compile_smarts(row['pattern'])
+        sites = tuple(numbers[i] for i in sorted(query.map_numbers().values()))
+        if not sites:
+            raise ValueError(f'{row["id"]}: no mapped hydrogen repair site')
+        rows.append(HydrogenRepair(row['id'], query, sites, row['description']))
+    return tuple(rows)
 
 
 # --- pyrazolone_preferences.tsv ----------------------------------------------------------------- #
 
-_PYRAZOLONE_CACHE: dict[str, tuple[tuple[QueryContainer, tuple[int, ...]], ...]] = {}
-
-
+@cache
 def pyrazolone_preferences() -> tuple[tuple[QueryContainer, tuple[int, ...]], ...]:
     """Scaffold queries and the stable ids of their five mapped atoms, loaded on first use."""
-    if 'rows' not in _PYRAZOLONE_CACHE:
-        atom_maps = (1, 2, 3, 4, 5)
-        rows = []
-        for row in read_table('pyrazolone_preferences.tsv'):
-            query, numbers, _ = compile_smarts(row['pattern'])
-            if not set(atom_maps).issubset(query.map_numbers().values()):
-                raise ValueError(f'pyrazolone_preferences:{row["id"]}: pattern must map :1 through :5')
-            rows.append((query, tuple(numbers[n] for n in atom_maps)))
-        _PYRAZOLONE_CACHE['rows'] = tuple(rows)
-    return _PYRAZOLONE_CACHE['rows']
+    atom_maps = (1, 2, 3, 4, 5)
+    rows = []
+    for row in read_table('pyrazolone_preferences.tsv'):
+        query, numbers, _ = compile_smarts(row['pattern'])
+        if not set(atom_maps).issubset(query.map_numbers().values()):
+            raise ValueError(f'pyrazolone_preferences:{row["id"]}: pattern must map :1 through :5')
+        rows.append((query, tuple(numbers[n] for n in atom_maps)))
+    return tuple(rows)
 
 
 # --- resonance.tsv ------------------------------------------------------------------------------ #
@@ -289,10 +278,9 @@ class Endpoint(NamedTuple):
     comment: str
 
 
-_RESONANCE_CACHE: dict[str, object] = {}
-
-
-def _compile_resonance() -> tuple[Endpoint, ...]:
+@cache
+def resonance_rules() -> tuple[Endpoint, ...]:
+    """Every row of `tables/resonance.tsv`, in file order."""
     out = []
     seen = set()
     for row in read_table('resonance.tsv'):
@@ -314,25 +302,17 @@ def _compile_resonance() -> tuple[Endpoint, ...]:
     return tuple(out)
 
 
-def resonance_rules() -> tuple[Endpoint, ...]:
-    """Every row of `tables/resonance.tsv`, in file order."""
-    if 'rows' not in _RESONANCE_CACHE:
-        _RESONANCE_CACHE['rows'] = _compile_resonance()
-    return _RESONANCE_CACHE['rows']                                           # type: ignore[return-value]
-
-
+@cache
 def resonance_rules_by_role() -> dict[str, tuple[Endpoint, ...]]:
     """The same rows grouped by role, every role present even when it has no rows.
 
     Grouped here rather than in the pass so that a role with no rows is a `()` the pass iterates
     over rather than a `KeyError` on the first molecule.
     """
-    if 'by_role' not in _RESONANCE_CACHE:
-        grouped: dict[str, list] = {role: [] for role in RESONANCE_ROLES}
-        for endpoint in resonance_rules():
-            grouped[endpoint.role].append(endpoint)
-        _RESONANCE_CACHE['by_role'] = {role: tuple(rows) for role, rows in grouped.items()}
-    return _RESONANCE_CACHE['by_role']                                        # type: ignore[return-value]
+    grouped: dict[str, list] = {role: [] for role in RESONANCE_ROLES}
+    for endpoint in resonance_rules():
+        grouped[endpoint.role].append(endpoint)
+    return {role: tuple(rows) for role, rows in grouped.items()}
 
 
 def resonance_table_text() -> str:
@@ -395,15 +375,14 @@ class SaltRow(NamedTuple):
     comment: str
 
 
-_SALTS_CACHE: dict[str, object] = {}
-
-
 def _species_key(component: MoleculeContainer) -> str:
     """Constitution of a normalized salt component or an aromaticized species from the table."""
     return format(component, '!x!s')
 
 
-def _compile_salts() -> tuple[SaltRow, ...]:
+@cache
+def salts_rows() -> tuple[SaltRow, ...]:
+    """Every row of `tables/salts.tsv`, in file order."""
     out = []
     seen = set()
     for row in read_table('salts.tsv'):
@@ -472,44 +451,35 @@ def _compile_salts() -> tuple[SaltRow, ...]:
     return tuple(out)
 
 
-def salts_rows() -> tuple[SaltRow, ...]:
-    """Every row of `tables/salts.tsv`, in file order."""
-    if 'rows' not in _SALTS_CACHE:
-        _SALTS_CACHE['rows'] = _compile_salts()
-    return _SALTS_CACHE['rows']                                               # type: ignore[return-value]
-
-
+@cache
 def salts_rows_by_klass() -> dict[str, tuple[SaltRow, ...]]:
     """The same rows grouped by class, every class present even when it has no rows.
 
     Grouped here rather than in the pass so a class with no rows is a `()` the pass iterates over rather
     than a `KeyError` on the first molecule.
     """
-    if 'by_klass' not in _SALTS_CACHE:
-        grouped: dict[str, list] = {klass: [] for klass in SALT_CLASSES}
-        for row in salts_rows():
-            grouped[row.klass].append(row)
-        _SALTS_CACHE['by_klass'] = {klass: tuple(rows) for klass, rows in grouped.items()}
-    return _SALTS_CACHE['by_klass']                                           # type: ignore[return-value]
+    grouped: dict[str, list] = {klass: [] for klass in SALT_CLASSES}
+    for row in salts_rows():
+        grouped[row.klass].append(row)
+    return {klass: tuple(rows) for klass, rows in grouped.items()}
 
 
+@cache
 def salts_species_keys() -> dict[str, SaltRow]:
     """The `whole` rows keyed by `format(species, '!x!s')`.
 
     One dict lookup per component is the whole match: the key is a stereo-free canonical SMILES, so a
     component either IS a tabulated species or is not, and there is no candidate list to walk.
     """
-    if 'by_key' not in _SALTS_CACHE:
-        index: dict[str, SaltRow] = {}
-        for row in salts_rows():
-            if row.key is not None:
-                if row.key in index:
-                    raise ValueError(f'salts.tsv: {row.id} and {index[row.key].id} are the same '
-                                     f'species ({row.key}); two rows for one compound make which id a '
-                                     'record reports depend on file order')
-                index[row.key] = row
-        _SALTS_CACHE['by_key'] = index
-    return _SALTS_CACHE['by_key']                                             # type: ignore[return-value]
+    index: dict[str, SaltRow] = {}
+    for row in salts_rows():
+        if row.key is not None:
+            if row.key in index:
+                raise ValueError(f'salts.tsv: {row.id} and {index[row.key].id} are the same '
+                                 f'species ({row.key}); two rows for one compound make which id a '
+                                 'record reports depend on file order')
+            index[row.key] = row
+    return index
 
 
 def salts_table_text() -> str:
@@ -553,7 +523,7 @@ class IonizationRow(NamedTuple):
     exclude: tuple[QueryContainer, int] | None
 
 
-@lru_cache(maxsize=1)
+@cache
 def ionization_rules() -> tuple[IonizationRow, ...]:
     """Compile the conjugate pairs in `tables/ionization.tsv` on first use."""
     def endpoint(text, rule_id):
@@ -573,10 +543,9 @@ def ionization_rules() -> tuple[IonizationRow, ...]:
     return tuple(rules.values())
 
 
-_ACIDS_CACHE: dict[str, object] = {}
-
-
-def _compile_acids() -> tuple[AcidRow, ...]:
+@cache
+def acids_rules() -> tuple[AcidRow, ...]:
+    """Every row of `tables/acids.tsv`, in file order."""
     out = []
     seen = set()
     for row in read_table('acids.tsv'):
@@ -598,25 +567,17 @@ def _compile_acids() -> tuple[AcidRow, ...]:
     return tuple(out)
 
 
-def acids_rules() -> tuple[AcidRow, ...]:
-    """Every row of `tables/acids.tsv`, in file order."""
-    if 'rows' not in _ACIDS_CACHE:
-        _ACIDS_CACHE['rows'] = _compile_acids()
-    return _ACIDS_CACHE['rows']                                               # type: ignore[return-value]
-
-
+@cache
 def acids_rules_by_role() -> dict[str, tuple[AcidRow, ...]]:
     """The same rows grouped by role, every role present even when it has no rows.
 
     Grouped here rather than in the pass so that a role with no rows is a `()` the pass iterates
     over rather than a `KeyError` on the first molecule.
     """
-    if 'by_role' not in _ACIDS_CACHE:
-        grouped: dict[str, list] = {role: [] for role in ACID_ROLES}
-        for row in acids_rules():
-            grouped[row.role].append(row)
-        _ACIDS_CACHE['by_role'] = {role: tuple(rows) for role, rows in grouped.items()}
-    return _ACIDS_CACHE['by_role']                                            # type: ignore[return-value]
+    grouped: dict[str, list] = {role: [] for role in ACID_ROLES}
+    for row in acids_rules():
+        grouped[row.role].append(row)
+    return {role: tuple(rows) for role, rows in grouped.items()}
 
 
 def acids_table_text() -> str:
@@ -637,16 +598,7 @@ class SybylType(NamedTuple):
     hybridization: int
 
 
-_SYBYL_CACHE: dict[str, object] = {}
-
-
-def _compile_sybyl_types() -> dict[str, SybylType]:
-    out: dict[str, SybylType] = {}
-    for row in read_table('sybyl_types.tsv'):
-        out[row['type']] = SybylType(row['element'], int(row['hybridization']))
-    return out
-
-
+@cache
 def sybyl_types() -> dict[str, SybylType]:
     """SYBYL type string → :class:`SybylType`, loaded lazily on first use.
 
@@ -654,9 +606,10 @@ def sybyl_types() -> dict[str, SybylType]:
     ``'O.co2'``).  Types absent here -- bare element symbols like ``'Br'`` -- are resolved by the
     MOL2 reader's fallback.
     """
-    if 'rows' not in _SYBYL_CACHE:
-        _SYBYL_CACHE['rows'] = _compile_sybyl_types()
-    return _SYBYL_CACHE['rows']                                                # type: ignore[return-value]
+    out: dict[str, SybylType] = {}
+    for row in read_table('sybyl_types.tsv'):
+        out[row['type']] = SybylType(row['element'], int(row['hybridization']))
+    return out
 
 
 # --- rotatable.tsv ------------------------------------------------------------------------------ #
@@ -683,39 +636,34 @@ class RotatableRow(NamedTuple):
     description: str
 
 
-_ROTATABLE_CACHE: dict[str, object] = {}
-
-
+@cache
 def rotatable_rules() -> tuple[RotatableRow, ...]:
     """Rows of `tables/rotatable.tsv`, compiled, in file order.  Loaded on first call."""
-    if 'rows' not in _ROTATABLE_CACHE:
-        rows = []
-        for n, row in enumerate(read_table('rotatable.tsv'), 1):
-            role = row['role']
-            if role not in ROTATABLE_ROLES:
-                raise ValueError(f'rotatable.tsv line {n}: role {role!r} is not one of '
-                                 f'{ROTATABLE_ROLES}')
-            pattern = row['pattern']
-            query, numbers, _ = compile_smarts(pattern)
-            # check `query.map_numbers()`, not `numbers`: `compile_smarts` auto-numbers every
-            # unnumbered atom, so `1 in numbers` would be an unfailable check.
-            if not {1, 2} <= set(query.map_numbers().values()):
-                raise ValueError(f'rotatable.tsv line {n}: the pattern must map :1 and :2 onto the '
-                                 f'two atoms whose bond is the subject; {pattern!r} does not')
-            rows.append(RotatableRow(f'rotatable:{row["id"]}', role, pattern, query, numbers,
-                                     row['description']))
-        _ROTATABLE_CACHE['rows'] = tuple(rows)
-    return _ROTATABLE_CACHE['rows']                                            # type: ignore[return-value]
+    rows = []
+    for n, row in enumerate(read_table('rotatable.tsv'), 1):
+        role = row['role']
+        if role not in ROTATABLE_ROLES:
+            raise ValueError(f'rotatable.tsv line {n}: role {role!r} is not one of '
+                             f'{ROTATABLE_ROLES}')
+        pattern = row['pattern']
+        query, numbers, _ = compile_smarts(pattern)
+        # check `query.map_numbers()`, not `numbers`: `compile_smarts` auto-numbers every
+        # unnumbered atom, so `1 in numbers` would be an unfailable check.
+        if not {1, 2} <= set(query.map_numbers().values()):
+            raise ValueError(f'rotatable.tsv line {n}: the pattern must map :1 and :2 onto the '
+                             f'two atoms whose bond is the subject; {pattern!r} does not')
+        rows.append(RotatableRow(f'rotatable:{row["id"]}', role, pattern, query, numbers,
+                                 row['description']))
+    return tuple(rows)
 
 
+@cache
 def rotatable_rules_by_role() -> dict[str, tuple[RotatableRow, ...]]:
     """`rotatable_rules()` grouped by role, file order preserved inside each group."""
-    if 'by_role' not in _ROTATABLE_CACHE:
-        out: dict[str, list] = {r: [] for r in ROTATABLE_ROLES}
-        for row in rotatable_rules():
-            out[row.role].append(row)
-        _ROTATABLE_CACHE['by_role'] = {k: tuple(v) for k, v in out.items()}
-    return _ROTATABLE_CACHE['by_role']                                         # type: ignore[return-value]
+    out: dict[str, list] = {r: [] for r in ROTATABLE_ROLES}
+    for row in rotatable_rules():
+        out[row.role].append(row)
+    return {k: tuple(v) for k, v in out.items()}
 
 
 # --- hbond.tsv ---------------------------------------------------------------------------------- #
@@ -743,38 +691,33 @@ class HBondRow(NamedTuple):
     description: str
 
 
-_HBOND_CACHE: dict[str, object] = {}
-
-
+@cache
 def hbond_rules() -> tuple[HBondRow, ...]:
     """Rows of `tables/hbond.tsv`, compiled, in file order.  Loaded on first call."""
-    if 'rows' not in _HBOND_CACHE:
-        rows = []
-        for n, row in enumerate(read_table('hbond.tsv'), 1):
-            role = row['role']
-            if role not in HBOND_ROLES:
-                raise ValueError(f'hbond.tsv line {n}: role {role!r} is not one of {HBOND_ROLES}')
-            pattern = row['pattern']
-            query, numbers, _ = compile_smarts(pattern)
-            # check `query.map_numbers()`, not `numbers`: `compile_smarts` auto-numbers every
-            # unnumbered atom, so `1 in numbers` would be an unfailable check.
-            if 1 not in set(query.map_numbers().values()):
-                raise ValueError(f'hbond.tsv line {n}: the pattern must map :1 onto the subject '
-                                 f'atom; {pattern!r} does not')
-            rows.append(HBondRow(f'hbond:{row["id"]}', role, pattern, query, numbers,
-                                 row['description']))
-        _HBOND_CACHE['rows'] = tuple(rows)
-    return _HBOND_CACHE['rows']                                                 # type: ignore[return-value]
+    rows = []
+    for n, row in enumerate(read_table('hbond.tsv'), 1):
+        role = row['role']
+        if role not in HBOND_ROLES:
+            raise ValueError(f'hbond.tsv line {n}: role {role!r} is not one of {HBOND_ROLES}')
+        pattern = row['pattern']
+        query, numbers, _ = compile_smarts(pattern)
+        # check `query.map_numbers()`, not `numbers`: `compile_smarts` auto-numbers every
+        # unnumbered atom, so `1 in numbers` would be an unfailable check.
+        if 1 not in set(query.map_numbers().values()):
+            raise ValueError(f'hbond.tsv line {n}: the pattern must map :1 onto the subject '
+                             f'atom; {pattern!r} does not')
+        rows.append(HBondRow(f'hbond:{row["id"]}', role, pattern, query, numbers,
+                             row['description']))
+    return tuple(rows)
 
 
+@cache
 def hbond_rules_by_role() -> dict[str, tuple[HBondRow, ...]]:
     """`hbond_rules()` grouped by role, file order preserved inside each group."""
-    if 'by_role' not in _HBOND_CACHE:
-        out: dict[str, list] = {r: [] for r in HBOND_ROLES}
-        for row in hbond_rules():
-            out[row.role].append(row)
-        _HBOND_CACHE['by_role'] = {k: tuple(v) for k, v in out.items()}
-    return _HBOND_CACHE['by_role']                                              # type: ignore[return-value]
+    out: dict[str, list] = {r: [] for r in HBOND_ROLES}
+    for row in hbond_rules():
+        out[row.role].append(row)
+    return {k: tuple(v) for k, v in out.items()}
 
 
 # --- pharmacophore.tsv -------------------------------------------------------------------------- #
@@ -802,41 +745,36 @@ class PharmacophoreRow(NamedTuple):
     description: str
 
 
-_PHARMACOPHORE_CACHE: dict[str, object] = {}
-
-
+@cache
 def pharmacophore_rules() -> tuple[PharmacophoreRow, ...]:
     """Rows of `tables/pharmacophore.tsv`, compiled, in file order.  Loaded on first call."""
-    if 'rows' not in _PHARMACOPHORE_CACHE:
-        assert not set(PHARMACOPHORE_ROLES) & set(HBOND_ROLES), \
-            "donor and acceptor are tables/hbond.tsv's; pharmacophore.tsv must not re-spell them"
-        rows = []
-        for n, row in enumerate(read_table('pharmacophore.tsv'), 1):
-            role = row['role']
-            if role not in PHARMACOPHORE_ROLES:
-                raise ValueError(f'pharmacophore.tsv line {n}: role {role!r} is not one of '
-                                 f'{PHARMACOPHORE_ROLES}')
-            pattern = row['pattern']
-            query, numbers, _ = compile_smarts(pattern)
-            # check `query.map_numbers()`, not `numbers`: `compile_smarts` auto-numbers every
-            # unnumbered atom, so `1 in numbers` would be an unfailable check.
-            if 1 not in set(query.map_numbers().values()):
-                raise ValueError(f'pharmacophore.tsv line {n}: the pattern must map :1 onto the '
-                                 f'subject atom; {pattern!r} does not')
-            rows.append(PharmacophoreRow(f'pharmacophore:{row["id"]}', role, pattern, query,
-                                         numbers, row['description']))
-        _PHARMACOPHORE_CACHE['rows'] = tuple(rows)
-    return _PHARMACOPHORE_CACHE['rows']                                          # type: ignore[return-value]
+    assert not set(PHARMACOPHORE_ROLES) & set(HBOND_ROLES), \
+        "donor and acceptor are tables/hbond.tsv's; pharmacophore.tsv must not re-spell them"
+    rows = []
+    for n, row in enumerate(read_table('pharmacophore.tsv'), 1):
+        role = row['role']
+        if role not in PHARMACOPHORE_ROLES:
+            raise ValueError(f'pharmacophore.tsv line {n}: role {role!r} is not one of '
+                             f'{PHARMACOPHORE_ROLES}')
+        pattern = row['pattern']
+        query, numbers, _ = compile_smarts(pattern)
+        # check `query.map_numbers()`, not `numbers`: `compile_smarts` auto-numbers every
+        # unnumbered atom, so `1 in numbers` would be an unfailable check.
+        if 1 not in set(query.map_numbers().values()):
+            raise ValueError(f'pharmacophore.tsv line {n}: the pattern must map :1 onto the '
+                             f'subject atom; {pattern!r} does not')
+        rows.append(PharmacophoreRow(f'pharmacophore:{row["id"]}', role, pattern, query,
+                                     numbers, row['description']))
+    return tuple(rows)
 
 
+@cache
 def pharmacophore_rules_by_role() -> dict[str, tuple[PharmacophoreRow, ...]]:
     """`pharmacophore_rules()` grouped by role, file order preserved inside each group."""
-    if 'by_role' not in _PHARMACOPHORE_CACHE:
-        out: dict[str, list] = {r: [] for r in PHARMACOPHORE_ROLES}
-        for row in pharmacophore_rules():
-            out[row.role].append(row)
-        _PHARMACOPHORE_CACHE['by_role'] = {k: tuple(v) for k, v in out.items()}
-    return _PHARMACOPHORE_CACHE['by_role']                                       # type: ignore[return-value]
+    out: dict[str, list] = {r: [] for r in PHARMACOPHORE_ROLES}
+    for row in pharmacophore_rules():
+        out[row.role].append(row)
+    return {k: tuple(v) for k, v in out.items()}
 
 
 # --- tpsa.tsv ----------------------------------------------------------------------------------- #
@@ -861,31 +799,27 @@ class TpsaRow(NamedTuple):
     description: str
 
 
-_TPSA_CACHE: dict[str, object] = {}
-
-
+@cache
 def tpsa_rules() -> tuple[TpsaRow, ...]:
     """Rows of `tables/tpsa.tsv`, compiled, IN FILE ORDER -- which is MATCH ORDER.
 
     The patterns overlap and the first match wins, so re-sorting this table changes the descriptor.
     """
-    if 'rows' not in _TPSA_CACHE:
-        rows = []
-        for n, row in enumerate(read_table('tpsa.tsv'), 1):
-            cls = row['element_class']
-            if cls not in TPSA_CLASSES:
-                raise ValueError(f'tpsa.tsv line {n}: element_class {cls!r} is not one of '
-                                 f'{TPSA_CLASSES}')
-            pattern = row['pattern']
-            query, numbers, _ = compile_smarts(pattern)
-            # a pattern with no `:1` types nothing; refusing it here spares `first_match` the check.
-            if 1 not in set(query.map_numbers().values()):
-                raise ValueError(f'tpsa.tsv line {n}: the pattern maps no atom to 1, so it types '
-                                 f'nothing')
-            rows.append(TpsaRow(f"tpsa:{row['id']}", cls, float(row['contribution']), pattern,
-                                query, numbers, row['description']))
-        _TPSA_CACHE['rows'] = tuple(rows)
-    return _TPSA_CACHE['rows']                                                   # type: ignore[return-value]
+    rows = []
+    for n, row in enumerate(read_table('tpsa.tsv'), 1):
+        cls = row['element_class']
+        if cls not in TPSA_CLASSES:
+            raise ValueError(f'tpsa.tsv line {n}: element_class {cls!r} is not one of '
+                             f'{TPSA_CLASSES}')
+        pattern = row['pattern']
+        query, numbers, _ = compile_smarts(pattern)
+        # a pattern with no `:1` types nothing; refusing it here spares `first_match` the check.
+        if 1 not in set(query.map_numbers().values()):
+            raise ValueError(f'tpsa.tsv line {n}: the pattern maps no atom to 1, so it types '
+                             f'nothing')
+        rows.append(TpsaRow(f"tpsa:{row['id']}", cls, float(row['contribution']), pattern,
+                            query, numbers, row['description']))
+    return tuple(rows)
 
 
 # --- the shared first-match resolver ------------------------------------------------------------ #
@@ -929,8 +863,6 @@ CRIPPEN_TYPES = ('C8', 'C2', 'C1', 'C3', 'C4', 'C5', 'C26', 'C6', 'C7', 'C9', 'C
                  'O4', 'O5', 'O6', 'O12', 'O7', 'O8', 'O10', 'O11', 'O9', 'OS', 'F', 'Cl', 'Br',
                  'I', 'Hal', 'P', 'S2', 'S2', 'S1', 'S3', 'Me1', 'Me2')
 
-_CRIPPEN_CACHE: dict[str, object] = {}
-
 
 class CrippenRow(NamedTuple):
     """One row of `tables/crippen.tsv`.  Wildman, Crippen, J. Chem. Inf. Comput. Sci. 1999, 39, 868."""
@@ -947,6 +879,7 @@ class CrippenRow(NamedTuple):
     description: str
 
 
+@cache
 def crippen_rules() -> tuple[CrippenRow, ...]:
     """Rows of `tables/crippen.tsv`, compiled, IN FILE ORDER -- which is MATCH ORDER.
 
@@ -954,45 +887,42 @@ def crippen_rules() -> tuple[CrippenRow, ...]:
     re-sorting changes both descriptors.  The inventory check turns a dropped or mis-transcribed row
     into an error at first use rather than a quietly missing contribution.
     """
-    if 'rows' not in _CRIPPEN_CACHE:
-        rows = []
-        for n, row in enumerate(read_table('crippen.tsv'), 1):
-            type_, role, mr = row['type'], row['role'], row['mr']
-            if role not in CRIPPEN_ROLES:
-                raise ValueError(f'crippen.tsv line {n}: role {role!r} is not one of {CRIPPEN_ROLES}')
-            probe = row['probe']
-            if (probe == '-') != (type_ in CRIPPEN_CATCH_ALLS):
-                raise ValueError(f'crippen.tsv line {n}: only the catch-alls {CRIPPEN_CATCH_ALLS} may '
-                                 f'omit a probe, and each of them must')
-            # a blank mr cell is `-`, stored as 0.0 and flagged: O7 and O9 carry a real published mr
-            # of exactly 0, so an absent value must stay distinguishable from them.
-            published = mr != '-'
-            pattern = row['pattern']
-            query, numbers, _ = compile_smarts(pattern)
-            if 1 not in set(query.map_numbers().values()):
-                raise ValueError(f'crippen.tsv line {n}: the pattern maps no atom to 1, so it types '
-                                 f'nothing')
-            rows.append(CrippenRow(f'crippen:{type_}', type_, role, float(row['logp']),
-                                   float(mr) if published else 0.0, published, pattern,
-                                   query, numbers, probe, row['description']))
-        if tuple(r.type for r in rows) != CRIPPEN_TYPES:
-            raise ValueError('crippen.tsv: the type column is not the inventory in file order')
-        _CRIPPEN_CACHE['rows'] = tuple(rows)
-    return _CRIPPEN_CACHE['rows']                                                # type: ignore[return-value]
+    rows = []
+    for n, row in enumerate(read_table('crippen.tsv'), 1):
+        type_, role, mr = row['type'], row['role'], row['mr']
+        if role not in CRIPPEN_ROLES:
+            raise ValueError(f'crippen.tsv line {n}: role {role!r} is not one of {CRIPPEN_ROLES}')
+        probe = row['probe']
+        if (probe == '-') != (type_ in CRIPPEN_CATCH_ALLS):
+            raise ValueError(f'crippen.tsv line {n}: only the catch-alls {CRIPPEN_CATCH_ALLS} may '
+                             f'omit a probe, and each of them must')
+        # a blank mr cell is `-`, stored as 0.0 and flagged: O7 and O9 carry a real published mr
+        # of exactly 0, so an absent value must stay distinguishable from them.
+        published = mr != '-'
+        pattern = row['pattern']
+        query, numbers, _ = compile_smarts(pattern)
+        if 1 not in set(query.map_numbers().values()):
+            raise ValueError(f'crippen.tsv line {n}: the pattern maps no atom to 1, so it types '
+                             f'nothing')
+        rows.append(CrippenRow(f'crippen:{type_}', type_, role, float(row['logp']),
+                               float(mr) if published else 0.0, published, pattern,
+                               query, numbers, probe, row['description']))
+    if tuple(r.type for r in rows) != CRIPPEN_TYPES:
+        raise ValueError('crippen.tsv: the type column is not the inventory in file order')
+    return tuple(rows)
 
 
+@cache
 def crippen_rules_by_role() -> dict[str, tuple[CrippenRow, ...]]:
     """`crippen_rules()` split by role, file order preserved inside each.
 
     The two roles resolve separately: a hydrogen row's subject is the carrier atom, which a heavy row
     would claim first in an unscoped pass.
     """
-    if 'by_role' not in _CRIPPEN_CACHE:
-        out: dict[str, list] = {r: [] for r in CRIPPEN_ROLES}
-        for row in crippen_rules():
-            out[row.role].append(row)
-        _CRIPPEN_CACHE['by_role'] = {k: tuple(v) for k, v in out.items()}
-    return _CRIPPEN_CACHE['by_role']                                             # type: ignore[return-value]
+    out: dict[str, list] = {r: [] for r in CRIPPEN_ROLES}
+    for row in crippen_rules():
+        out[row.role].append(row)
+    return {k: tuple(v) for k, v in out.items()}
 
 
 # --- maccs.tsv ---------------------------------------------------------------------------------- #
@@ -1014,8 +944,6 @@ MACCS_PREDICATES = ('isotope', 'atomic_number_gt_103', 'charge', 'fragments_gt_1
 #: taken here and not at transcription time.
 MACCS_UNSET_KEYS = (44,)
 
-_MACCS_CACHE: dict[str, object] = {}
-
 
 class MaccsRow(NamedTuple):
     """One published MACCS key.  Durant, Leland, Henry, Nourse, JCICS 2002, 42, 1273.
@@ -1033,53 +961,48 @@ class MaccsRow(NamedTuple):
     description: str
 
 
+@cache
 def maccs_rules() -> tuple[MaccsRow, ...]:
     """The 166 published MACCS keys, compiled, ordered by key number.  Loaded on first call."""
-    if 'rows' not in _MACCS_CACHE:
-        rows = []
-        for n, row in enumerate(read_table('maccs.tsv'), 1):
-            key, kind = int(row['key']), row['kind']
-            pattern, predicate = row['pattern'], row['predicate']
-            if kind not in MACCS_KINDS:
-                raise ValueError(f'maccs.tsv line {n}: kind {kind!r} is not one of {MACCS_KINDS}')
-            if kind == 'predicate':
-                if predicate not in MACCS_PREDICATES:
-                    raise ValueError(f'maccs.tsv line {n}: predicate {predicate!r} is not one of '
-                                     f'{MACCS_PREDICATES}')
-                query = None
-            elif kind == 'unset':
-                if key not in MACCS_UNSET_KEYS:
-                    raise ValueError(f'maccs.tsv line {n}: key {key} may not ship unset; only '
-                                     f'{MACCS_UNSET_KEYS} have no published definition')
-                if pattern != '-' or predicate != '-':
-                    raise ValueError(f'maccs.tsv line {n}: an unset row states no pattern and no '
-                                     f'predicate')
-                query = None
-            else:
-                # a MACCS pattern types no subject atom -- the engine counts distinct matched atom
-                # SETS -- so neither the numbering nor the wildcards is kept.
-                query, _, _ = compile_smarts(pattern)
-            rows.append(MaccsRow(f'maccs:{key}', key, kind, pattern, query, int(row['count']),
-                                 predicate, row['description']))
-        rows.sort(key=lambda r: r.key)
-        _MACCS_CACHE['rows'] = tuple(rows)
-    return _MACCS_CACHE['rows']                                                  # type: ignore[return-value]
+    rows = []
+    for n, row in enumerate(read_table('maccs.tsv'), 1):
+        key, kind = int(row['key']), row['kind']
+        pattern, predicate = row['pattern'], row['predicate']
+        if kind not in MACCS_KINDS:
+            raise ValueError(f'maccs.tsv line {n}: kind {kind!r} is not one of {MACCS_KINDS}')
+        if kind == 'predicate':
+            if predicate not in MACCS_PREDICATES:
+                raise ValueError(f'maccs.tsv line {n}: predicate {predicate!r} is not one of '
+                                 f'{MACCS_PREDICATES}')
+            query = None
+        elif kind == 'unset':
+            if key not in MACCS_UNSET_KEYS:
+                raise ValueError(f'maccs.tsv line {n}: key {key} may not ship unset; only '
+                                 f'{MACCS_UNSET_KEYS} have no published definition')
+            if pattern != '-' or predicate != '-':
+                raise ValueError(f'maccs.tsv line {n}: an unset row states no pattern and no '
+                                 f'predicate')
+            query = None
+        else:
+            # a MACCS pattern types no subject atom -- the engine counts distinct matched atom
+            # SETS -- so neither the numbering nor the wildcards is kept.
+            query, _, _ = compile_smarts(pattern)
+        rows.append(MaccsRow(f'maccs:{key}', key, kind, pattern, query, int(row['count']),
+                             predicate, row['description']))
+    rows.sort(key=lambda r: r.key)
+    return tuple(rows)
 
 
+@cache
 def maccs_rules_by_key() -> dict[int, MaccsRow]:
     """`maccs_rules()` keyed by published key number."""
-    if 'by_key' not in _MACCS_CACHE:
-        _MACCS_CACHE['by_key'] = {r.key: r for r in maccs_rules()}
-    return _MACCS_CACHE['by_key']                                                # type: ignore[return-value]
+    return {r.key: r for r in maccs_rules()}
 
 
 # --- qed_alerts.tsv ----------------------------------------------------------------------------- #
 #
 # QED's eighth input is a count of structural alerts.  Every row carries a `probe`, a public compound the
 # alert must match: an alert that matches nothing lowers no score and would sit here unnoticed.
-
-_QED_ALERTS_CACHE: dict[str, object] = {}
-
 
 class QedAlertRow(NamedTuple):
     """One structural alert QED counts.  Brenk et al., ChemMedChem 2008, 3, 435."""
@@ -1091,20 +1014,19 @@ class QedAlertRow(NamedTuple):
     description: str
 
 
+@cache
 def qed_alerts() -> tuple[QedAlertRow, ...]:
     """The QED structural alerts, compiled, in file order.  Loaded on first call."""
-    if 'rows' not in _QED_ALERTS_CACHE:
-        rows = []
-        for n, row in enumerate(read_table('qed_alerts.tsv'), 1):
-            pattern = row['pattern']
-            # `compile_smarts` returns `(query, numbers, wildcards)`; an alert has no mapped atom and no
-            # patch column, so only the query is kept -- unpacked rather than indexed, so that a
-            # signature change fails here rather than later.
-            query, _, _ = compile_smarts(pattern)
-            rows.append(QedAlertRow(f'qed_alerts:{row["id"]}', row['name'], pattern, query,
-                                    row['probe'], row['description']))
-        _QED_ALERTS_CACHE['rows'] = tuple(rows)
-    return _QED_ALERTS_CACHE['rows']                                             # type: ignore[return-value]
+    rows = []
+    for n, row in enumerate(read_table('qed_alerts.tsv'), 1):
+        pattern = row['pattern']
+        # `compile_smarts` returns `(query, numbers, wildcards)`; an alert has no mapped atom and no
+        # patch column, so only the query is kept -- unpacked rather than indexed, so that a
+        # signature change fails here rather than later.
+        query, _, _ = compile_smarts(pattern)
+        rows.append(QedAlertRow(f'qed_alerts:{row["id"]}', row['name'], pattern, query,
+                                row['probe'], row['description']))
+    return tuple(rows)
 
 
 # --- abbreviations.tsv -------------------------------------------------------------------------- #
@@ -1129,59 +1051,53 @@ class AbbreviationRow(NamedTuple):
     attachment: int
 
 
-_ABBREVIATIONS_CACHE: dict[str, object] = {}
-
-
+@cache
 def abbreviations_rows() -> tuple[AbbreviationRow, ...]:
     """Rows of `tables/abbreviations.tsv`, compiled, in file order.  Loaded on first call."""
-    if 'rows' not in _ABBREVIATIONS_CACHE:
-        rows = []
-        for n, row in enumerate(read_table('abbreviations.tsv'), 1):
-            label = row['label']
-            smiles = row['smiles']
-            fragment = read_smiles(smiles)
-            markers = [a.n for a in fragment.atoms() if a.is_r]
-            if len(markers) != 1:
-                raise ValueError(f'abbreviations.tsv line {n}: {label} has {len(markers)} `*` markers, '
-                                 f'and a group attached anywhere but at one atom is a different fact')
-            marker = markers[0]
-            neighbors = list(fragment.neighbors_of(marker))
-            if len(neighbors) != 1:
-                raise ValueError(f'abbreviations.tsv line {n}: {label}\'s marker has '
-                                 f'{len(neighbors)} bonds, so it names no attachment')
-            if fragment.order_of(marker, neighbors[0]) != 1:
-                raise ValueError(f'abbreviations.tsv line {n}: {label} attaches by a multiple bond; '
-                                 f'the marker states the single bond a contracted group hangs by')
-            synonyms = () if row['synonyms'] == '-' else tuple(row['synonyms'].split(','))
-            rows.append(AbbreviationRow(f'abbreviations:{label}', label, smiles, synonyms,
-                                        fragment, marker, neighbors[0]))
-        _ABBREVIATIONS_CACHE['rows'] = tuple(rows)
-    return _ABBREVIATIONS_CACHE['rows']                                          # type: ignore[return-value]
+    rows = []
+    for n, row in enumerate(read_table('abbreviations.tsv'), 1):
+        label = row['label']
+        smiles = row['smiles']
+        fragment = read_smiles(smiles)
+        markers = [a.n for a in fragment.atoms() if a.is_r]
+        if len(markers) != 1:
+            raise ValueError(f'abbreviations.tsv line {n}: {label} has {len(markers)} `*` markers, '
+                             f'and a group attached anywhere but at one atom is a different fact')
+        marker = markers[0]
+        neighbors = list(fragment.neighbors_of(marker))
+        if len(neighbors) != 1:
+            raise ValueError(f'abbreviations.tsv line {n}: {label}\'s marker has '
+                             f'{len(neighbors)} bonds, so it names no attachment')
+        if fragment.order_of(marker, neighbors[0]) != 1:
+            raise ValueError(f'abbreviations.tsv line {n}: {label} attaches by a multiple bond; '
+                             f'the marker states the single bond a contracted group hangs by')
+        synonyms = () if row['synonyms'] == '-' else tuple(row['synonyms'].split(','))
+        rows.append(AbbreviationRow(f'abbreviations:{label}', label, smiles, synonyms,
+                                    fragment, marker, neighbors[0]))
+    return tuple(rows)
+
+
+@cache
+def _abbreviation_indexes() -> tuple[dict[str, AbbreviationRow], dict[str, AbbreviationRow]]:
+    exact: dict[str, AbbreviationRow] = {}
+    folded: dict[str, AbbreviationRow] = {}
+    for row in abbreviations_rows():
+        for spelling in (row.label, *row.synonyms):
+            if spelling in exact:
+                raise ValueError(f'abbreviations.tsv: {spelling!r} is claimed by both '
+                                 f'{exact[spelling].label} and {row.label}')
+            exact[spelling] = row
+            key = spelling.casefold()
+            if key in folded and folded[key] is not row:
+                raise ValueError(f'abbreviations.tsv: {spelling!r} folds onto a spelling of '
+                                 f'{folded[key].label}, so a case-blind lookup has two answers')
+            folded[key] = row
+    return exact, folded
 
 
 def abbreviations_by_label() -> dict[str, AbbreviationRow]:
-    """Every spelling in `tables/abbreviations.tsv`, label and synonym alike, to its row.
-
-    Case-folded keys are in the same dict, and a folded key that two rows would claim is a load-time
-    error: `abbreviation_row` answers one row per spelling, so the table may not contain the collision.
-    """
-    if 'by_label' not in _ABBREVIATIONS_CACHE:
-        exact: dict[str, AbbreviationRow] = {}
-        folded: dict[str, AbbreviationRow] = {}
-        for row in abbreviations_rows():
-            for spelling in (row.label, *row.synonyms):
-                if spelling in exact:
-                    raise ValueError(f'abbreviations.tsv: {spelling!r} is claimed by both '
-                                     f'{exact[spelling].label} and {row.label}')
-                exact[spelling] = row
-                key = spelling.casefold()
-                if key in folded and folded[key] is not row:
-                    raise ValueError(f'abbreviations.tsv: {spelling!r} folds onto a spelling of '
-                                     f'{folded[key].label}, so a case-blind lookup has two answers')
-                folded[key] = row
-        _ABBREVIATIONS_CACHE['by_label'] = exact
-        _ABBREVIATIONS_CACHE['folded'] = folded
-    return _ABBREVIATIONS_CACHE['by_label']                                      # type: ignore[return-value]
+    """Every exact spelling in `tables/abbreviations.tsv` keyed to its row."""
+    return _abbreviation_indexes()[0]
 
 
 def abbreviation_row(label: str) -> AbbreviationRow | None:
@@ -1190,10 +1106,10 @@ def abbreviation_row(label: str) -> AbbreviationRow | None:
     Two passes rather than one folded lookup, and the order is the point: a file's own spelling wins
     where the table has it, so `Ts` cannot be answered by a row for `ts` that the table grows later.
     """
-    exact = abbreviations_by_label()
+    exact, folded = _abbreviation_indexes()
     if label in exact:
         return exact[label]
-    return _ABBREVIATIONS_CACHE['folded'].get(label.casefold())                  # type: ignore[union-attr]
+    return folded.get(label.casefold())
 
 
 # --- covalent_radii.tsv ------------------------------------------------------------------------- #
@@ -1201,28 +1117,24 @@ def abbreviation_row(label: str) -> AbbreviationRow | None:
 # One radius per element and no pattern, so there is no NamedTuple: a row is `z -> radius` and a
 # caller wants the number.  The table's own header states why this is not `core`'s `atomic_radius`.
 
-_COVALENT_RADII_CACHE: dict[str, dict[int, float]] = {}
-
-
+@cache
 def covalent_radii() -> dict[int, float]:
     """Atomic number -> single-bond covalent radius in Angstroms, for the elements the table covers.
 
     An element with no row is ABSENT rather than zero, so a caller that needs a radius asks and gets
     a `KeyError` or a miss instead of a threshold built from nothing.  `perceive_bonds` reads this.
     """
-    if 'radii' not in _COVALENT_RADII_CACHE:
-        radii: dict[int, float] = {}
-        for row in read_table('covalent_radii.tsv'):
-            z = int(row['z'])
-            if z in radii:
-                raise ValueError(f'covalent_radii.tsv: element {z} appears twice')
-            radius = float(row['radius'])
-            if radius <= 0.:
-                raise ValueError(f'covalent_radii.tsv: element {z} states radius {radius}, which is '
-                                 'not a length; an element the survey does not cover has no row')
-            radii[z] = radius
-        _COVALENT_RADII_CACHE['radii'] = radii
-    return _COVALENT_RADII_CACHE['radii']
+    radii: dict[int, float] = {}
+    for row in read_table('covalent_radii.tsv'):
+        z = int(row['z'])
+        if z in radii:
+            raise ValueError(f'covalent_radii.tsv: element {z} appears twice')
+        radius = float(row['radius'])
+        if radius <= 0.:
+            raise ValueError(f'covalent_radii.tsv: element {z} states radius {radius}, which is '
+                             'not a length; an element the survey does not cover has no row')
+        radii[z] = radius
+    return radii
 
 
 # --- stereo_audit.tsv --------------------------------------------------------------------------- #
@@ -1242,15 +1154,11 @@ class AuditCode(NamedTuple):
     question: str
 
 
-_AUDIT_CACHE: dict[str, dict[str, AuditCode]] = {}
-
-
+@cache
 def stereo_audit_codes() -> dict[str, AuditCode]:
     """`stereo_audit.tsv` keyed by bare code; loaded on first use."""
-    if 'codes' not in _AUDIT_CACHE:
-        rows = read_table('stereo_audit.tsv')
-        for r in rows:
-            if r['severity'] not in ('error', 'warning', 'info'):
-                raise ValueError(f"stereo_audit.tsv: {r['code']} has severity {r['severity']!r}")
-        _AUDIT_CACHE['codes'] = {r['code']: AuditCode(**r) for r in rows}
-    return _AUDIT_CACHE['codes']
+    rows = read_table('stereo_audit.tsv')
+    for r in rows:
+        if r['severity'] not in ('error', 'warning', 'info'):
+            raise ValueError(f"stereo_audit.tsv: {r['code']} has severity {r['severity']!r}")
+    return {r['code']: AuditCode(**r) for r in rows}

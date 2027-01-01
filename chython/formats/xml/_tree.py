@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 #
-#  Copyright 2026 Ramil Nugmanov <nougmanoff@protonmail.com>
+#  Copyright 2026, 2027 Ramil Nugmanov <nougmanoff@protonmail.com>
 #  This file is part of chython.
 #
 #  chython is free software; you can redistribute it and/or modify
@@ -22,6 +22,7 @@ dependency cannot change what a reader accepts: (1) no entity declarations -- a 
 internal subset is refused, an external-only one dropped and logged, since nothing here fetches a URL;
 (2) a depth cap, nesting being what turns a small document into deep recursion downstream."""
 
+from functools import cache
 from os import PathLike
 from xml.etree.ElementTree import Element, ParseError
 
@@ -41,15 +42,10 @@ MAX_DEPTH = 200
 #: ``None`` means "the first of these that imports", which is what every caller but the tests wants.
 ENGINES = ('defusedxml', 'stdlib')
 
-# name -> callable(data) -> Element.  Populated on first use, never at import, so an optional
-# dependency is not imported by importing this package.
-_BACKEND_CACHE = {}
-
-
+@cache
 def _backends():
-    """``{name: parse function}`` for every backend available here, built once."""
-    if _BACKEND_CACHE:
-        return _BACKEND_CACHE
+    """``{name: parse function}`` for every backend available here, built on first use."""
+    backends = {}
     try:
         from defusedxml.ElementTree import fromstring as defused
     except ImportError:
@@ -62,13 +58,13 @@ def _backends():
             # neither backend ever fetches a SYSTEM identifier.
             return defused(data, forbid_dtd=not allow_dtd, forbid_entities=not allow_dtd,
                            forbid_external=not allow_dtd)
-        _BACKEND_CACHE['defusedxml'] = _defused
+        backends['defusedxml'] = _defused
 
     from xml.etree.ElementTree import fromstring as stdlib
     # Safe *under rule 1* and only under it: with no DTD there is no entity for `fromstring` to
     # expand, and ElementTree never installs an external-entity handler.
-    _BACKEND_CACHE['stdlib'] = lambda data, allow_dtd: stdlib(data)
-    return _BACKEND_CACHE
+    backends['stdlib'] = lambda data, allow_dtd: stdlib(data)
+    return backends
 
 
 def available_engines():

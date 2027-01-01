@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 #
-#  Copyright 2026 Ramil Nugmanov <nougmanoff@protonmail.com>
+#  Copyright 2026, 2027 Ramil Nugmanov <nougmanoff@protonmail.com>
 #  This file is part of chython.
 #
 #  chython is free software; you can redistribute it and/or modify
@@ -509,15 +509,34 @@ def test_the_templates_are_cached():
     assert protective_rules() is protective_rules()
 
 
-def test_nothing_loads_at_import():
-    """A process that only writes SMILES must not compile 103 templates."""
+def test_site_labels_follow_molecule_edits():
+    molecule = read_smiles('CC(C)(C)OC(=O)Nc1ccccc1')
+    assert next(deprotect(molecule)).labels == ('aniline_boc',)
+
+    aromatic_bonds = [(a, b) for a in molecule.atom_numbers for b in molecule.neighbors_of(a)
+                      if a < b and molecule.order_of(a, b) == 4]
+    with molecule.edit():
+        for a, b in aromatic_bonds:
+            molecule.set_order(a, b, 1)
+    molecule.derive_hydrogens()
+
+    assert next(deprotect(molecule)).labels == ('amine_boc',)
+
+
+def test_protective_rules_load_independently():
     from subprocess import run
     from sys import executable
-    script = ('import chython.reactions._tables as t;'
-              'print(t._PROTECTIVE_CACHE, len(t._FUNCTIONAL_CACHE), t._RULES_CACHE)')
+    script = '''
+from chython.reactions import _tables as t
+
+assert t.protective_rules.cache_info().currsize == 0
+assert t.protective_rules()
+assert t.protective_rules.cache_info().currsize == 1
+assert t.functional_rules.cache_info().currsize == 0
+assert t.reaction_rules.cache_info().currsize == 0
+'''
     result = run([executable, '-c', script], capture_output=True, text=True)
     assert result.returncode == 0, result.stderr
-    assert result.stdout.split() == ['None', '0', 'None'], result.stdout
 
 
 # --- the container methods ------------------------------------------------------------------------

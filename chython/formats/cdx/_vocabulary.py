@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 #
-#  Copyright 2026 Ramil Nugmanov <nougmanoff@protonmail.com>
+#  Copyright 2026, 2027 Ramil Nugmanov <nougmanoff@protonmail.com>
 #  This file is part of chython.
 #
 #  chython is free software; you can redistribute it and/or modify
@@ -23,6 +23,7 @@ to the CDXML element or attribute name, so the binary tokenizer hands the builde
 CDXML tokenizer does.
 """
 
+from functools import cache
 from pathlib import Path
 from typing import NamedTuple
 
@@ -53,13 +54,9 @@ class Vocabulary(NamedTuple):
     spellings: dict        # enum type -> {spelling: value}
 
 
-_VOCABULARY_CACHE = {}
-
-
+@cache
 def vocabulary() -> Vocabulary:
     """The compiled table, built once."""
-    if _VOCABULARY_CACHE:
-        return _VOCABULARY_CACHE['table']
     objects, elements, properties, attributes, enums, spellings = {}, {}, {}, {}, {}, {}
     with (Path(__file__).parent / 'vocabulary.tsv').open(encoding='utf-8') as f:
         for line in f:
@@ -81,6 +78,4 @@ def vocabulary() -> Vocabulary:
                 value, etype, spelling = int(row[1]), row[2], row[3]
                 enums.setdefault(etype, {}).setdefault(value, spelling)
                 spellings.setdefault(etype, {}).setdefault(spelling, value)
-    table = Vocabulary(objects, elements, properties, attributes, enums, spellings)
-    _VOCABULARY_CACHE['table'] = table
-    return table
+    return Vocabulary(objects, elements, properties, attributes, enums, spellings)

@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 #
-#  Copyright 2026 Ramil Nugmanov <nougmanoff@protonmail.com>
+#  Copyright 2026, 2027 Ramil Nugmanov <nougmanoff@protonmail.com>
 #  This file is part of chython.
 #
 #  chython is free software; you can redistribute it and/or modify
@@ -41,6 +41,7 @@ of 1e-4 is the largest error the arena can introduce, so `1.2001953125` (a float
 `1.2002`.  That is the arena being unable to hold what the old format carried, and it is reported.
 """
 import zlib
+from functools import cache
 
 import pytest
 
@@ -48,15 +49,10 @@ from chython.core import LOST, MoleculeContainer, pach_dump, pach_load, pach_rec
 from .pach_corpus import V0_NATIVE_PATH, V0_PATH, V2_PATH, load_corpus
 
 
-# The corpora are read once per session: five thousand records through gzip and json is a second of
-# work and every test below wants all of them.
-_CACHE = {}
-
-
+@cache
 def corpus(path):
-    if path not in _CACHE:
-        _CACHE[path] = load_corpus(path)
-    return _CACHE[path]
+    """Load each frozen corpus once for the test session."""
+    return load_corpus(path)
 
 
 def v2():
@@ -560,10 +556,7 @@ def test_the_answer_boundary_refuses_where_the_decoder_reports():
         MoleculeContainer.unpack(b'', compressed=False)
 
 
-#: `_dense_record`'s answer, built once: the two tests below decode the same 140 KB buffer.
-_DENSE = []
-
-
+@cache
 def _dense_record():
     """A well-formed v2 record for a near-15-regular graph on the format's 4095 atoms.
 
@@ -576,14 +569,12 @@ def _dense_record():
     """
     from random import Random
 
-    if not _DENSE:
-        n = 4095
-        slots = [i for i in range(1, n + 1) for _ in range(15)]
-        Random(20260907).shuffle(slots)
-        edges = {(min(a, b), max(a, b)) for a, b in zip(slots[::2], slots[1::2]) if a != b}
-        atoms = [(i, 0, 0, 6, b'\x00\x00', b'\x00\x00', 0xe0) for i in range(1, n + 1)]
-        _DENSE.append(synthetic(atoms, [(a, b, 1) for a, b in sorted(edges)]))
-    return _DENSE[0]
+    n = 4095
+    slots = [i for i in range(1, n + 1) for _ in range(15)]
+    Random(20260907).shuffle(slots)
+    edges = {(min(a, b), max(a, b)) for a, b in zip(slots[::2], slots[1::2]) if a != b}
+    atoms = [(i, 0, 0, 6, b'\x00\x00', b'\x00\x00', 0xe0) for i in range(1, n + 1)]
+    return synthetic(atoms, [(a, b, 1) for a, b in sorted(edges)])
 
 
 def test_a_graph_the_ring_perception_refuses_is_no_molecule_and_a_sentence():

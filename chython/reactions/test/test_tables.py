@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 #
-#  Copyright 2026 Ramil Nugmanov <nougmanoff@protonmail.com>
+#  Copyright 2026, 2027 Ramil Nugmanov <nougmanoff@protonmail.com>
 #  This file is part of chython.
 #
 #  chython is free software; you can redistribute it and/or modify
@@ -493,12 +493,15 @@ def test_nothing_loads_at_import():
     since a module-level compile would fill the caches before any accessor ran."""
     from subprocess import run
     from sys import executable
-    script = ('import chython.reactions._tables as t;'
-              'print(len(t._FUNCTIONAL_CACHE), t._RULES_CACHE, t._PROTECTIVE_CACHE)')
+    script = '''
+from chython.reactions import _tables as t
+
+for accessor in (t.functional_rules, t.reaction_rules, t.protective_rules, t.retro_templates, t.roles,
+                 t.metabolism_rules, t.metabolism_catalogue, t._metabolism_evidence):
+    assert accessor.cache_info().currsize == 0, accessor.__name__
+'''
     result = run([executable, '-c', script], capture_output=True, text=True)
     assert result.returncode == 0, result.stderr
-    assert result.stdout.split() == ['0', 'None', 'None'], (
-        'importing the loader compiled a table: ' + result.stdout)
 
 
 # --- what a bad row does ------------------------------------------------------------------------

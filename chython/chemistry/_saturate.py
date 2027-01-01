@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 #
-#  Copyright 2026 Ramil Nugmanov <nougmanoff@protonmail.com>
+#  Copyright 2026, 2027 Ramil Nugmanov <nougmanoff@protonmail.com>
 #  This file is part of chython.
 #
 #  chython is free software; you can redistribute it and/or modify
@@ -24,6 +24,7 @@ deterministic, and writes bond orders only, in Kekule form -- never a charge, ra
 """
 from collections import defaultdict
 from collections.abc import Sequence
+from functools import cache
 from typing import NamedTuple
 from ._implicit import environment_of
 from ..core import INFO, LOST, LogRecord, MoleculeContainer, REFUSED, recording
@@ -55,29 +56,22 @@ _BONDS_MAX = 256
 #: Search nodes per fragment.  Reaching it is a refusal with a record, never a truncated answer.
 _NODES_MAX = 100_000
 
-#: `(atomic number, charge, radical) -> {stated hydrogens or None: (order sums, ...)}`, built once
-#: from the compiled valence collection.  `None` collects every order sum at the key regardless of
-#: hydrogen count, which is what an `H_UNKNOWN` atom is allowed to take.
-_STATES_CACHE: dict[tuple[int, int, bool], dict[int | None, tuple[int, ...]]] = {}
 
-
+@cache
 def _states() -> dict[tuple[int, int, bool], dict[int | None, tuple[int, ...]]]:
-    """The valence collection indexed the way this pass asks it questions.
+    """Collect allowed bond order sums by element, charge, radical and hydrogen count.
 
+    The `None` hydrogen count collects every order sum, which is what an `H_UNKNOWN` atom may use.
     The environment column is dropped here, because whether a row's environment is satisfied depends
     on the assignment being searched for.  So this is the optimistic filter and `_accepts` is the
     exact one, asked of a complete assignment inside the search and before anything is written.
     """
-    if not _STATES_CACHE:
-        collected: dict[tuple[int, int, bool], dict[int | None, set[int]]] = defaultdict(
-            lambda: defaultdict(set))
-        for z, charge, radical, bonds, hydrogens, _ in valence_rules():
-            at = collected[(z, charge, radical)]
-            at[hydrogens].add(bonds)
-            at[None].add(bonds)
-        for key, by_h in collected.items():
-            _STATES_CACHE[key] = {h: tuple(sorted(bonds)) for h, bonds in by_h.items()}
-    return _STATES_CACHE
+    collected: dict[tuple[int, int, bool], dict[int | None, set[int]]] = defaultdict(lambda: defaultdict(set))
+    for z, charge, radical, bonds, hydrogens, _ in valence_rules():
+        at = collected[(z, charge, radical)]
+        at[hydrogens].add(bonds)
+        at[None].add(bonds)
+    return {key: {h: tuple(sorted(bonds)) for h, bonds in by_h.items()} for key, by_h in collected.items()}
 
 
 class _State(NamedTuple):

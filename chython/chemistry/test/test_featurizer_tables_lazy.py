@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 #
-#  Copyright 2026 Ramil Nugmanov <nougmanoff@protonmail.com>
+#  Copyright 2026, 2027 Ramil Nugmanov <nougmanoff@protonmail.com>
 #  This file is part of chython.
 #
 #  chython is free software; you can redistribute it and/or modify
@@ -16,12 +16,9 @@
 #  You should have received a copy of the GNU Lesser General Public License
 #  along with this program; if not, see <https://www.gnu.org/licenses/>.
 #
-"""The descriptor tables load on first use, and none of them loads on import.
+"""Descriptor tables load on first use.
 
-`tables/maccs.tsv` compiles 158 queries and `tables/qed_alerts.tsv` 64, which is the cost `import
-chython` would pay on a path that never asks for a descriptor.  Asserted in a subprocess: the caches are
-module-level dicts, so once any test in the session has touched one, an in-process check would read a
-warm cache and pass whatever the import does.
+Check import in a fresh process because other tests may already have used the descriptors.
 """
 from pathlib import Path
 from subprocess import run
@@ -31,32 +28,30 @@ from sys import executable
 #: The repo root, so the subprocess imports this checkout and not an installed copy.
 ROOT = Path(__file__).resolve().parents[3]
 
-#: One line per cache, printed as `NAME<tab>True|False`.  The import must leave every one of them cold.
 _SCRIPT = """
 import sys
-sys.path.insert(0, '__PACKAGE_ROOT__')
+sys.path.insert(0, sys.argv[1])
 import chython.chemistry
 from chython.chemistry import _tables as t
 
-for name in ('_MACCS_CACHE', '_QED_ALERTS_CACHE'):
-    sys.stdout.write('%s\\t%s\\n' % (name, bool(getattr(t, name))))
-sys.stdout.write('NUMPY\\t%s\\n' % ('numpy' in sys.modules))
+for loader in (t.crippen_rules, t.crippen_rules_by_role, t.hbond_rules, t.hbond_rules_by_role,
+               t.maccs_rules, t.maccs_rules_by_key, t.pharmacophore_rules, t.pharmacophore_rules_by_role,
+               t.qed_alerts, t.rotatable_rules, t.rotatable_rules_by_role, t.tpsa_rules):
+    print(f'{loader.__name__}\\t{bool(loader.cache_info().currsize)}')
+print(f'NUMPY\\t{"numpy" in sys.modules}')
 """
 
 
-def _probe(root):
-    # substitution rather than `%`, because the script formats its own output with `%s`
-    script = _SCRIPT.replace('__PACKAGE_ROOT__', str(root))
-    result = run([executable, '-c', script], capture_output=True, text=True)
+def _probe():
+    result = run([executable, '-c', _SCRIPT, str(ROOT)], capture_output=True, text=True)
     assert result.returncode == 0, result.stderr
     return dict(line.split('\t') for line in result.stdout.splitlines())
 
 
 def test_no_descriptor_table_loads_on_import():
-    state = _probe(ROOT)
-    cold = [name for name, loaded in state.items() if name != 'NUMPY' and loaded == 'False']
-    assert len(cold) == 2, state
-    assert 'True' not in [state[n] for n in state if n != 'NUMPY'], state
+    state = _probe()
+    loaded = [name for name, value in state.items() if name != 'NUMPY' and value == 'True']
+    assert not loaded, loaded
 
 
 def test_importing_chemistry_does_not_import_numpy():
@@ -66,7 +61,7 @@ def test_importing_chemistry_does_not_import_numpy():
     and a module-level import there is invisible until something measures it, since a dev environment
     has numpy either way.
     """
-    state = _probe(ROOT)
+    state = _probe()
     assert state['NUMPY'] == 'False', 'importing chython.chemistry pulled numpy in'
 
 
@@ -74,5 +69,5 @@ def test_the_tables_load_on_first_use_and_stay_loaded():
     from chython.chemistry._tables import maccs_rules, qed_alerts
 
     assert len(maccs_rules()) == 166
-    assert maccs_rules() is maccs_rules()          # the second call is the cache
+    assert maccs_rules() is maccs_rules()
     assert qed_alerts() is qed_alerts()

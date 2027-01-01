@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 #
-#  Copyright 2026 Ramil Nugmanov <nougmanoff@protonmail.com>
+#  Copyright 2026, 2027 Ramil Nugmanov <nougmanoff@protonmail.com>
 #  This file is part of chython.
 #
 #  chython is free software; you can redistribute it and/or modify
@@ -30,6 +30,7 @@ each rung's paired components out to it.
 """
 from collections import Counter
 from collections.abc import Callable, Container, Iterator, Mapping, Sequence
+from functools import cache
 from itertools import chain, product as cartesian
 from typing import NamedTuple
 
@@ -37,7 +38,7 @@ from ._enumerate import (_claims, _deprotect_toward, _forms, _groups_over, _need
                          _strip_sites, _wl_hash,
                          deprotect, EnumeratedDeprotection, EnumeratedReaction, functional_groups, protective_groups)
 from ._numbering import fast_mapping
-from ._tables import functional_rules, protective_rules, reaction_rules
+from ._tables import ReactionRule, functional_rules, protective_rules, reaction_rules
 from ..core import (INFO, LOST, LogRecord, MoleculeContainer, REFUSED, ReactionContainer, STEREO_ABS,
                     STEREO_UNSPECIFIED)
 
@@ -260,18 +261,14 @@ def _ranked(found: list) -> list:
     def key(item):
         pool, outcome, _ = item
         given = sum(sum(_heavy(molecule).values()) for molecule in pool)
-        return (len(pool), -given, -_specificity(rules[outcome.rule_id]),
+        return (len(pool), -given, -_specificity(rules[outcome.rule_id].groups),
                 sorted(molecule.canonical_bytes for molecule in pool))
     return sorted(found, key=key)
 
 
-_RULES_BY_ID: dict = {}
-
-
-def _rules_by_id() -> dict:
-    if not _RULES_BY_ID:
-        _RULES_BY_ID.update((rule.id, rule) for rule in chain.from_iterable(reaction_rules().values()))
-    return _RULES_BY_ID
+@cache
+def _rules_by_id() -> dict[str, ReactionRule]:
+    return {rule.id: rule for rule in chain.from_iterable(reaction_rules().values())}
 
 
 def _translate(reaction, sources: Sequence[MoleculeContainer],
@@ -1321,16 +1318,11 @@ def _supplies(supply: Counter, targets: Sequence[Mapping[str, int]], rule) -> bo
     return False
 
 
-_SPECIFICITY_CACHE: dict[str, int] = {}
-
-
-def _specificity(rule) -> int:
+@cache
+def _specificity(group_names: tuple[str, ...]) -> int:
     """How many atoms the row's groups match together: the larger pattern is the narrower claim."""
-    size = _SPECIFICITY_CACHE.get(rule.id)
-    if size is None:
-        groups = functional_rules()
-        size = _SPECIFICITY_CACHE[rule.id] = sum(len(groups[group].query) for group in rule.groups)
-    return size
+    groups = functional_rules()
+    return sum(len(groups[name].query) for name in group_names)
 
 
 def _applications(recorded: MoleculeContainer, inputs: Sequence[MoleculeContainer],
@@ -1382,7 +1374,7 @@ def _applications(recorded: MoleculeContainer, inputs: Sequence[MoleculeContaine
         present.update(groups)
     fits: dict[tuple[int, ...], list] = {}
     for rule in chain.from_iterable(rules.values()):
-        wanted, counts = _needs(rule)
+        wanted, counts = _needs(rule.groups)
         if not wanted <= present.keys():        # presence only: an excess pool counts a repeat twice
             continue
         candidates = [[i for i, groups in enumerate(carried) if group in groups] for group in rule.groups]
@@ -1412,7 +1404,7 @@ def _applications(recorded: MoleculeContainer, inputs: Sequence[MoleculeContaine
             supply.update(molecule.element_counts)
         sizes = _built_sizes(run, sizes_wanted)
         try:
-            for rule in sorted(fits[subset], key=_specificity, reverse=True):
+            for rule in sorted(fits[subset], key=lambda rule: _specificity(rule.groups), reverse=True):
                 if not _supplies(supply, targets, rule):
                     continue
                 for outcome in _outcomes(rule, run, sizes, [forms[i] for i in subset]):

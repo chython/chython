@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 #
-#  Copyright 2026 Ramil Nugmanov <nougmanoff@protonmail.com>
+#  Copyright 2026, 2027 Ramil Nugmanov <nougmanoff@protonmail.com>
 #  This file is part of chython.
 #
 #  chython is free software; you can redistribute it and/or modify
@@ -49,7 +49,7 @@ seen as the cage is, the view the one whose shortest projected bond is longest; 
 | tricyclo[7.2.1.0(4,10)]dodecane | a bicyclo[3.2.1]octane butano-bridged across its three-atom bridge |
 | bicyclo[1.1.1]pentane, bicyclo[2.1.1]hexane, adamantane, twistane, cubane, prismane, tetrahedrane | |
 """
-from functools import lru_cache
+from functools import cache
 from itertools import combinations, islice
 from math import atan2, cos, pi, radians, sin, tan
 
@@ -328,7 +328,7 @@ def _blocks(mol):
     return ring_blocks(mol)
 
 
-@lru_cache()
+@cache
 def _shapes():
     """Per skeleton, its drawings: `(name, skeleton, points, inside, bearing, crossed, depth)`, points, depth and the
     sets keyed by skeleton atom, `bearing` the atoms the reference molecule substitutes, `crossed` those `_crossed`,
@@ -620,7 +620,7 @@ def _sampled(mol, atoms, rank=None):
     return out
 
 
-@lru_cache()
+@cache
 def _models():
     """Skeleton key -> `(skeleton, {atom: xyz})` of each model."""
     out = {}
@@ -633,7 +633,7 @@ def _models():
     return out
 
 
-@lru_cache()
+@cache
 def _drawn_keys():
     """Skeleton key -> one `False` per drawn shape of it: a drawn skeleton keeps to its drawing."""
     out = {}
