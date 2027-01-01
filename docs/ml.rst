@@ -110,7 +110,9 @@ In the enol of acetic acid the two oxygens are interchangeable, so the mask excl
 
     from chython import tautomer_targets
 
-    reference, enol = smiles('CC(O)=O').enumerate_tautomers()
+    acid = smiles('CC(O)=O')
+    acid.canonicalize()
+    reference, enol = acid.enumerate_tautomers()
     target_h, mask = tautomer_targets(enol, reference)
     drawn_h = enol.state_view().hydrogens
     print(drawn_h.tolist(), target_h, mask)
@@ -121,6 +123,12 @@ In the enol of acetic acid the two oxygens are interchangeable, so the mask excl
 
     [2, 0, 1, 1] [3, 0, 1, 0] [True, True, False, False]
     0.5
+
+For an ensemble input, :ref:`microstate-graph` supplies molecules to encode with ``state_view()``.
+Pool the encodings within a charge layer to represent its tautomer family. Use the same
+untruncated state set across equivalent drawings when testing invariance. For microscopic pKa,
+the transitions with ``delta_protons == -1`` give acid–base pairs and the corresponding site IDs.
+Macroscopic pKa uses the populations of adjacent charge layers.
 
 Encoding
 --------

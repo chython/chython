@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 #
-#  Copyright 2026 Ramil Nugmanov <nougmanoff@protonmail.com>
+#  Copyright 2026, 2027 Ramil Nugmanov <nougmanoff@protonmail.com>
 #  This file is part of chython.
 #
 #  chython is free software; you can redistribute it and/or modify
@@ -51,7 +51,7 @@ _CHARGE_MIN, _CHARGE_MAX = -4, 8
 def alternating_paths(molecule: MoleculeContainer, start: int, targets: frozenset[int],
                       allowed: frozenset[int], *, odd_length_only: bool = False,
                       minimum_length: int = 1, stop_at_target: bool = True,
-                      budget: int = _WALK_BUDGET) -> Iterator[list[Flip]]:
+                      budget: int = _WALK_BUDGET, on_limit=None) -> Iterator[list[Flip]]:
     """Yield every simple path from `start` into `targets` whose bond orders can alternate.
 
     A path is yielded as `[(u, v, new order), ...]`: the first bond goes up by one, the second down,
@@ -78,7 +78,9 @@ def alternating_paths(molecule: MoleculeContainer, start: int, targets: frozense
     steps = 0
     while stack:
         steps += 1
-        if steps > budget:                   # pragma: no cover - needs a pathological input
+        if steps > budget:
+            if on_limit is not None:
+                on_limit()
             return
         last, current, depth, order = stack.pop()
         if len(path) > depth:                # backtracking: drop the tail this frame replaces

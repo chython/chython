@@ -1,0 +1,76 @@
+# Single-substrate metabolic edits. Sites and products list retained map numbers.
+# In sites, = separates interchangeable anchors and a comma separates ordered roles.
+# For fragment transfer, the auxiliary donor supplies the fragment and the donor query anchors at :11.
+# Probes are substrate>>one principal product. References document the chemistry or the exact probe.
+# Public reference structures used in the aromatic probes.
+# Benzene https://pubchem.ncbi.nlm.nih.gov/compound/241
+# Phenol https://pubchem.ncbi.nlm.nih.gov/compound/996
+# Aniline https://pubchem.ncbi.nlm.nih.gov/compound/6115
+# The bile acid probe uses cholic acid and taurocholic acid.
+# https://pubchem.ncbi.nlm.nih.gov/compound/221493 and https://pubchem.ncbi.nlm.nih.gov/compound/6675
+# Category names describe the edit or its role in a conjugation pathway.
+id	family	phase	category	smirks	sites	products	exclude	donor	probe	reference
+
+# Oxidation
+metabolism:aliphatic-hydroxylation	aliphatic-hydroxylation	1	oxidation	[C;z1;x0;h1,h2,h3:1]>>[C:1]O	1	1	-	-	CCC>>CC(O)C	https://doi.org/10.1186/s13321-018-0324-5
+metabolism:aromatic-hydroxylation	aromatic-hydroxylation	1	oxidation	[c;h1:1]>>[c:1]O	1	1	-	-	c1ccccc1>>Oc1ccccc1	https://doi.org/10.1186/s13321-018-0324-5
+metabolism:amine-oxide	n-oxidation	1	oxidation	[N;z1;x0;D3;h0:1]>>[N+:1][O-]	1	1	[N;*:1]-[C;z2,z3;*]	-	CN(C)C>>C[N+](C)(C)[O-]	https://doi.org/10.1186/s13321-018-0324-5
+metabolism:aza-aromatic-oxide	n-oxidation	1	oxidation	[n;D2;h0:1]>>[n+:1][O-]	1	1	-	-	n1ccccc1>>[O-][n+]1ccccc1	https://doi.org/10.1186/s13321-018-0324-5
+metabolism:sulfide-oxidation	s-oxidation	1	oxidation	[C;z1,z4;M]-[S;D2;z1;h0:1]-[C;z1,z4;M]>>[S:1]=O	1	1	-	-	CSC>>CS(C)=O	https://doi.org/10.1186/s13321-018-0324-5
+metabolism:sulfoxide-oxidation	s-oxidation	1	oxidation	[S;D3:1](=[O;M])(-[#6;M])-[#6;M]>>[S:1]=O	1	1	-	-	CS(C)=O>>CS(C)(=O)=O	https://doi.org/10.1186/s13321-018-0324-5
+metabolism:n-dealkylation	n-dealkylation	1	oxidation	[N;z1;x0;D2,D3:1]-[C;z1;x1;h1,h2,h3;!R:2]>>[N:1].[C:2]=O	1,2	1	[N;*:1]-[C;z2,z3;*]	-	CN(C)C>>CNC	https://doi.org/10.1186/s13321-018-0324-5
+metabolism:o-dealkylation	o-dealkylation	1	oxidation	[C;z1,z4;M]-[O;D2:1]-[C;z1;x1;h1,h2,h3;!R:2]>>[O:1].[C:2]=O	1,2	1	-	-	COc1ccccc1>>Oc1ccccc1	https://doi.org/10.1186/s13321-018-0324-5
+metabolism:alcohol-oxidation	alcohol-oxidation	1	oxidation	[C;z1;x1;h1,h2:1]-[O;D1;h1:2]>>[C:1]=[O:2]	1,2	1	-	-	OCc1ccccc1>>O=Cc1ccccc1	https://doi.org/10.1186/s13321-018-0324-5
+metabolism:alkene-epoxidation	epoxidation	1	oxidation	[C;z2:1]=[C;z2:2]>>[C:1]1[C:2]O1	1=2	1	-	-	C=C>>C1CO1	https://reactome.org/content/detail/R-HSA-211945
+metabolism:s-dealkylation	s-dealkylation	1	oxidation	[C;z1,z4;M]-[S;z1;D2:1]-[C;z1;x1;h1,h2,h3;!R:2]>>[S:1].[C:2]=O	1,2	1	-	-	CSC>>CS	https://doi.org/10.1186/s13321-018-0324-5
+metabolism:arylamine-n-hydroxylation	n-hydroxylation	1	oxidation	[c;M]-[N;D1;h2:1]>>[N:1]O	1	1	-	-	Nc1ccccc1>>ONc1ccccc1	https://reactome.org/content/detail/R-HSA-211945
+metabolism:primary-amine-deamination	oxidative-deamination	1	oxidation	[C;z1;x1;h1,h2:1]-[N;D1;h2:2]>>[C:1]=O.[N:2]	1,2	1	-	-	CCN>>CC=O	https://enzyme.expasy.org/EC/1.4.3.21
+metabolism:aldehyde-oxidation	aldehyde-oxidation	1	oxidation	[C;z2;x1;h1,h2:1]=[O;D1;M]>>[C:1]O	1	1	-	-	CC=O>>CC(=O)O	https://enzyme.expasy.org/EC/1.2.1.3
+
+# Reduction
+metabolism:carbonyl-reduction	carbonyl-reduction	1	reduction	[C;z2;x1:1]=[O;D1:2]>>[C:1][O:2]	1,2	1	-	-	CC(=O)C>>CC(O)C	https://doi.org/10.1186/s13321-018-0324-5
+metabolism:amine-oxide-reduction	n-oxide-reduction	1	reduction	[N+;D4:1]-[O-;D1]>>[N:1]	1	1	-	-	C[N+](C)(C)[O-]>>CN(C)C	https://doi.org/10.1186/s13321-018-0324-5
+metabolism:aza-aromatic-oxide-reduction	n-oxide-reduction	1	reduction	[n+;D3:1]-[O-;D1]>>[n:1]	1	1	-	-	[O-][n+]1ccccc1>>n1ccccc1	https://doi.org/10.1186/s13321-018-0324-5
+metabolism:sulfoxide-reduction	sulfoxide-reduction	1	reduction	[S;D3:1](=[O;D1])(-[#6;M])-[#6;M]>>[S:1]	1	1	-	-	CS(C)=O>>CSC	https://doi.org/10.1186/s13321-018-0324-5
+metabolism:disulfide-reduction	disulfide-reduction	1	reduction	[#6;M]-[S;D2:1]-[S;D2:2]-[#6;M]>>[S:1].[S:2]	1=2	1,2	-	-	CSSC>>CS	https://enzyme.expasy.org/EC/1.8.1.8
+metabolism:nitro-to-nitroso	nitro-reduction	1	reduction	[c;M]-[N+;D3:1](=[O;D1:2])-[O-;D1]>>[N:1]=[O:2]	1,2	1	-	-	[O-][N+](=O)c1ccccc1>>O=Nc1ccccc1	https://doi.org/10.1186/s13321-018-0324-5
+metabolism:nitroso-to-hydroxylamine	nitro-reduction	1	reduction	[c;M]-[N;D2:1]=[O;D1:2]>>[N:1][O:2]	1,2	1	-	-	O=Nc1ccccc1>>ONc1ccccc1	https://doi.org/10.1186/s13321-018-0324-5
+metabolism:hydroxylamine-to-amine	nitro-reduction	1	reduction	[c;M]-[N;D2;h1:1]-[O;D1;h1]>>[N:1]	1	1	-	-	ONc1ccccc1>>Nc1ccccc1	https://doi.org/10.1186/s13321-018-0324-5
+metabolism:aryl-azo-reduction	azo-reduction	1	reduction	[c;M]-[N;D2:1]=[N;D2:2]-[c;M]>>[N:1].[N:2]	1=2	1,2	-	-	c1ccc(N=Nc2ccccc2)cc1>>Nc1ccccc1	https://enzyme.expasy.org/EC/1.7.1.6
+metabolism:para-quinone-reduction	quinone-reduction	1	reduction	[C:1]1(=[O:7])[C:2]=[C:3][C:4](=[O:8])[C,c:5]=,:[C,c:6]1>>[c:1]1([O:7])[c:2][c:3][c:4]([O:8])[c:5][c:6]1	1=4	1	-	-	O=C1C=CC(=O)C=C1>>Oc1ccc(O)cc1	https://enzyme.expasy.org/EC/1.6.5.2
+metabolism:ortho-quinone-reduction	quinone-reduction	1	reduction	[C:1]1(=[O:7])[C:2](=[O:8])[C:3]=[C:4][C:5]=[C:6]1>>[C:1]1([O:7])=[C:2]([O:8])[C:3]=[C:4][C:5]=[C:6]1	1=2	1	-	-	O=C1C(=O)C=CC=C1>>Oc1ccccc1O	https://enzyme.expasy.org/EC/1.6.5.2
+metabolism:enal-reduction	alkene-reduction	1	reduction	[C;z2:1]=[C;z2:2]-[C;h1;x1;M]=[O;D1;M]>>[C:1][C:2]	1,2	1	-	-	CC=CC=O>>CCCC=O	https://enzyme.expasy.org/EC/1.3.1.74
+
+# Hydrolysis
+metabolism:ester-hydrolysis	hydrolysis	1	hydrolysis	[C;x2:1](=[O;D1;M])-[O;D2:2]-[C;z1,z4;M]>>[C:1]O.[O:2]	1,2	1,2	-	-	CC(=O)OCC>>CC(=O)O	https://doi.org/10.1186/s13321-018-0324-5
+metabolism:amide-hydrolysis	hydrolysis	1	hydrolysis	[C;x2:1](=[O;D1;M])-[N:2]>>[C:1]O.[N:2]	1,2	1,2	-	-	CC(=O)NCC>>CC(=O)O	https://doi.org/10.1186/s13321-018-0324-5
+metabolism:epoxide-hydrolysis	hydrolysis	1	hydrolysis	[C;z1:1]1[C;z1:2][O;D2:3]1>>O[C@~:1][C@=:2][O:3]	1,3	1	-	-	C1CO1>>OCCO	https://enzyme.expasy.org/EC/3.3.2.10
+metabolism:thioester-hydrolysis	hydrolysis	1	hydrolysis	[C;x2:1](=[O;D1;M])-[S;D2:2]-[#6;M]>>[C:1]O.[S:2]	1,2	1,2	-	-	CC(=O)SC>>CC(=O)O	https://enzyme.expasy.org/EC/3.1.2.2
+metabolism:carbamate-hydrolysis	hydrolysis	1	hydrolysis	[C;x3:1](=[O;D1;M])([O;D2:2]-[#6;M])-[N:3]>>[C:1]=O.[O:2].[N:3]	1,2,3	2,3	-	-	CCOC(N)=O>>CCO	https://reactome.org/content/detail/R-HSA-211945
+metabolism:carbonate-hydrolysis	hydrolysis	1	hydrolysis	[C;x3:1](=[O;D1;M])([O;D2:2]-[#6;M])-[O;D2:3]-[#6;M]>>[C:1]=O.[O:2].[O:3]	1,2,3	2,3	-	-	COC(=O)OC>>CO	https://enzyme.expasy.org/EC/3.1.1.1
+metabolism:anhydride-hydrolysis	hydrolysis	1	hydrolysis	[C;x2:1](=[O;D1;M])-[O;D2:2]-[C;x2:3]=[O;D1;M]>>[C:1]O.[O:2][C:3]	1,2	1,3	-	-	CC(=O)OC(C)=O>>CC(=O)O	https://reactome.org/content/detail/R-HSA-211945
+metabolism:sulfate-ester-hydrolysis	hydrolysis	1	hydrolysis	[O;D2:1](-[#6;M])-[S;D4:2](=[O;D1;M])(=[O;D1;M])-[O;D1;*;M]>>[O:1].[S:2]O	1,2	1	-	-	O=S(=O)(O)Oc1ccccc1>>Oc1ccccc1	https://enzyme.expasy.org/EC/3.1.6.1
+metabolism:phosphate-monoester-hydrolysis	hydrolysis	1	hydrolysis	[#6;M]-[O;D2:1]-[P;D4:2](=[O;D1;M])([O;D1;*;M])-[O;D1;*;M]>>[O:1].[P:2]O	1,2	1	-	-	COP(=O)(O)O>>CO	https://enzyme.expasy.org/EC/3.1.3.1
+metabolism:beta-o-glucuronide-hydrolysis	hydrolysis	1	hydrolysis	[C,c;z1,z4;M]-[O;D2:1]-[C;@;h1:2]1[C;@@;h1;M]([O;D1;h1;M])[C;@;h1;M]([O;D1;h1;M])[C;@@;h1;M]([O;D1;h1;M])[C;@;h1;M]([C;M](=[O;D1;M])[O;D1;*;M])[O;R;M]1>>[O:1].[C@=:2]O	1,2	1	-	-	c1ccccc1O[C@H]2[C@@H]([C@H]([C@@H]([C@H](O2)C(=O)O)O)O)O>>Oc1ccccc1	https://enzyme.expasy.org/EC/3.2.1.31
+
+# Conjugation
+metabolism:o-glucuronidation	glucuronidation	2	conjugation	[O;D1;h1:1]-[C;z1,z4;M].[O;D1;h1:11]-[C;R:12]-[O;D2;R;M]>>[O:1][C;@=:12]	1	1	-	O[C@H]1[C@@H]([C@H]([C@@H]([C@H](O1)C(=O)O)O)O)O	Oc1ccccc1>>c1ccccc1O[C@H]2[C@@H]([C@H]([C@@H]([C@H](O2)C(=O)O)O)O)O	https://pubchem.ncbi.nlm.nih.gov/compound/87235
+metabolism:o-sulfation	sulfation	2	conjugation	[O;D1;h1:1]-[#6;M]>>[O:1]S(=O)(=O)O	1	1	[O;*:1]-[C]=O	-	Oc1ccccc1>>O=S(=O)(O)Oc1ccccc1	https://doi.org/10.1186/s13321-018-0324-5
+metabolism:glutathione-michael	glutathione-conjugation	2	conjugation	[C:1]=[C:2]-[C;M]=[O;M].[S;D1;h1:11]>>[C:1]([S:11])[C:2]	1,2	1	-	N[C@@H](CCC(=O)N[C@@H](CS)C(=O)NCC(=O)O)C(=O)O	C=CC(=O)C>>N[C@@H](CCC(=O)N[C@@H](CSCCC(C)=O)C(=O)NCC(=O)O)C(=O)O	https://doi.org/10.1186/s13321-018-0324-5
+metabolism:acyl-glucuronidation	glucuronidation	2	conjugation	[O;D1;h1:1]-[C;D3;x2;M]=[O;D1;M].[O;D1;h1:11]-[C;R:12]-[O;D2;R;M]>>[O:1][C;@=:12]	1	1	-	O[C@H]1[C@@H]([C@H]([C@@H]([C@H](O1)C(=O)O)O)O)O	O=C(O)c1ccccc1>>O=C(O[C@H]1[C@@H]([C@H]([C@@H]([C@H](O1)C(=O)O)O)O)O)c1ccccc1	https://reactome.org/content/detail/R-HSA-156580
+metabolism:arylamine-n-glucuronidation	glucuronidation	2	conjugation	[c;M]-[N;D1;h2:1].[O;D1;h1:11]-[C;R:12]-[O;D2;R;M]>>[N:1][C;@=:12]	1	1	-	O[C@H]1[C@@H]([C@H]([C@@H]([C@H](O1)C(=O)O)O)O)O	Nc1ccccc1>>c1ccccc1N[C@H]1[C@@H]([C@H]([C@@H]([C@H](O1)C(=O)O)O)O)O	https://reactome.org/content/detail/R-HSA-156580
+metabolism:s-glucuronidation	glucuronidation	2	conjugation	[#6;M]-[S;D1;h1:1].[O;D1;h1:11]-[C;R:12]-[O;D2;R;M]>>[S:1][C;@=:12]	1	1	-	O[C@H]1[C@@H]([C@H]([C@@H]([C@H](O1)C(=O)O)O)O)O	Sc1ccccc1>>c1ccccc1S[C@H]1[C@@H]([C@H]([C@@H]([C@H](O1)C(=O)O)O)O)O	https://enzyme.expasy.org/EC/2.4.1.17
+metabolism:glutathione-epoxide	glutathione-conjugation	2	conjugation	[C;z1:1]1[C;z1:2][O;D2:3]1.[S;D1;h1:11]>>[S:11][C@~:1][C@=:2][O:3]	1,3	1	-	N[C@@H](CCC(=O)N[C@@H](CS)C(=O)NCC(=O)O)C(=O)O	C1CO1>>N[C@@H](CCC(=O)N[C@@H](CSCCO)C(=O)NCC(=O)O)C(=O)O	https://enzyme.expasy.org/EC/2.5.1.18
+metabolism:arylamine-n-acetylation	acetylation	2	conjugation	[c;M]-[N;D1;h2:1]>>[N:1]C(=O)C	1	1	-	-	Nc1ccccc1>>CC(=O)Nc1ccccc1	https://enzyme.expasy.org/EC/2.3.1.5
+metabolism:catechol-o-methylation	methylation	2	conjugation	[O;D1;h1:1]-[c;M]:[c;M]-[O;D1;h1;M]>>[O:1]C	1	1	-	-	Oc1ccccc1O>>COc1ccccc1O	https://enzyme.expasy.org/EC/2.1.1.6
+metabolism:thiol-s-methylation	methylation	2	conjugation	[#6;M]-[S;D1;h1:1]>>[S:1]C	1	1	-	-	Sc1ccccc1>>CSc1ccccc1	https://enzyme.expasy.org/EC/2.1.1.9
+metabolism:nicotinamide-n-methylation	methylation	2	conjugation	[n;D2;h0:1]1[c;M][c;M](-[C;M](=[O;D1;M])-[N;D1;h2;M])[c;M][c;M][c;M]1>>[n+:1]C	1	1	-	-	NC(=O)c1cccnc1>>C[n+]1cccc(C(N)=O)c1	https://enzyme.expasy.org/EC/2.1.1.1
+metabolism:aroyl-glycine-conjugation	amino-acid-conjugation	2	conjugation	[c;M]-[C;D3;x2:1](=[O;D1;M])-[O;D1;h1].[N;D1;h2:11]>>[C:1][N:11]	1	1	-	NCC(=O)O	O=C(O)c1ccccc1>>O=C(NCC(=O)O)c1ccccc1	https://enzyme.expasy.org/EC/2.3.1.13
+metabolism:arylacetyl-glycine-conjugation	amino-acid-conjugation	2	conjugation	[c;M]-[C;z1;h2;M]-[C;D3;x2:1](=[O;D1;M])-[O;D1;h1].[N;D1;h2:11]>>[C:1][N:11]	1	1	-	NCC(=O)O	O=C(O)Cc1ccccc1>>O=C(NCC(=O)O)Cc1ccccc1	https://enzyme.expasy.org/EC/2.3.1.13
+metabolism:arylacetyl-glutamine-conjugation	amino-acid-conjugation	2	conjugation	[c;M]-[C;z1;h2;M]-[C;D3;x2:1](=[O;D1;M])-[O;D1;h1].[N;D1;h2:11]>>[C:1][N:11]	1	1	-	N[C@@H](CCC(N)=O)C(=O)O	O=C(O)Cc1ccccc1>>O=C(N[C@@H](CCC(N)=O)C(=O)O)Cc1ccccc1	https://doi.org/10.1016/j.cell.2020.02.016
+metabolism:bile-acid-taurine-conjugation	amino-acid-conjugation	2	conjugation	[#6;r5;M]1([C;z1;h1;M]([C;h3;M])[C;z1;h2;M][C;z1;h2;M][C;D3;x2:1](=[O;D1;M])[O;D1;h1])[#6;r5;M][#6;r5;M][#6;r5;r6;M][#6;r5;r6;M]1.[N;D1;h2:11]>>[C:1][N:11]	1	1	-	NCCS(=O)(=O)O	C[C@H](CCC(=O)O)[C@H]1CC[C@@H]2[C@@]1([C@H](C[C@H]3[C@H]2[C@@H](C[C@H]4[C@@]3(CC[C@H](C4)O)C)O)O)C>>C[C@H](CCC(=O)NCCS(=O)(=O)O)[C@H]1CC[C@@H]2[C@@]1([C@H](C[C@H]3[C@H]2[C@@H](C[C@H]4[C@@]3(CC[C@H](C4)O)C)O)O)C	https://enzyme.expasy.org/EC/2.3.1.65
+
+# Conjugate-processing
+metabolism:glutathione-gamma-glutamyl-cleavage	glutathione-conjugation	2	conjugate-processing	[C;M](=[O;D1;M])([O;D1;*;M])-[C;z1;M]([N;D1;h2;M])-[C;z1;M]-[C;z1;M]-[C;x2:1](=[O;D1;M])-[N;D2;h1:2]-[C;z1;M]([C;z1;M]-[S;D2;M]-[#6;M])-[C;x2;M](=[O;D1;M])-[N;D2;h1;M]-[C;h2;M]-[C;x2;M](=[O;D1;M])-[O;D1;*;M]>>[C:1]O.[N:2]	1,2	2	-	-	N[C@@H](CCC(=O)N[C@@H](CSCCC(C)=O)C(=O)NCC(=O)O)C(=O)O>>N[C@@H](CSCCC(C)=O)C(=O)NCC(=O)O	https://enzyme.expasy.org/EC/2.3.2.2
+metabolism:cysteinylglycine-cleavage	glutathione-conjugation	2	conjugate-processing	[N;D1;h2;M]-[C;z1;M]([C;z1;M]-[S;D2;M]-[#6;M])-[C;x2:1](=[O;D1;M])-[N;D2;h1:2]-[C;h2;M]-[C;M](=[O;D1;M])-[O;D1;*;M]>>[C:1]O.[N:2]	1,2	1	-	-	N[C@@H](CSCCC(C)=O)C(=O)NCC(=O)O>>N[C@@H](CSCCC(C)=O)C(=O)O	https://enzyme.expasy.org/EC/3.4.13.19
+metabolism:mercapturate-formation	glutathione-conjugation	2	conjugate-processing	[N;D1;h2:1]-[C;z1;M]([C;z1;M]-[S;D2;M]-[#6;M])-[C;M](=[O;D1;M])-[O;D1;*;M]>>[N:1]C(=O)C	1	1	-	-	N[C@@H](CSCCC(C)=O)C(=O)O>>CC(=O)N[C@@H](CSCCC(C)=O)C(=O)O	https://enzyme.expasy.org/EC/2.3.1.80

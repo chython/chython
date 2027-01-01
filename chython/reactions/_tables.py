@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 #
-#  Copyright 2026 Ramil Nugmanov <nougmanoff@protonmail.com>
+#  Copyright 2026, 2027 Ramil Nugmanov <nougmanoff@protonmail.com>
 #  This file is part of chython.
 #
 #  chython is free software; you can redistribute it and/or modify
@@ -24,14 +24,16 @@ names `functional.tsv` groups rather than repeating them.  This is the knowledge
 and may not import the enumerators beside it.
 """
 import re
+from functools import lru_cache
 from importlib.resources import files
 from itertools import product as cartesian
 from typing import NamedTuple
-from ..core import QueryContainer, ReactionTemplate, read_smarts, read_smirks
+from ..core import MoleculeContainer, QueryContainer, ReactionTemplate, read_smarts, read_smiles, read_smirks
 
 
-__all__ = ['FunctionalGroup', 'ProtectiveGroup', 'ReactionRule', 'RetroTemplate', 'Role', 'SLOT_STRIDE',
-           'compose_retro', 'compose_smirks', 'functional_rules', 'protective_rules', 'read_table',
+__all__ = ['FunctionalGroup', 'MetabolismEvidence', 'MetabolismRuleInfo', 'ProtectiveGroup', 'ReactionRule',
+           'RetroTemplate', 'Role', 'SLOT_STRIDE', 'compose_retro', 'compose_smirks', 'functional_rules',
+           'metabolism_catalogue', 'metabolism_evidence', 'protective_rules', 'read_table',
            'reaction_rules', 'retro_templates', 'roles']
 
 
@@ -620,6 +622,130 @@ def reaction_rules() -> dict[str, tuple[ReactionRule, ...]]:
 #: `carbonyl` and `carboxyl` keep the carbon and rebuild the oxygen, so both name C.
 PROTECTS_ELEMENTS = {'hydroxyl': 'O', 'diol': 'O', 'amine': 'N', 'thiol': 'S',
                      'carbonyl': 'C', 'carboxyl': 'C'}
+
+
+_METABOLISM_CATEGORIES = {1: {'oxidation', 'reduction', 'hydrolysis'},
+                          2: {'conjugation', 'conjugate-processing'}}
+_METABOLISM_TAXON_GROUPS = {'mammals', 'birds', 'reptiles', 'amphibians', 'fish'}
+_METABOLISM_ASSAY_TYPES = {'in-vivo', 'in-vitro', 'recombinant'}
+
+
+class MetabolismRuleInfo(NamedTuple):
+    """Catalogue entry for a single transformation."""
+
+    id: str
+    family: str
+    phase: int
+    category: str
+    reference: str
+
+
+class MetabolismEvidence(NamedTuple):
+    """One reported substrate-to-product conversion for an NCBI species taxon."""
+
+    rule_id: str
+    taxon_id: int
+    scientific_name: str
+    group: str
+    assay_type: str
+    substrate_smiles: str
+    product_smiles: str
+    reference: str
+    assay: str
+
+
+class MetabolismRule(NamedTuple):
+    """One substrate transformation, with the atom roles used to report an outcome."""
+
+    id: str
+    family: str
+    phase: int
+    category: str
+    template: ReactionTemplate
+    site_query_ids: tuple[int, ...]
+    site_maps: tuple[int, ...]
+    interchangeable: bool
+    product_maps: tuple[int, ...]
+    exclude: tuple[QueryContainer, int] | None
+    donor: MoleculeContainer | None
+    donor_query_id: int | None
+    probe: str
+    reference: str
+
+
+@lru_cache(maxsize=1)
+def metabolism_rules() -> tuple[MetabolismRule, ...]:
+    """Compile the public transformation corpus in file order."""
+    rules = {}
+    for row in read_table('metabolism.tsv'):
+        rule_id = row['id']
+        if not rule_id.startswith('metabolism:') or rule_id in rules:
+            raise ValueError(f'metabolism.tsv: invalid or repeated rule ID {rule_id!r}')
+        phase = int(row['phase'])
+        category = row['category']
+        if category not in _METABOLISM_CATEGORIES.get(phase, ()):
+            raise ValueError(f'{rule_id}: invalid category {category!r} for phase {phase}')
+        template = _read(row['smirks'], rule_id, row['family'])
+        reactant_maps = {number: n for n, number in template.reactant_map_numbers.items()}
+        interchangeable = '=' in row['sites']
+        site_maps = tuple(map(int, row['sites'].split('=' if interchangeable else ',')))
+        product_maps = tuple(map(int, row['products'].split(',')))
+        if any(n not in template.mapped_pairs for n in (*site_maps, *product_maps)):
+            raise ValueError(f'{rule_id}: site and product anchors must appear on both template sides')
+        exclude = None
+        if row['exclude'] != '-':
+            query = read_smarts(row['exclude'])
+            anchors = [n for n, number in query.map_numbers().items() if number == 1]
+            if len(anchors) != 1:
+                raise ValueError(f'{rule_id}: exclusion must map one atom to :1')
+            exclude = query, anchors[0]
+        donor = None if row['donor'] == '-' else read_smiles(row['donor'])
+        donor_query_id = reactant_maps[11] if donor is not None else None
+        rules[rule_id] = MetabolismRule(rule_id, row['family'], phase, category, template,
+                                       tuple(reactant_maps[n] for n in site_maps), site_maps, interchangeable,
+                                       product_maps, exclude, donor, donor_query_id, row['probe'], row['reference'])
+    return tuple(rules.values())
+
+
+@lru_cache(maxsize=1)
+def metabolism_catalogue() -> tuple[MetabolismRuleInfo, ...]:
+    """Return the id, family, phase, category and public reference of each metabolism rule."""
+    return tuple(MetabolismRuleInfo(r.id, r.family, r.phase, r.category, r.reference) for r in metabolism_rules())
+
+
+@lru_cache(maxsize=1)
+def _metabolism_evidence() -> tuple[MetabolismEvidence, ...]:
+    rule_ids = {rule.id for rule in metabolism_catalogue()}
+    taxa = {}
+    records = {}
+    for row in read_table('metabolism_evidence.tsv'):
+        record = MetabolismEvidence(row['rule_id'], int(row['taxon_id']), row['scientific_name'], row['group'],
+                                    row['assay_type'], row['substrate_smiles'], row['product_smiles'],
+                                    row['reference'], row['assay'])
+        if record.rule_id not in rule_ids:
+            raise ValueError(f'metabolism_evidence.tsv: unknown rule {record.rule_id!r}')
+        if record.group not in _METABOLISM_TAXON_GROUPS or record.assay_type not in _METABOLISM_ASSAY_TYPES:
+            raise ValueError(f'metabolism_evidence.tsv: invalid group or assay type in {record!r}')
+        taxon = (record.scientific_name, record.group)
+        if record.taxon_id <= 0 or taxa.setdefault(record.taxon_id, taxon) != taxon:
+            raise ValueError(f'metabolism_evidence.tsv: invalid or inconsistent taxon ID {record.taxon_id}')
+        if record in records:
+            raise ValueError(f'metabolism_evidence.tsv: repeated observation {record!r}')
+        records[record] = None
+    return tuple(records)
+
+
+def metabolism_evidence(*, rule_id: str | None = None, taxon_id: int | None = None) -> tuple[MetabolismEvidence, ...]:
+    """Return public observations, optionally filtered by rule ID and NCBI Taxonomy species ID.
+
+    A record supports the reported conversion in its assay. An empty result indicates that the
+    catalogue has no observation for the requested filters.
+    """
+    records = _metabolism_evidence()
+    if rule_id is None and taxon_id is None:
+        return records
+    return tuple(record for record in records if (rule_id is None or record.rule_id == rule_id)
+                 and (taxon_id is None or record.taxon_id == taxon_id))
 
 
 def protective_rules() -> dict[str, ProtectiveGroup]:

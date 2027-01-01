@@ -4,7 +4,7 @@ build-backend = 'setuptools.build_meta'
 
 [project]
 name = 'chython'
-version = '3.10'
+version = '3.11'
 description = 'Library for processing molecules and reactions in python way'
 authors = [{name = 'Ramil Nugmanov', email = 'nougmanoff@protonmail.com'}]
 license = 'LGPL-3.0-or-later'
@@ -115,8 +115,8 @@ namespaces = false
 'chython.depict.layout' = ['clean2d.js']
 'chython.depict.metrics' = ['helvetica.tsv', 'times.tsv']
 'chython.core' = ['valence_rules.tsv', 'elements.tsv', 'isotopes.tsv', 'RULES.md']
-'chython.chemistry' = ['tables/abbreviations.tsv', 'tables/standardize_groups.tsv', 'tables/standardize_metals.tsv', 'tables/hydrogen_repairs.tsv', 'tables/pyrazolone_preferences.tsv', 'tables/resonance.tsv', 'tables/salts.tsv', 'tables/acids.tsv', 'tables/sybyl_types.tsv', 'tables/residues.tsv', 'tables/rotatable.tsv', 'tables/hbond.tsv', 'tables/pharmacophore.tsv', 'tables/tpsa.tsv', 'tables/crippen.tsv', 'tables/covalent_radii.tsv', 'tables/maccs.tsv', 'tables/qed_alerts.tsv', 'tables/stereo_audit.tsv']
-'chython.reactions' = ['tables/functional.tsv', 'tables/protective.tsv', 'tables/reactions.tsv', 'tables/roles.tsv']
+'chython.chemistry' = ['tables/abbreviations.tsv', 'tables/standardize_groups.tsv', 'tables/standardize_metals.tsv', 'tables/hydrogen_repairs.tsv', 'tables/pyrazolone_preferences.tsv', 'tables/resonance.tsv', 'tables/salts.tsv', 'tables/acids.tsv', 'tables/ionization.tsv', 'tables/sybyl_types.tsv', 'tables/residues.tsv', 'tables/rotatable.tsv', 'tables/hbond.tsv', 'tables/pharmacophore.tsv', 'tables/tpsa.tsv', 'tables/crippen.tsv', 'tables/covalent_radii.tsv', 'tables/maccs.tsv', 'tables/qed_alerts.tsv', 'tables/stereo_audit.tsv']
+'chython.reactions' = ['tables/functional.tsv', 'tables/protective.tsv', 'tables/reactions.tsv', 'tables/roles.tsv', 'tables/metabolism.tsv', 'tables/metabolism_evidence.tsv']
 'chython.formats.ctfile' = ['CTFILE.md']
 'chython.formats.cdx' = ['vocabulary.tsv']
 'chython.polymers' = ['data/HELMCoreLibrary.json.gz', 'data/LICENSE-HELMMonomerSets']

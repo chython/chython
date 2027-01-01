@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 #
-#  Copyright 2026 Ramil Nugmanov <nougmanoff@protonmail.com>
+#  Copyright 2026, 2027 Ramil Nugmanov <nougmanoff@protonmail.com>
 #  This file is part of chython.
 #
 #  chython is free software; you can redistribute it and/or modify
@@ -23,6 +23,7 @@ may not import the passes beside them, which `test/test_dependency_direction.py`
 lexed by the core's `read_smarts`, the standardization tables through `compile_smarts` for its numbering.
 """
 from collections.abc import Sequence
+from functools import lru_cache
 from importlib.resources import files
 from typing import Any, NamedTuple
 from ._smarts import compile_smarts
@@ -541,6 +542,35 @@ class AcidRow(NamedTuple):
     def path(self) -> tuple[int, ...]:
         maps = self.query.map_numbers()
         return tuple(sorted(maps, key=maps.__getitem__))
+
+
+class IonizationRow(NamedTuple):
+    """A pair of site queries for exchanging one proton at the same atom."""
+
+    id: str
+    acid: tuple[QueryContainer, int]
+    base: tuple[QueryContainer, int]
+    exclude: tuple[QueryContainer, int] | None
+
+
+@lru_cache(maxsize=1)
+def ionization_rules() -> tuple[IonizationRow, ...]:
+    """Compile the conjugate pairs in `tables/ionization.tsv` on first use."""
+    def endpoint(text, rule_id):
+        query = read_smarts(text)
+        anchors = [n for n, number in query.map_numbers().items() if number == 1]
+        if len(anchors) != 1:
+            raise ValueError(f'{rule_id}: each ionization query must have one :1 atom')
+        return query, anchors[0]
+
+    rules = {}
+    for row in read_table('ionization.tsv'):
+        rule_id = row['id']
+        if not rule_id.startswith('ionization:') or rule_id in rules:
+            raise ValueError(f'ionization.tsv: invalid or repeated rule ID {rule_id!r}')
+        exclude = endpoint(row['exclude'], rule_id) if row['exclude'] != '-' else None
+        rules[rule_id] = IonizationRow(rule_id, endpoint(row['acid'], rule_id), endpoint(row['base'], rule_id), exclude)
+    return tuple(rules.values())
 
 
 _ACIDS_CACHE: dict[str, object] = {}

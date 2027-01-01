@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 #
-#  Copyright 2026 Ramil Nugmanov <nougmanoff@protonmail.com>
+#  Copyright 2026, 2027 Ramil Nugmanov <nougmanoff@protonmail.com>
 #  This file is part of chython.
 #
 #  chython is free software; you can redistribute it and/or modify
@@ -1378,7 +1378,8 @@ def _single_forms(molecule: MoleculeContainer) -> Iterator[MoleculeContainer | N
                 yield _form(molecule, work, systems, (('amidine', (states, orders)),))
 
 
-def isomer_forms(molecule: MoleculeContainer) -> list[MoleculeContainer]:
+def isomer_forms(molecule: MoleculeContainer, *, report: bool = False
+                 ) -> list[MoleculeContainer] | tuple[list[MoleculeContainer], bool]:
     """Ring, amidine and guanidine hydrogen placements for reaction template matching.
 
     The drawn form comes first and unmodified, with at most `_FORMS_MAX` forms in all. Each form
@@ -1386,7 +1387,7 @@ def isomer_forms(molecule: MoleculeContainer) -> list[MoleculeContainer]:
     For `CC1=NNC=C1` the two ring placements let one alkylation template read either nitrogen.
 
     A copy each, keeping the atom numbers and map numbers of `molecule`.  A form that does not kekulise as
-    a whole, though each system did alone, is not offered.  Reads only, and logs nothing.
+    a whole, though each system did alone, is not offered. With report=True return (forms, truncated).
     """
     work, systems, groups, units = _form_systems(molecule)
     target = work if work is not None else molecule
@@ -1400,21 +1401,24 @@ def isomer_forms(molecule: MoleculeContainer) -> list[MoleculeContainer]:
         if len(placements) > 1:
             choices.append([('amidine', p) for p in placements])
     if not choices:
-        return [molecule.copy()]
+        forms = [molecule.copy()]
+        return (forms, False) if report else forms
 
     drawn = molecule.canonical_bytes
     forms, seen = [molecule.copy()], {drawn}
     for combination in product(*choices):
-        if len(forms) >= _FORMS_MAX:
+        if not report and len(forms) >= _FORMS_MAX:
             break
         form = _form(molecule, work, systems, combination)
         if form is None:
             continue
         key = form.canonical_bytes
         if key not in seen:
+            if len(forms) >= _FORMS_MAX:
+                return forms, True
             seen.add(key)
             forms.append(form)
-    return forms
+    return (forms, False) if report else forms
 
 
 def _form(molecule: MoleculeContainer, work, systems, combination) -> MoleculeContainer | None:

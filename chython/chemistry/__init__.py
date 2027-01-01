@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 #
-#  Copyright 2026 Ramil Nugmanov <nougmanoff@protonmail.com>
+#  Copyright 2026, 2027 Ramil Nugmanov <nougmanoff@protonmail.com>
 #  This file is part of chython.
 #
 #  chython is free software; you can redistribute it and/or modify
@@ -38,6 +38,7 @@ from ._implicit import calc_implicit, check_valence
 from ._isomers import isomer_forms, standardize_isomers
 from ._kekule_form import standardize_kekule
 from ._maccs import maccs_bit_set, maccs_keys
+from ._microstates import Microstate, MicrostateGraph, MicrostateTransition, microstate_graph
 from ._perceive import perceive_bonds
 from ._pharmacophore import pharmacophore_invariants
 from ._protomers import neutralize
@@ -62,21 +63,24 @@ from ._tautomers import enumerate_tautomers, tautomer_targets
 from ._tpsa import tpsa
 from ..core.monomers import PeptideBranch, Peptide, Residue, monomers
 from ..core._core import (_set_canonicalize_fn, _set_enumerate_tautomers_fn, _set_featurizer_fns, _set_hydrogens_fns,
-                          _set_isomer_forms_fn, _set_isomers_fn, _set_kekule_form_fn, _set_protomers_fn,
+                          _set_isomer_forms_fn, _set_isomers_fn, _set_kekule_form_fn, _set_microstate_graph_fn,
+                          _set_protomers_fn,
                           _set_resonance_fn, _set_salts_fns, _set_standardize_fn,
                           _set_valence_fn)
 
 
 __all__ = ['ACID_CLASSES', 'ACID_ROLES', 'AbbreviationRow', 'BASE_CLASSES', 'CATION_CLASSES',
            'ComponentRow', 'DEFAULT_STABILIZER_CLASSES',
-           'Finding', 'Fix', 'LogRecord', 'Peptide', 'PeptideBranch', 'RegistrationFinding', 'Residue',
+           'Finding', 'Fix', 'LogRecord', 'Microstate', 'MicrostateGraph', 'MicrostateTransition',
+           'Peptide', 'PeptideBranch', 'RegistrationFinding', 'Residue',
            'SALT_CLASSES', 'SALT_MATCHES', 'SOLVATE_CLASSES', 'SOLVENT_CLASSES', 'SaltComposition', 'StereoAudit',
            'abbreviation_row', 'abbreviations_rows', 'alert_count', 'audit_stereo',
            'calc_implicit', 'canonicalize', 'check_valence', 'component_key', 'crippen_logp', 'crippen_mr',
            'decompose_salts', 'enumerate_tautomers', 'expand_abbreviations', 'explicify_hydrogens', 'fix_resonance',
            'fix_salt_charges', 'hydrogen_bond_acceptors_count',
            'hydrogen_bond_donors_count', 'implicify_hydrogens', 'maccs_bit_set', 'maccs_keys',
-           'monomers', 'neutralize', 'perceive_bonds', 'pharmacophore_invariants', 'qed', 'qed_properties',
+           'microstate_graph', 'monomers', 'neutralize', 'perceive_bonds', 'pharmacophore_invariants',
+           'qed', 'qed_properties',
            'rotatable_bonds_count',
            'saturate', 'split_salts', 'standardize', 'standardize_isomers',
            'standardize_kekule', 'tautomer_targets', 'tpsa']
@@ -87,6 +91,7 @@ _set_hydrogens_fns(implicify_hydrogens, explicify_hydrogens)
 _set_isomers_fn(standardize_isomers)
 _set_isomer_forms_fn(isomer_forms)
 _set_enumerate_tautomers_fn(enumerate_tautomers)
+_set_microstate_graph_fn(microstate_graph)
 _set_kekule_form_fn(standardize_kekule)
 _set_valence_fn(check_valence)
 _set_salts_fns(split_salts=split_salts, decompose_salts=decompose_salts, fix_salt_charges=fix_salt_charges)

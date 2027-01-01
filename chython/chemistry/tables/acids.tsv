@@ -2,9 +2,8 @@
 # Read by chython/chemistry/_tables.py, applied by chython/chemistry/_protomers.py.
 #
 # EVERY ROW IS A CHARGED SITE.  An `acid` row matches a cation with a proton to give, a `base` row
-# an anion that can take one, and both ends come back NEUTRAL -- that is the whole of neutralize().  A
-# neutral acid (phenol, carboxylic acid) and a neutral base (amine, pyridine) are not here: protonating or
-# deprotonating one CREATES charge, which is `enumerate_charged_forms`' question and not this one.
+# an anion that can take one, and both ends come back NEUTRAL -- that is the whole of neutralize().
+# Proton exchange at neutral sites uses the separate `microstate_graph()` rule table.
 #
 # COLUMNS
 #   id       the row's stable identity; it travels in every log record, so a report names a pattern.

@@ -1,5 +1,5 @@
 #
-#  Copyright 2026 Ramil Nugmanov <nougmanoff@protonmail.com>
+#  Copyright 2026, 2027 Ramil Nugmanov <nougmanoff@protonmail.com>
 #  This file is part of chython.
 #
 #  chython is free software; you can redistribute it and/or modify
@@ -810,6 +810,22 @@ cdef object _enumerate_tautomers_fn():
     return _enumerate_tautomers_impl
 
 
+cdef object _microstate_graph_impl = None
+
+
+def _set_microstate_graph_fn(fn):
+    """Register the microstate search."""
+    global _microstate_graph_impl
+    _microstate_graph_impl = fn
+
+
+cdef object _microstate_graph_fn():
+    if _microstate_graph_impl is None:
+        raise ImportError('microstate enumeration is implemented in `chython.chemistry`. '
+                          'Import `chython.chemistry` or `chython` first.')
+    return _microstate_graph_impl
+
+
 cdef object _kekule_form_impl = None
 
 
@@ -1085,20 +1101,16 @@ def _set_reactions_fns(**fns):
     and answer an iterable, so a swapped positional pair would be no type error anywhere and would
     silently report functional groups where the caller asked for reactions.
 
-    The core owns `react`, `retro`, `disconnections`, `functional_groups`, `functional_group_hits`,
-    `protective_groups`, `protective_group_hits`, `deprotect`, `sticky_fragments`, `sticky_linkers` and
-    `@` -- names on a
-    `cdef class`, which cannot be extended from outside -- and `chython.reactions` owns the corpus behind
-    them.  A special method is the reason this hook exists at all rather than the package simply exporting
-    functions: `mol @ other` resolves through the type's slot, so `__matmul__` has to be defined here or
-    `@` is a TypeError however many templates are loaded.
+    The core exposes the methods and `@` on `MoleculeContainer`. `chython.reactions` owns the corpus.
+    `mol @ other` resolves through the compiled type's slot, which calls the registered implementation.
 
-    TEN NAMES, THREE QUESTIONS.  `react`, `retro`, `functional_groups` and `functional_group_hits` read
+    `react`, `retro`, `functional_groups` and `functional_group_hits` read
     the reaction corpus -- one enumerator each way, no per-scope variants, `disconnections` being `retro`
     grouped by the bonds each answer makes -- `protective_groups`,
     `protective_group_hits` and `deprotect` are the protecting-group half, a different question over a
     different table and not another view of the same one -- and `sticky_fragments`/`sticky_linkers` cut a
-    coupling handle and cap it with an R, a third question over `roles.tsv`.  A `*_hits` name is the same
+    coupling handle and cap it with an R over `roles.tsv`. `enumerate_metabolites` applies
+    `metabolism.tsv` to a substrate. A `*_hits` name is the same
     scan as the dict beside it with each row's id kept, and folds to it.
     """
     global _reactions_impl
@@ -7950,7 +7962,7 @@ cdef class MoleculeContainer:
         """
         return _isomers_fn()(self)
 
-    def isomer_forms(self):
+    def isomer_forms(self, *, report=False):
         """Every placement of the mobile hydrogens `standardize_isomers()` chooses between, as copies.
 
         The drawn form first, then the others: the annular N-H of an azole, the N-H of a Kekule lactam
@@ -7958,17 +7970,23 @@ cdef class MoleculeContainer:
         a copy keeping this molecule's atom and map numbers.  A reaction template binds the atoms it is
         handed, so the corpus is matched against every form and one row reaches either nitrogen of
         `CC1=NNC=C1`.  Reads only.  The body lives in `chython.chemistry` and arrives by registration.
+        With report=True return (forms, truncated) to expose the placement limit.
         """
-        return _isomer_forms_fn()(self)
+        return _isomer_forms_fn()(self, report=report)
 
     def enumerate_tautomers(self, *, limit=32, max_candidates=256):
-        """Yield the canonical reference, then verified tautomer variants, as independent copies.
+        """Call canonicalize() first. Yield the supplied reference and verified tautomer variants.
 
         Default `canonicalize()` gives the same canonical structure and implicit hydrogen counts
         by atom number for every form. `limit` includes the reference, and `max_candidates` bounds
-        the proposals checked. An unavailable canonical target gives an empty iterator.
+        the proposals checked. Invalid valence or unknown hydrogen counts give an empty iterator.
         """
         return _enumerate_tautomers_fn()(self, limit=limit, max_candidates=max_candidates)
+
+    def microstate_graph(self, *, charge_range=None, max_states=64, max_candidates=1024):
+        """Call canonicalize() first. Return acid–base and tautomer states and the sites connecting them."""
+        return _microstate_graph_fn()(self, charge_range=charge_range, max_states=max_states,
+                                      max_candidates=max_candidates)
 
     def standardize_kekule(self):
         """Store the Kekule form whose double bonds sit inside the small rings.  Did any order move?
@@ -8146,10 +8164,10 @@ cdef class MoleculeContainer:
         return _reactions_fn('functional_group_hits')(self)
 
     def react(self, *others, reaction=None):
-        """Enumerate reactions between this molecule and the others, one per distinct outcome.
+        """Call canonicalize() on each input first. Enumerate reactions, one per distinct outcome.
 
-        Yields `EnumeratedReaction(name, reaction, rule_id)`.  THE WHOLE ENUMERATION SURFACE: one method
-        over one `tables/reactions.tsv`, oxidations, reductions and interconversions included.  A row's
+        Yields `EnumeratedReaction(name, reaction, rule_id)` over `tables/reactions.tsv`, oxidations,
+        reductions and interconversions included.  A row's
         slot count is not an arity filter, so a single-reactant row asks for no method of its own.
 
         A ROW IS OFFERED EVERY INPUT AT ONCE, so the argument order does not pick which molecule fills
@@ -8166,6 +8184,13 @@ cdef class MoleculeContainer:
         enumerating nothing.  The knowledge is `chython/reactions/tables/`.
         """
         return _reactions_fn('react')(self, others, reaction)
+
+    def enumerate_metabolites(self, *, species=None, phases=(1, 2), category=None, family=None, max_depth=1,
+                              max_products=128, max_candidates=4096):
+        """Call canonicalize() first. Return unique candidate metabolites and mapped steps."""
+        return _reactions_fn('enumerate_metabolites')(self, species=species, phases=phases, category=category,
+                                                      family=family, max_depth=max_depth, max_products=max_products,
+                                                      max_candidates=max_candidates)
 
     def __matmul__(self, other):
         """`mol @ other` is `mol.react(other)`; `mol @ [b, c]` is `mol.react(b, c)`.

@@ -1,8 +1,8 @@
 Reactions & Templates
 =====================
 
-Parsing, standardization, SMIRKS templates, reaction enumeration, retrosynthesis, functional groups, and
-deprotection.
+Parsing, standardization, SMIRKS templates, reaction and metabolite enumeration, retrosynthesis,
+functional groups, and deprotection.
 
 
 Parsing Reactions
@@ -986,6 +986,10 @@ detection as the pre-filter.  It yields ``EnumeratedReaction(name, reaction, rul
 chloride) and ``rule_id`` is the row that produced this one outcome.  Only the id can say *which* spelling of a reaction earned its place in the corpus, which
 is what a coverage measurement counts on.
 
+Call ``canonicalize()`` on each reactant before enumeration and on the target before retrosynthesis.
+The templates operate on the structures supplied by the caller. Different tautomer or charge
+placements can change which rules match.
+
 ``mol @ other`` is ``mol.react(other)``, and ``mol @ [a, b]`` is ``mol.react(a, b)``.  The argument
 order is not the slot order: a row's slots are chemical roles, every input goes to the matcher at once,
 and the matcher finds the acid where the acid is.  So the operator is symmetric:
@@ -1069,6 +1073,140 @@ scope that replaces it, and it is finer than the three methods were: one row fam
 
     alcohol_to_ketone reactions:36 C(C)(c1ccccc1)O>>c1(C(C)=O)ccccc1
     appel reactions:21 C(C)(c1ccccc1)O>>C(C)(c1ccccc1)Br
+
+
+Metabolite enumeration
+----------------------
+
+Call ``mol.canonicalize()`` explicitly before enumerating metabolites. Rule matching depends on
+the supplied tautomer and charge placement. Aromatic products must admit a Kekule form without
+chemical repair.
+
+``mol.enumerate_metabolites()`` applies the metabolism corpus to one connected substrate. The
+equivalent function is ``chython.enumerate_metabolites(mol)``. Use ``phases=(1,)`` or
+``phases=(2,)`` to select a phase, ``category=`` to select a class such as ``'reduction'``, and
+``family=`` to select a family such as ``'s-oxidation'``. ``chython.metabolism_catalogue()``
+returns each rule's ID, phase, category, family and public reference. The rule IDs match
+``step.rule_id`` in the enumeration results.
+
+.. list-table:: Transformation categories
+    :header-rows: 1
+    :widths: 10 24 66
+
+    * - Phase
+      - Category
+      - Examples
+    * - I
+      - ``oxidation``
+      - Aliphatic and aromatic hydroxylation, epoxidation, N- and S-oxidation, arylamine
+        N-hydroxylation, N-, O- and S-dealkylation, oxidative deamination, and alcohol and
+        aldehyde oxidation.
+    * - I
+      - ``reduction``
+      - Carbonyl, N-oxide, sulfoxide, disulfide, azo, enal, and quinone reductions, and the
+        nitro-to-amine sequence through nitroso and hydroxylamine intermediates.
+    * - I
+      - ``hydrolysis``
+      - Ester and amide cleavage, including lactones and lactams. Also epoxide, thioester,
+        carbamate, carbonate, anhydride, sulfate ester, phosphate ester and beta-O-glucuronide
+        hydrolysis.
+    * - II
+      - ``conjugation``
+      - O-, N-, S- and acyl glucuronidation, O-sulfation, glutathione addition,
+        acetylation, methylation, and glycine, glutamine and taurine conjugation.
+    * - II
+      - ``conjugate-processing``
+      - Gamma-glutamyl and glycine cleavage, followed by N-acetylation of the
+        cysteine conjugate to form a mercapturate.
+
+The aliphatic hydroxylation template can match benzylic, allylic, terminal, and penultimate
+C–H sites where the carbon has only carbon or hydrogen neighbors. Configurations at newly
+formed stereocenters are unspecified where the rule lacks a stereochemical assignment.
+
+The ``species`` argument records an assay context. The supported values are ``'human'``,
+``'rat'``, ``'mouse'``, ``'dog'``, and the pooled ``'monkey'`` label. The five profiles use
+the same structural rules. Species-specific activity and prevalence depend on the species,
+substrate and assay. The catalogue references document the chemistry of individual rules.
+
+.. testcode::
+
+    from chython import smiles
+
+    substrate = smiles('CSC')
+    substrate.canonicalize()
+    graph = substrate.enumerate_metabolites(
+        species='human', category='oxidation', family='s-oxidation', max_depth=2
+    )
+    print([product.brutto_formula for product in graph.products])
+    print([(step.source, step.products) for step in graph.steps])
+
+.. testoutput::
+
+    ['C2H6OS', 'C2H6O2S']
+    [(0, (1,)), (1, (2,))]
+
+The glutathione conjugation family includes the initial attachment and the steps that
+convert the conjugate to a mercapturate. Each intermediate has its own graph index.
+
+.. testcode::
+
+    substrate = smiles('C=CC(=O)C')
+    substrate.canonicalize()
+    graph = substrate.enumerate_metabolites(family='glutathione-conjugation', max_depth=4)
+    for step in graph.steps:
+        print(step.rule_id)
+
+.. testoutput::
+
+    metabolism:glutathione-michael
+    metabolism:glutathione-gamma-glutamyl-cleavage
+    metabolism:cysteinylglycine-cleavage
+    metabolism:mercapturate-formation
+
+``graph.molecules[0]`` is the starting substrate and ``graph.products`` is the tuple of unique
+product molecules that follows it. Each step indexes its substrate and principal products in
+``graph.molecules``. Its ``reaction`` keeps the matched substrate drawing, atom mapping and
+coproducts. Supply unique nonzero atom maps to retain correspondence across steps.
+The enumerator fills unmapped pairs with unused numbers. Added and deleted atoms have map number zero.
+``site_atoms`` holds stable atom IDs on the step's
+substrate, and ``rule_id``, ``family``, ``phase``, and ``reference`` give provenance. Different
+sites or rules may lead to the same product. Interchangeable roles on one reaction center
+give one step, while directional edits retain the order of the sites.
+
+The search defaults to one step. ``max_products`` bounds the number of distinct products and
+``max_candidates`` bounds the number of template matches tried. If a budget stops the search,
+``graph.truncated`` is true. This includes the placement limit reported by
+``forms, truncated = mol.isomer_forms(report=True)``. Cleavage rules can retain several principal products on one step.
+
+
+Species evidence
+~~~~~~~~~~~~~~~~
+
+``chython.metabolism_evidence()`` returns public experimental observations linked to rule IDs.
+Each observation gives the NCBI Taxonomy ID, scientific name, animal group, substrate and product
+SMILES, source URL, and assay details. Sources identify metabolites or report measured activity for
+a probe conversion. The assay type distinguishes ``'in-vivo'`` observations
+in intact animals, ``'in-vitro'`` observations from isolated material such as cells and liver fractions,
+and ``'recombinant'`` enzyme assays. The record applies to the cited conversion under those conditions.
+
+Use ``rule_id=`` and ``taxon_id=`` individually or together. An empty result means the catalogue has
+no observation for those filters. Use the taxon ID to distinguish named species and experimental
+subspecies. Enumeration predicts products by applying the structural rules. Look up a step's rule ID
+to find published precedents and compare the reported structures with the predicted substrate and product.
+
+.. testcode::
+
+    from chython import metabolism_evidence, smiles
+
+    substrate = smiles('CCOc1ccc(NC(C)=O)cc1')
+    substrate.canonicalize()
+    graph = substrate.enumerate_metabolites(family='o-dealkylation')
+    records = metabolism_evidence(rule_id=graph.steps[0].rule_id, taxon_id=9669)
+    print(records[0].scientific_name)
+
+.. testoutput::
+
+    Mustela putorius furo
 
 
 Retrosynthesis

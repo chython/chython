@@ -1,0 +1,16 @@
+# Reversible single-site proton exchange. The :1 atom changes charge and implicit hydrogen count together.
+# An optional exclusion query marks :1 on sites which belong to a different functional group.
+id	acid	base	exclude
+ionization:carboxyl	[O;D1;h1:1]-[C;z2;x2]=[O;D1]	[O;D1;h0;-:1]-[C;z2;x2]=[O;D1]	-
+ionization:phosphate	[O;D1;h1:1]-[P]=[O]	[O;D1;h0;-:1]-[P]=[O]	-
+ionization:amine	[N;z1;x0;D1,D2,D3;+;h1,h2,h3:1]	[N;z1;x0;D1,D2,D3;h0,h1,h2:1]	[N;*:1]-[C;z2,z3,z4;*]
+ionization:aromatic-nitrogen	[n;D2;h1;+:1]	[n;D2;h0:1]	-
+ionization:amidine	[N;z2;x0;D1,D2;h1,h2;+:1]=[C;z2;x2]-[N;z1;x0]	[N;z2;x0;D1,D2;h0,h1:1]=[C;z2;x2]-[N;z1;x0]	-
+ionization:guanidine	[N;z2;x0;D1,D2;h1,h2;+:1]=[C;z2;x3](-[N;z1;x0])-[N;z1;x0]	[N;z2;x0;D1,D2;h0,h1:1]=[C;z2;x3](-[N;z1;x0])-[N;z1;x0]	-
+ionization:phenol	[O;D1;h1:1]-[c]	[O;D1;h0;-:1]-[c]	-
+ionization:thiol	[S;D1;h1:1]-[C;z1,z4]	[S;D1;h0;-:1]-[C;z1,z4]	-
+ionization:sulfonic-acid	[O;D1;h1:1]-[S;D4;x3](=O)=O	[O;D1;h0;-:1]-[S;D4;x3](=O)=O	-
+ionization:sulfonamide	[N;z1;h1,h2:1]-[S;D4;x3](=O)=O	[N;z1;h0,h1;-:1]-[S;D4;x3](=O)=O	-
+ionization:imide	[N;D2;h1:1](-[C;z2;x2]=O)-[C;z2;x2]=O	[N;D2;h0;-:1](-[C;z2;x2]=O)-[C;z2;x2]=O	-
+ionization:tetrazole-1	[n;h1:1]1:[n]:[n]:[n]:[c]:1	[n;h0;-:1]1:[n]:[n]:[n]:[c]:1	-
+ionization:tetrazole-2	[n;h1:1]1:[n]:[n]:[c]:[n]:1	[n;h0;-:1]1:[n]:[n]:[c]:[n]:1	-

@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 #
-#  Copyright 2026 Ramil Nugmanov <nougmanoff@protonmail.com>
+#  Copyright 2026, 2027 Ramil Nugmanov <nougmanoff@protonmail.com>
 #  This file is part of chython.
 #
 #  chython is free software; you can redistribute it and/or modify
@@ -46,7 +46,7 @@ def _localized(molecule: MoleculeContainer) -> MoleculeContainer | None:
     return None if check_valence(molecule) else molecule
 
 
-def _shift_candidates(molecule: MoleculeContainer) -> Iterator[MoleculeContainer]:
+def _shift_candidates(molecule: MoleculeContainer, on_limit=None) -> Iterator[MoleculeContainer]:
     """Move one implicit hydrogen along an even path of compensating bond-order changes."""
     elements = {n: molecule.element_of(n) for n in molecule.atom_numbers}
     allowed = frozenset(n for n, z in elements.items() if z in _PATH_ELEMENTS and not molecule.radical_of(n))
@@ -62,7 +62,7 @@ def _shift_candidates(molecule: MoleculeContainer) -> Iterator[MoleculeContainer
         if not targets:
             continue
         for path in alternating_paths(molecule, donor, targets, allowed, minimum_length=2,
-                                      stop_at_target=False, budget=_PATH_BUDGET):
+                                      stop_at_target=False, budget=_PATH_BUDGET, on_limit=on_limit):
             if len(path) % 2:
                 continue
             acceptor = path[-1][1]
@@ -75,13 +75,16 @@ def _shift_candidates(molecule: MoleculeContainer) -> Iterator[MoleculeContainer
             yield form
 
 
-def _candidates(molecule: MoleculeContainer, localized: MoleculeContainer) -> Iterator[MoleculeContainer | None]:
+def _candidates(molecule: MoleculeContainer, localized: MoleculeContainer, on_limit=None
+                ) -> Iterator[MoleculeContainer | None]:
     # A single system at a time. The outer search can combine verified shifts across systems.
     try:
         yield from _single_forms(molecule)
     except AutomorphismBudgetExceeded:
+        if on_limit is not None:
+            on_limit()
         yield None
-    yield from _shift_candidates(localized)
+    yield from _shift_candidates(localized, on_limit)
 
 
 def _restores_target(form: MoleculeContainer, key: bytes, numbers: list[int],
@@ -96,12 +99,12 @@ def _restores_target(form: MoleculeContainer, key: bytes, numbers: list[int],
 
 def enumerate_tautomers(molecule: MoleculeContainer, *, limit: int = 32,
                         max_candidates: int = 256) -> Iterator[MoleculeContainer]:
-    """Yield the canonical reference followed by distinct, verified prototropic variants.
+    """Call canonicalize() first. Yield the supplied reference and verified prototropic variants.
 
     Each variant preserves the reference's formula, formal charges, connectivity, atom and map
     numbers. Default `canonicalize()` on any yielded form gives the same `canonical_bytes` and
-    implicit hydrogen counts by atom number. Ordinary explicit hydrogens may be folded into counts
-    when building the reference. The iterator is empty if a valid canonical target is unavailable.
+    implicit hydrogen counts by atom number. The caller supplies the canonical target.
+    Canonicalization during the search verifies proposed variants on separate copies.
 
     `limit` includes the reference. `max_candidates` counts proposed changes across all parents,
     including duplicates and failed trials. Both limits are positive. The search expands accepted
@@ -117,12 +120,11 @@ def enumerate_tautomers(molecule: MoleculeContainer, *, limit: int = 32,
 
     reference = molecule.copy()
     try:
-        canonicalize(reference)
         localized = _localized(reference)
         numbers = reference.atom_numbers
         hydrogens = tuple(reference.implicit_h_of(n) for n in numbers)
         key = reference.canonical_bytes
-        if localized is None or None in hydrogens or not _restores_target(reference, key, numbers, hydrogens):
+        if localized is None or None in hydrogens:
             return
         stated = _stated(reference)
     except AutomorphismBudgetExceeded:

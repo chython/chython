@@ -1111,7 +1111,10 @@ overlaps the local azoalkene rule.
 Tautomer enumeration
 --------------------
 
-``mol.enumerate_tautomers(limit=32, max_candidates=256)`` yields a canonical reference followed
+Call ``mol.canonicalize()`` first to establish the reference. The enumerator uses the supplied
+placement and verifies proposed variants against it. An unprepared drawing can miss variants.
+
+``mol.enumerate_tautomers(limit=32, max_candidates=256)`` yields the supplied reference followed
 by distinct prototropic variants. The search proposes ring and amidine placements and hydrogen
 transfers along paths of changing bond orders. Every variant has valid valences and preserves the
 reference's connectivity, formula, formal charges, atom numbers and map numbers. Applying default
@@ -1121,9 +1124,7 @@ implicit hydrogen count at every atom number.
 The search covers a bounded subset of the forms that canonicalization can unify. ``limit`` includes
 the reference. ``max_candidates`` counts proposed changes across the whole search, including failed
 Kekule trials and duplicate forms. The search skips unchanged placements before counting proposals.
-Canonicalization uses its own internal limits. Reference preparation can fold ordinary explicit
-hydrogen atoms into their neighbours' counts.
-An input without a verified canonical reference gives an empty iterator. The equivalent function
+Invalid valence or unknown hydrogen counts give an empty iterator. The equivalent function
 is ``chython.enumerate_tautomers(mol)``.
 
 For per-atom prediction, ``chython.tautomer_targets(form, reference)`` returns two lists in
@@ -1136,7 +1137,9 @@ boolean mask. Include only rows marked ``True`` in the loss.
     from chython import smiles, tautomer_targets
 
     for seed in ('CC(=O)C', 'NC#N'):
-        forms = smiles(seed).enumerate_tautomers()
+        molecule = smiles(seed)
+        molecule.canonicalize()
+        forms = molecule.enumerate_tautomers()
         reference = next(forms, None)
         for form in forms:
             target_h, mask = tautomer_targets(form, reference)
@@ -1159,6 +1162,53 @@ introduce further ambiguities. If the exact symmetry search exceeds its budget, 
 the coarser refined atom classes. Store the labels and mask alongside the input rows. Reading
 a SMILES string back can change atom order and the choice between symmetric sites.
 See :doc:`ml` for the tensor layout.
+
+
+.. _microstate-graph:
+
+Microstate graph
+----------------
+
+``mol.microstate_graph(charge_range=None, max_states=64, max_candidates=1024)`` explores proton
+exchange with solution, proton relocation within the molecule, and prototropic tautomers. The
+equivalent function is ``chython.microstate_graph(mol)``. The first state comes from the input
+drawing after ordinary explicit hydrogens are folded and aromatic bonds normalized. Each state
+keeps the retained atom IDs and map numbers. Its ``charge`` is the molecule's total formal charge.
+
+Call ``canonicalize()`` explicitly to choose a consistent starting structure. For example,
+canonicalization neutralizes zwitterionic glycine before the graph search. The graph keeps
+proton placements distinct and compares localized bond orders to merge equivalent drawings.
+
+Ionization rules cover carboxylic and sulfonic acids, phosphates, phenols, thiols, sulfonamides,
+imides, tetrazoles, aliphatic amines, amidines, guanidines and aromatic nitrogen bases.
+A single exchange changes hydrogen count and formal charge by the same amount,
+one in either direction. The search applies the rules again at each new state.
+
+.. testcode::
+
+    from chython import smiles
+
+    glycine = smiles('NCC(=O)O')
+    glycine.canonicalize()
+    graph = glycine.microstate_graph(charge_range=(-1, 1))
+    print(sorted(state.charge for state in graph.states))
+    print(any(move.delta_protons == 0 for move in graph.transitions))
+
+.. testoutput::
+
+    [-1, 0, 0, 1]
+    True
+
+Each transition's ``source`` and ``target`` index ``graph.states``. A deprotonation has
+``delta_protons == -1``. Protonation has ``+1``, and relocation has ``0``. ``atoms`` and
+``target_atoms`` identify the participating sites in the respective drawings. Equivalent sites
+can give separate transitions to the same product state. ``rule_ids`` records the rules used.
+
+Pass one connected molecule with known hydrogen counts and valid valence. The inclusive
+``charge_range`` includes the input charge. ``max_states`` includes the first state, and
+``max_candidates`` counts proposed moves, including duplicates and refusals. Check
+``graph.truncated`` before using the result as a state set. The rules describe structural
+candidates. A pKa or population model can use the resulting states and transitions.
 
 
 Resonance
