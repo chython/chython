@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 #
-#  Copyright 2026 Ramil Nugmanov <nougmanoff@protonmail.com>
+#  Copyright 2026, 2027 Ramil Nugmanov <nougmanoff@protonmail.com>
 #  This file is part of chython.
 #
 #  chython is free software; you can redistribute it and/or modify
@@ -19,8 +19,10 @@
 """The monomer library: the shipped public set, attaching another, and what loading does with damage."""
 
 import json
+from concurrent.futures import ThreadPoolExecutor
 from subprocess import run
 from sys import executable
+from threading import Event
 
 from .._library import get_monomer_library, load_library, set_monomer_library
 
@@ -64,9 +66,42 @@ def test_a_record_with_no_attachment_is_unreadable(tmp_path):
     assert not monomers and [r.rule for r in log] == ['polymers:monomer-unreadable']
 
 
+def test_inflight_load_cannot_replace_a_new_library(monkeypatch):
+    from .. import _library
+
+    loading, release = Event(), Event()
+
+    def load(path):
+        if path == _library.DEFAULT_LIBRARY and not loading.is_set():
+            loading.set()
+            assert release.wait(5)
+        return [], []
+
+    monkeypatch.setattr(_library, 'load_library', load)
+    set_monomer_library()
+    try:
+        with ThreadPoolExecutor(2) as pool:
+            old = pool.submit(get_monomer_library)
+            try:
+                assert loading.wait(5)
+                set_monomer_library('new.json')
+                current = pool.submit(get_monomer_library).result(timeout=5)
+            finally:
+                release.set()
+            assert old.result() is not current
+            assert get_monomer_library() is current
+    finally:
+        set_monomer_library()
+
+
 def test_nothing_loads_at_import():
-    code = ('import chython.polymers, chython.polymers._library as l; '
-            'print(len(l._LIBRARY_CACHE))')
+    code = '''
+from chython.polymers import _library
+
+_, load = _library._library_config
+assert load.cache_info().currsize == 0
+assert _library.get_monomer_library() is _library.get_monomer_library()
+assert load.cache_info().currsize == 1
+'''
     done = run([executable, '-c', code], capture_output=True, text=True)
     assert done.returncode == 0, done.stderr
-    assert done.stdout.strip() == '0'

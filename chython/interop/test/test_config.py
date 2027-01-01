@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 #
-#  Copyright 2026 Ramil Nugmanov <nougmanoff@protonmail.com>
+#  Copyright 2026, 2027 Ramil Nugmanov <nougmanoff@protonmail.com>
 #  This file is part of chython.
 #
 #  chython is free software; you can redistribute it and/or modify
@@ -22,9 +22,12 @@ Where the external-tool configuration lives, and that it cannot drift back to th
 `chython.interop.config` owns `class_paths` (the CDK/OPSIN JVM classpath) and `conformer_engine`, and
 must own them rather than read them off `chython`, which would invert the dependency direction.
 """
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from subprocess import run
-from sys import executable
+from sys import executable, modules
+from threading import Event, Lock
+from types import SimpleNamespace
 from pytest import raises
 from chython.interop import config
 
@@ -55,6 +58,46 @@ def test_class_paths_explicit_wins_over_env(monkeypatch):
     monkeypatch.setenv('CDK_PATH', '/tmp/from-env.jar')
     monkeypatch.setattr(config, 'class_paths', ['/tmp/explicit.jar'])
     assert config.class_paths == ['/tmp/explicit.jar']
+
+
+def test_concurrent_jvm_startup_checks_start_once(monkeypatch):
+    from .. import _java
+
+    starting, waiting, release, started = Event(), Event(), Event(), Event()
+    lock = Lock()
+    starts = []
+
+    class ObservedLock:
+        def __enter__(self):
+            if starting.is_set():
+                waiting.set()
+            lock.acquire()
+
+        def __exit__(self, *_):
+            lock.release()
+
+    def start_jvm(*_, classpath):
+        starts.append(classpath)
+        starting.set()
+        assert release.wait(5)
+        started.set()
+
+    monkeypatch.setitem(modules, 'jpype', SimpleNamespace(isJVMStarted=started.is_set, startJVM=start_jvm))
+    monkeypatch.setattr(_java, '_JVM_LOCK', ObservedLock())
+    monkeypatch.setattr(config, 'class_paths', ['/tmp/explicit.jar'])
+    # Exercise two calls that have reached the body without changing the JVM cache shared by other tests.
+    start = _java._start_jvm.__wrapped__
+    with ThreadPoolExecutor(2) as pool:
+        first = pool.submit(start)
+        try:
+            assert starting.wait(5)
+            second = pool.submit(start)
+            assert waiting.wait(5)
+        finally:
+            release.set()
+        first.result()
+        second.result()
+    assert starts == [['/tmp/explicit.jar']]
 
 
 def test_iupac_engine_default_and_validation(monkeypatch):

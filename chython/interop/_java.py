@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 #
-#  Copyright 2026 Ramil Nugmanov <nougmanoff@protonmail.com>
+#  Copyright 2026, 2027 Ramil Nugmanov <nougmanoff@protonmail.com>
 #  This file is part of chython.
 #
 #  chython is free software; you can redistribute it and/or modify
@@ -22,20 +22,22 @@ One JVM, started once, shared by the two Java toolkits chython talks to: CDK (`_
 never starts a JVM.
 """
 from functools import cache
+from threading import RLock
+
+
+_JVM_LOCK = RLock()
 
 
 @cache
 def _start_jvm():
-    """Start JVM once with all Java dependencies on classpath. Thread-safe via @cache."""
+    """Start the JVM once with all Java dependencies on the classpath."""
     from jpype import isJVMStarted, startJVM
+    from . import config
 
-    if not isJVMStarted():
-        # `config` and not the `chython` facade, which would invert the dependency direction.  Read as
-        # an attribute rather than bound at import, so assigning `config.class_paths` after
-        # `import chython` is honoured -- and so is `CDK_PATH`.
-        from . import config
-
-        startJVM('--enable-native-access=ALL-UNNAMED', classpath=config.class_paths)
+    # Concurrent cache misses can both reach the JVM startup check.
+    with _JVM_LOCK:
+        if not isJVMStarted():
+            startJVM('--enable-native-access=ALL-UNNAMED', classpath=config.class_paths)
 
 
 @cache

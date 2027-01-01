@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 #
-#  Copyright 2026 Ramil Nugmanov <nougmanoff@protonmail.com>
+#  Copyright 2026, 2027 Ramil Nugmanov <nougmanoff@protonmail.com>
 #  This file is part of chython.
 #
 #  chython is free software; you can redistribute it and/or modify
@@ -30,11 +30,13 @@ attached, later files overriding earlier ones by ``(polymer type, symbol)``.  No
 """
 
 from collections import Counter
+from functools import cache
 from gzip import open as gzip_open
 from itertools import combinations
 from re import compile as re_compile
 from json import load as json_load
 from pathlib import Path
+from threading import Lock
 from typing import NamedTuple
 
 from ._shape import shape_of_core
@@ -47,9 +49,6 @@ __all__ = ['Monomer', 'MonomerLibrary', 'load_library', 'set_monomer_library', '
 
 #: The shipped public set.
 DEFAULT_LIBRARY = Path(__file__).parent / 'data' / 'HELMCoreLibrary.json.gz'
-
-_LIBRARY_CACHE = {}
-_ATTACHED = []
 
 
 class Monomer(NamedTuple):
@@ -297,25 +296,37 @@ def _labels(text):
     return tuple(sorted(mol.atom(n).map_number for n in mol.atom_numbers if mol.atom(n).map_number))
 
 
-def set_monomer_library(*paths):
-    """Use the shipped library plus `paths`, in order, later overriding earlier.  No paths: the default."""
-    _ATTACHED[:] = [Path(p) for p in paths]
-    _LIBRARY_CACHE.clear()
-
-
-def get_monomer_library():
-    """The library set in use, built once and cached until :func:`set_monomer_library` changes it."""
-    library = _LIBRARY_CACHE.get('set')
-    if library is None:
+def _library_loader(paths):
+    @cache
+    def load():
         merged, log = {}, []
-        for path in (DEFAULT_LIBRARY, *_ATTACHED):
+        for path in (DEFAULT_LIBRARY, *paths):
             monomers, own = load_library(path)
             log.extend(own)
             for m in monomers:
                 merged.pop((m.polymer_type, m.symbol), None)     # an override moves to the end: later wins
                 merged[(m.polymer_type, m.symbol)] = m
-        library = _LIBRARY_CACHE['set'] = MonomerLibrary(list(merged.values()), log)
-    return library
+        return MonomerLibrary(list(merged.values()), log)
+
+    return Lock(), load
+
+
+_library_config = _library_loader(())
+
+
+def set_monomer_library(*paths):
+    """Use the shipped library plus `paths`, in order, later overriding earlier.  No paths: the default."""
+    global _library_config
+    # Each configuration owns its cache, including when a previous load is still in progress.
+    _library_config = _library_loader(tuple(Path(p) for p in paths))
+
+
+def get_monomer_library():
+    """The library set in use, built once and cached until :func:`set_monomer_library` changes it."""
+    # Serialize cold misses for this configuration without blocking a newly attached library.
+    lock, load = _library_config
+    with lock:
+        return load()
 
 
 _SCOPE_ORDER = {'PEPTIDE': 0, 'RNA': 1, 'DNA': 2, 'CHEM': 3}
