@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 #
-#  Copyright 2026 Ramil Nugmanov <nougmanoff@protonmail.com>
+#  Copyright 2026, 2027 Ramil Nugmanov <nougmanoff@protonmail.com>
 #  This file is part of chython.
 #
 #  chython is free software; you can redistribute it and/or modify
@@ -23,7 +23,7 @@
 | state | the plane, its score and `TERMS`, broken cis/trans units, the variant drawn per ring system, steps taken |
 | start | the tree embedding |
 | order | while a ring system is undrawn, only its variants; then frontier edits, arc moves, redraws and `stop` |
-| everywhere | edits on every atom, not only the frontier: a policy's taste acts where nothing is wrong |
+| everywhere | offers the chooser edits on every atom |
 | legal | an edit `masked` refuses is never offered; of one system's variants only those leaving fewest units broken |
 | bend | offered only when no other legal step betters the state |
 | defects | an edit adding a defect is never offered, a ring system's variant excepted; nor is `stop` while an edit \
@@ -31,8 +31,8 @@ can remove one |
 | budget | past `2 × systems + STEPS` steps only `stop` |
 | stop | legal once every system is drawn or has no legal variant, and no edit removes a defect |
 
-A `Step` carries its move, the atoms it puts where, the rank the state would take, and its exact `delta_terms`: the
-features a policy reads. Ranks compare by broken units first, then by `key` of the score.
+A `Step` carries its move, the atoms it puts where, the rank the state would take, and its exact `delta_terms`.
+Ranks compare by broken units first, then by `key` of the score.
 """
 from typing import NamedTuple
 

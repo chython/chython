@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 #
-#  Copyright 2026 Ramil Nugmanov <nougmanoff@protonmail.com>
+#  Copyright 2026, 2027 Ramil Nugmanov <nougmanoff@protonmail.com>
 #  This file is part of chython.
 #
 #  chython is free software; you can redistribute it and/or modify
@@ -16,9 +16,9 @@
 #  You should have received a copy of the GNU Lesser General Public License
 #  along with this program; if not, see <https://www.gnu.org/licenses/>.
 #
-"""The primitive environment: the honeycomb tree embedding with ring-system templates, then flips, rotations, stretches
-and whole-drawing turns, nothing else. Macrocycles no template covers, substituents and orientation are what a policy
-learns.
+"""The primitive environment starts on a honeycomb tree with ring-system templates.
+
+Its moves are flips, rotations, stretches and whole-drawing turns.
 
 | part | rule |
 | --- | --- |

@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 #
-#  Copyright 2026 Ramil Nugmanov <nougmanoff@protonmail.com>
+#  Copyright 2026, 2027 Ramil Nugmanov <nougmanoff@protonmail.com>
 #  This file is part of chython.
 #
 #  chython is free software; you can redistribute it and/or modify
@@ -16,15 +16,10 @@
 #  You should have received a copy of the GNU Lesser General Public License
 #  along with this program; if not, see <https://www.gnu.org/licenses/>.
 #
-"""The scorecard records every row whatever an engine does with it: a plane, an error, or a crash."""
-import json
-import sys
+"""The reviewer scores the drawings from its selected layout engine."""
 from math import nan
 
-import pytest
-
-from chython.depict.layout.scorecard import (ENGINES, layout_fn, read_corpus, report, run, score_row, set_pose,
-                                             summarize, worker)
+from scripts.depict.scoring import ENGINES, layout_fn, read_corpus, score_row
 
 
 def _corpus(tmp_path, rows):
@@ -63,75 +58,9 @@ def test_a_reaction_row_scores_alignment():
     assert rec['ok'] and rec['metrics']['rxn'] is not None
 
 
-def test_a_crashing_interpreter_is_resumed(tmp_path):
-    corpus = _corpus(tmp_path, [('a', 'hard', 'CC', ''), ('b', 'hard', 'CCC', ''), ('c', 'hard', 'CCCC', '')])
-    fake = tmp_path / 'fake_worker.py'
-    fake.write_text(
-        'import os, sys\n'
-        'from chython.depict.layout.scorecard import worker\n'
-        'def lay(m):\n'
-        '    if len(m) == 3:\n'
-        '        os._exit(3)\n'
-        '    return {x: (.825 * k, 0.) for k, x in enumerate(m)}\n'
-        'engine, corpus, out = sys.argv[1:4]\n'
-        'worker(engine, corpus, out, after=sys.argv[4] if len(sys.argv) > 4 else None, lay=lay)\n')
-    run(['fake'], corpus, tmp_path, cmd=[sys.executable, str(fake)])
-    recs = [json.loads(s) for s in (tmp_path / 'fake.jsonl').read_text().splitlines()]
-    assert [r['id'] for r in recs] == ['a', 'b', 'c']
-    assert [r['ok'] for r in recs] == [True, False, True] and 'exited' in recs[1]['error']
-
-
 def test_read_corpus_keeps_columns(tmp_path):
     assert read_corpus(_corpus(tmp_path, [('a', 'hard', 'CC', '')])) == \
         [{'id': 'a', 'stratum': 'hard', 'smiles': 'CC', 'core': ''}]
-
-
-def _records(tmp_path, engine, rows, lay):
-    with open(tmp_path / f'{engine}.jsonl', 'w') as f:
-        for r in rows:
-            f.write(json.dumps(score_row(r, lay)) + '\n')
-
-
-SERIES = [('ser:ph:1', 'ser', 'Cc1ccccc1', 'c1ccccc1'), ('ser:ph:2', 'ser', 'Oc1ccccc1', 'c1ccccc1'),
-          ('hard:propane', 'hard', 'CCC', '')]
-
-
-def test_summary_per_engine_and_stratum(tmp_path):
-    corpus = _corpus(tmp_path, SERIES)
-    rows = read_corpus(corpus)
-    _records(tmp_path, 'line', rows, _line)
-    (tmp_path / 'gone.jsonl').write_text(json.dumps({'absent': 'no toolkit'}) + '\n')
-    s = summarize(tmp_path, corpus)
-    assert s['gone'] == 'absent'
-    assert s['line']['hard']['n'] == 1 and s['line']['hard']['failed'] == 0
-    assert s['line']['ser']['ser'] == pytest.approx(0, abs=1e-9)
-
-
-def test_report_writes_table_and_gallery(tmp_path):
-    corpus = _corpus(tmp_path, SERIES)
-    _records(tmp_path, 'line', read_corpus(corpus), _line)
-    report(tmp_path, corpus)
-    md = (tmp_path / 'scorecard.md').read_text()
-    assert '| engine |' in md and 'line' in md
-    assert '<svg' in (tmp_path / 'gallery-hard.html').read_text()
-
-
-def test_a_reviewed_pose_scores_zero_on_its_engine(tmp_path):
-    corpus = _corpus(tmp_path, SERIES)
-    _records(tmp_path, 'line', read_corpus(corpus), _line)
-    poses = tmp_path / 'poses.tsv'
-    set_pose(tmp_path, corpus, poses, 'hard:propane', 'line')
-    assert summarize(tmp_path, corpus, poses)['line']['hard']['pose'] == '0/1'
-
-
-def test_a_toolkit_failing_its_warm_up_is_absent(tmp_path):
-    corpus = _corpus(tmp_path, [('a', 'hard', 'CC', '')])
-
-    def lay(mol):
-        raise ValueError('no JVM')
-    worker('stub', corpus, tmp_path / 'stub.jsonl', lay=lay)
-    assert [json.loads(s) for s in (tmp_path / 'stub.jsonl').read_text().splitlines()] == [
-        {'absent': 'ValueError: no JVM'}]
 
 
 def test_a_routed_cross_link_is_not_scored_as_a_straight_bond():

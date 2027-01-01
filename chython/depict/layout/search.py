@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 #
-#  Copyright 2026 Ramil Nugmanov <nougmanoff@protonmail.com>
+#  Copyright 2026, 2027 Ramil Nugmanov <nougmanoff@protonmail.com>
 #  This file is part of chython.
 #
 #  chython is free software; you can redistribute it and/or modify
@@ -28,23 +28,14 @@ once per system; bends only for a state no other move betters |
 | stop | no successor betters the best state, or `2 × systems + STEPS` moves |
 | post | `regularize`, `wheels`, `fair`, `seat`, then `pose`: `level`, `horizontal`, `straight` and `upright` |
 | log | `depict:budget` when the move budget ends the search, `depict:open-ring` for a closure left off `L` |
-
-    python -m chython.depict.layout.search stats [--corpus P] [--out F] [--limit N] [--greedy]
-
-writes per molecule its atoms, ring systems, moves, candidates per step, budget, seconds and defects, and prints the
-medians per stratum.
 """
-from argparse import ArgumentParser
-from statistics import median
-from time import perf_counter
 from typing import NamedTuple
 
-from ...core import AutomorphismBudgetExceeded, LogRecord, ReactionContainer, smiles
+from ...core import AutomorphismBudgetExceeded, LogRecord
 from .edits import Move, apply, broken, candidates, embed, masked, move_key, variants
 from .env import Env
-from .greedy import best_step, drive
+from .greedy import drive
 from .pose import GAP, horizontal, level, straight, upright
-from .quality import defects, rescaled
 from .relax import _ct_broken, fair, regularize, seat, wheels
 from .rings import ring_blocks
 from .score import Scope, add, delta, frontier, full, key, open_closures
@@ -231,60 +222,6 @@ def controller_layout(mol, log=None, stats=None, choose=None):
             plane[a] = (x + dx, y + dy)
         x0 = max(xs) + dx + GAP
     return plane
-
-
-def _stats(corpus, out, limit=None, greedy=False):
-    from .scorecard import CORPUS, read_corpus
-    rows = read_corpus(corpus or CORPUS)
-    if limit:
-        rows = rows[:limit]
-    per = {}
-    with open(out, 'w') as f:
-        f.write('id\tstratum\tatoms\tsystems\tmoves\tcand_med\tcand_max\tbudget\tseconds\tdefects\topen\n')
-        for row in rows:
-            mol = smiles(row['smiles'])
-            if isinstance(mol, ReactionContainer):
-                continue
-            st, log = [], []
-            t = perf_counter()
-            try:
-                plane = controller_layout(mol, log, st, choose=best_step if greedy else None)
-            except Exception as e:                          # a failure is a result, not a crash
-                f.write(f"{row['id']}\t{row['stratum']}\terror\t{type(e).__name__}: {e}\n")
-                continue
-            sec = perf_counter() - t
-            cands = [n for s in st for n in s['candidates']] or [0]
-            bad = sum(v for k, v in defects(mol, rescaled(mol, plane)).items() if k != 'ovl61')
-            moves = sum(s['moves'] for s in st)
-            rec = (len(mol), sum(s['systems'] for s in st), moves, median(cands), max(cands),
-                   any(s['budget'] for s in st), round(sec, 3), bad,
-                   sum(r.rule == 'depict:open-ring' for r in log))
-            f.write('\t'.join(map(str, (row['id'], row['stratum'], *rec))) + '\n')
-            f.flush()
-            per.setdefault(row['stratum'], []).append(rec)
-    print('| stratum | rows | moves med | cand med | cand max med | budget % | s med | defect rows % | open % |')
-    print('| --- | --- | --- | --- | --- | --- | --- | --- | --- |')
-    for k, rs in sorted(per.items()):
-        n = len(rs)
-        print(f'| {k} | {n} | {median(r[2] for r in rs)} | {median(r[3] for r in rs)} | {median(r[4] for r in rs)} | '
-              f'{100 * sum(r[5] for r in rs) / n:.1f} | {median(r[6] for r in rs)} | '
-              f'{100 * sum(r[7] > 0 for r in rs) / n:.1f} | {100 * sum(r[8] > 0 for r in rs) / n:.1f} |')
-
-
-def main(argv=None):
-    ap = ArgumentParser(prog='python -m chython.depict.layout.search')
-    sub = ap.add_subparsers(dest='cmd', required=True)
-    s = sub.add_parser('stats')
-    s.add_argument('--corpus')
-    s.add_argument('--out', default='controller_stats.tsv')
-    s.add_argument('--limit', type=int)
-    s.add_argument('--greedy', action='store_true')
-    a = ap.parse_args(argv)
-    _stats(a.corpus, a.out, a.limit, a.greedy)
-
-
-if __name__ == '__main__':
-    main()
 
 
 def _peptide_score(ctx, inv):

@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 #
-#  Copyright 2026 Ramil Nugmanov <nougmanoff@protonmail.com>
+#  Copyright 2026, 2027 Ramil Nugmanov <nougmanoff@protonmail.com>
 #  This file is part of chython.
 #
 #  chython is free software; you can redistribute it and/or modify
@@ -32,13 +32,13 @@ import json
 from math import fsum, hypot
 from pathlib import Path
 
-from .lattice import L
-from .shapes import skeleton
+from chython.depict.layout.lattice import L
+from chython.depict.layout.shapes import skeleton
 
 
 __all__ = ['LIBRARY', 'approve', 'withdraw', 'read_library', 'picture', 'same_picture', 'held']
 
-LIBRARY = Path(__file__).resolve().parents[3] / 'test' / 'layout_approved.tsv'
+LIBRARY = Path(__file__).resolve().parents[2] / 'test' / 'layout_approved.tsv'
 SAME = 1e-3             # `L`s two points of one picture may differ by
 _INDEX = {}             # (path, mtime) -> {skeleton bytes: [(molecule, component atoms, plane)]}
 
@@ -94,7 +94,7 @@ def _index(path=LIBRARY):
     path = Path(path)
     stamp = (str(path), path.stat().st_mtime_ns if path.exists() else None)
     if stamp not in _INDEX:
-        from ...core import smiles
+        from chython.core import smiles
         index = {}
         for text, points in read_library(path).values():
             mol = smiles(text)

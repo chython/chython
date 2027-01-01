@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 #
-#  Copyright 2026 Ramil Nugmanov <nougmanoff@protonmail.com>
+#  Copyright 2026, 2027 Ramil Nugmanov <nougmanoff@protonmail.com>
 #  This file is part of chython.
 #
 #  chython is free software; you can redistribute it and/or modify
@@ -24,7 +24,7 @@ import pytest
 
 from chython.core import ReactionContainer, smiles
 from chython.depict.layout.quality import L, defects, perm, pose, rescaled, rxn, ser, shape, shift_rmsd
-from chython.depict.layout.scorecard import CORPUS, layout_fn, read_corpus, score_row
+from scripts.depict.scoring import CORPUS, layout_fn, read_corpus, score_row
 
 
 def _hexagon(mol, r=L):

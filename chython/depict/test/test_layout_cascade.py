@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 #
-#  Copyright 2026 Ramil Nugmanov <nougmanoff@protonmail.com>
+#  Copyright 2026, 2027 Ramil Nugmanov <nougmanoff@protonmail.com>
 #  This file is part of chython.
 #
 #  chython is free software; you can redistribute it and/or modify
@@ -17,14 +17,30 @@
 #  along with this program; if not, see <https://www.gnu.org/licenses/>.
 #
 """The cascade: deterministic layout of the covered molecules, and its freeze."""
+from hashlib import sha1
+
 import pytest
 
 from chython.core import smiles
-from chython.depict.layout.cascade import GOLDEN, cascade_layout, covered, drawing_hash, fit, golden, in_ring_angle, \
-    system_drawing
+from chython.depict.layout.cascade import cascade_layout, covered, fit, in_ring_angle, system_drawing
+from chython.depict.layout.lattice import L
 from chython.depict.layout.primitive import Initial
 from chython.depict.layout.quality import shape
 from chython.depict.layout.score import terms
+from scripts.depict.approved import approve, held, read_library, same_picture
+from scripts.depict.scoring import CORPUS, read_corpus
+
+
+GOLDEN = CORPUS.with_name('layout_golden.tsv')
+
+
+def _drawing_hash(mol, plane):
+    """Fingerprint the centred drawing in canonical atom order at four decimals of L."""
+    rank = mol.canonical_order()
+    cx = sum(p[0] for p in plane.values()) / len(plane)
+    cy = sum(p[1] for p in plane.values()) / len(plane)
+    pts = sorted((rank[x], round((p[0] - cx) / L, 4) + 0., round((p[1] - cy) / L, 4) + 0.) for x, p in plane.items())
+    return sha1(repr(pts).encode()).hexdigest()[:16]
 
 
 @pytest.mark.parametrize('text', ['CC(=O)Oc1ccccc1C(=O)O', 'CC1(C)C2CCC1(C)C(=O)C2', 'CN1C2CCC1CC(O)C2',
@@ -32,10 +48,10 @@ from chython.depict.layout.score import terms
                                   'OCC(O)C(O)C(O)C(O)CO'])
 def test_a_drawing_ignores_atom_order(text):
     mol = smiles(text)
-    ref = drawing_hash(mol, cascade_layout(mol))
+    ref = _drawing_hash(mol, cascade_layout(mol))
     for _ in range(5):
         other = smiles(format(mol, 'r'))
-        assert drawing_hash(other, cascade_layout(other)) == ref
+        assert _drawing_hash(other, cascade_layout(other)) == ref
 
 
 def test_the_fit_clears_a_defect_of_the_start():
@@ -58,13 +74,21 @@ def test_covered_is_shapes_small_rings_and_edge_fused_systems(text, ok):
 
 
 @pytest.mark.xfail(strict=False, reason='the native engine is not host-deterministic yet: its float decisions, '
-                   'and so its drawings, differ across platforms and Python versions; blessed on one host')
+                   'and so its drawings, differ across platforms and Python versions')
 def test_the_covered_corpus_drawings_are_frozen():
+    from chython.depict.layout.molecule import layout2d
+
     want = dict(line.split('\t') for line in GOLDEN.read_text().splitlines()[1:])
-    got = golden()
-    assert set(got) == set(want), 'the covered set moved: bless deliberately'
+    got = {}
+    for row in read_corpus(CORPUS):
+        if '>' in row['smiles']:
+            continue
+        mol = smiles(row['smiles'])
+        if covered(mol):
+            got[row['id']] = _drawing_hash(mol, layout2d(mol, engine='chython', force=True, chain=False))
+    assert set(got) == set(want), 'the covered set changed'
     changed = sorted(i for i in want if got[i] != want[i])
-    assert not changed, f'{len(changed)} frozen drawings changed, first {changed[:5]}: bless deliberately'
+    assert not changed, f'{len(changed)} frozen drawings changed, first {changed[:5]}'
 
 
 @pytest.mark.parametrize('text', ['C1CCC2(CC1)CCCC2', 'C1CCC2(C1)CCC(C)(C)C2', 'O=C1CCC2(CCCCC2)N1'])
@@ -82,7 +106,6 @@ def test_a_spiro_atom_keeps_both_rings_whole(text):
                    'and so its drawings, differ across platforms and Python versions; blessed on one host')
 def test_every_approved_drawing_is_kept():
     """The user's approvals are drawn as approved, whatever the algorithm: a change that alters one is wrong."""
-    from chython.depict.layout.approved import read_library, same_picture
     from chython.depict.layout.molecule import layout2d
     changed = []
     for i, (text, points) in read_library().items():
@@ -94,7 +117,6 @@ def test_every_approved_drawing_is_kept():
 
 
 def test_a_full_analog_is_held_to_its_approved_twin(tmp_path):
-    from chython.depict.layout.approved import approve, held
     path = tmp_path / 'approved.tsv'
     ref = smiles('O=C(O)c1ccccc1')
     plane = cascade_layout(ref)
@@ -304,7 +326,6 @@ def test_a_crowded_cage_atom_is_nudged_clear():
 
 def test_a_cached_system_drawing_ignores_which_molecule_computed_it():
     import chython.depict.layout.cascade as cascade
-    from chython.depict.layout.approved import same_picture
     indole = smiles('c1ccc2c(c1)cc(C)[nH]2')
     cascade._DRAWINGS.clear()
     alone = cascade_layout(indole)
@@ -359,7 +380,6 @@ def test_a_fused_backbone_five_ring_is_a_pentagon():
     from math import hypot
     from chython.depict.layout.lattice import L
     from chython.depict.layout.molecule import layout2d
-    from chython.depict.layout.scorecard import CORPUS, read_corpus
     text = next(r['smiles'] for r in read_corpus(CORPUS) if r['id'] == 'pubchem:11629453')
     mol = smiles(text)
     plane = layout2d(mol, engine='chython', force=True)

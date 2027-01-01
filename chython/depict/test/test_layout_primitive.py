@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 #
-#  Copyright 2026 Ramil Nugmanov <nougmanoff@protonmail.com>
+#  Copyright 2026, 2027 Ramil Nugmanov <nougmanoff@protonmail.com>
 #  This file is part of chython.
 #
 #  chython is free software; you can redistribute it and/or modify
@@ -22,7 +22,6 @@ from math import cos, degrees, hypot, pi, sin
 import pytest
 
 from chython.core import smiles
-from chython.depict.layout.features import ATOM, GLOBAL, STEP, atom_features, global_features, step_features
 from chython.depict.layout.greedy import best_step, drive
 from chython.depict.layout.lattice import L
 from chython.depict.layout.primitive import Initial, KINDS
@@ -77,28 +76,12 @@ def test_no_primitive_breaks_a_cis_trans_or_bends_a_linear_atom(text):
     assert shape(mol, env.plane)['ct'] == 0 and shape(mol, env.plane)['lin'] == 0
 
 
-def test_features_read_a_primitive_environment():
-    mol, init = _initial('CC(=O)Oc1ccccc1C(=O)O')
-    env = init.env()
-    assert {len(r) for r in atom_features(env)} == {ATOM} and len(global_features(env)) == GLOBAL
-    assert all(len(step_features(env, s)[2]) == STEP for s in env.legal())
-
-
 def test_a_primitive_fork_is_independent():
     mol, init = _initial('CC(=O)Oc1ccccc1C(=O)O')
     env = init.env()
     f = env.fork()
     f.step(next(s for s in f.legal() if s.move.kind != 'stop'))
     assert env.plane == init.plane and f.steps == 1
-
-
-def test_every_step_kind_has_its_own_token():
-    mol, init = _initial('CCCCCC')
-    kinds = {}
-    for s in init.env().legal():
-        kinds.setdefault(s.move.kind, set()).add(step_features(init.env(), s)[0])
-    ids = [i for v in kinds.values() for i in v]
-    assert len(ids) == len(set(ids)) == len(kinds)
 
 
 def test_a_primitive_chooser_lays_out_from_the_tree_with_no_post_step():

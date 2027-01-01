@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 #
-#  Copyright 2026 Ramil Nugmanov <nougmanoff@protonmail.com>
+#  Copyright 2026, 2027 Ramil Nugmanov <nougmanoff@protonmail.com>
 #  This file is part of chython.
 #
 #  chython is free software; you can redistribute it and/or modify
@@ -18,24 +18,18 @@
 #
 """A review page over `test/layout_corpus.tsv`: like, dislike and comment on each drawing.
 
-    python -m chython.depict.layout.review [--port 8765] [--engine E] [--baseline DIR[:E]] [--corpus P]
+    python -m scripts.depict.review [--port 8765] [--engine E] [--baseline DIR[:E]] [--corpus P]
 
 | Piece | Rule |
 | --- | --- |
-| drawing | the current tree's `--engine` (`chython` by default, `greedy`, or `policy:DIR` for a trained policy), in a \
-worker subprocess restarted when a depict source changes |
+| drawing | the current tree's `--engine` (`chython` by default), in a worker subprocess restarted when sources change |
 | verdict | `test/layout_review.tsv`: id, verdict, comment, commit, plane hash, time, engine; written on every vote |
-| like | also writes the plane to `test/layout_poses.tsv`, the goal training aims at; single molecules only; on the \
-`chython` engine, approves the drawing: it goes to `test/layout_approved.tsv`, the evaluation set the engine is \
-held to by `test_every_approved_drawing_is_kept`; the engine never reads it |
-| dislike | removes the pose only when the disliked drawing is the pose: a policy falling short keeps its goal; \
-the disliked drawing itself goes to `test/layout_dislikes.tsv`, a negative for the judge; a dislike or a cleared \
-verdict withdraws an approval |
+| like | approves a single molecule drawn by the `chython` engine in `test/layout_approved.tsv` |
+| dislike or clear | withdraws an approval |
 | page | opens on the unreviewed rows: a molecule the engine draws as approved, or as a full analog's approved \
 drawing, needs no second look; an analog drawn otherwise stays unreviewed |
 | changed | the drawing's plane hash differs from the one the verdict was given on |
-| baseline | `DIR/E.jsonl` of a scorecard run (`E` the engine after a colon, `chython` by default), drawn from its \
-stored plane |
+| baseline | saved coordinates in `DIR/E.jsonl`, with `E` named after the colon (`chython` by default) |
 
 Keys: `j`/`k` move, `l` like, `d` dislike, `c` comment, `n` atom numbers, `b` baseline.
 """
@@ -51,13 +45,19 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from select import select
 from urllib.parse import parse_qs, urlparse
+
+from chython.core import ReactionContainer, smiles
+from chython.depict.figure import molecule_scene
+from chython.depict.overlay import ValueLabels
+
 from .approved import LIBRARY, approve, held, withdraw
-from .scorecard import CORPUS, COUNTS, POSES, ROOT, _load, _read_poses, layout_fn, read_corpus, score_row
+from .scoring import CORPUS, COUNTS, ENGINES, ROOT, layout_fn, read_corpus, score_row
 
 
 REVIEW = CORPUS.with_name('layout_review.tsv')
 FIELDS = ('id', 'verdict', 'comment', 'commit', 'hash', 'time', 'engine')
 SOURCES = ROOT / 'chython' / 'depict'
+TOOL_DIR = Path(__file__).resolve().parent
 STALL_S = 120                                               # a worker silent this long on one row is killed
 
 
@@ -98,23 +98,15 @@ def write_review(path, review):
     tmp.replace(path)
 
 
-def read_drawings(path):
-    """`{id: [{plane, engine, hash, time}]}` of the drawings kept in `path`."""
-    if not Path(path).exists():
+def read_baseline(baseline):
+    directory, separator, engine = str(baseline).rpartition(':')
+    if not separator:
+        directory, engine = baseline, 'chython'
+    path = Path(directory) / f'{engine or "chython"}.jsonl'
+    if not path.is_file():
         return {}
-    return {i: json.loads(r) for i, r in (s.split('\t', 1) for s in Path(path).read_text().splitlines() if s)}
-
-
-def write_drawings(path, drawings):
-    tmp = Path(f'{path}.tmp')
-    tmp.write_text(''.join(f'{i}\t{json.dumps(r)}\n' for i, r in sorted(drawings.items())))
-    tmp.replace(path)
-
-
-def write_poses(path, poses):
-    tmp = Path(f'{path}.tmp')
-    tmp.write_text(''.join(f'{i}\t{json.dumps(p)}\n' for i, p in sorted(poses.items())))
-    tmp.replace(path)
+    records = [json.loads(line) for line in path.read_text().splitlines() if line]
+    return {} if records and 'absent' in records[0] else {r['id']: r for r in records}
 
 
 def plane_hash(plane):
@@ -125,7 +117,7 @@ def _commit():
     try:
         head = subprocess.run(['git', 'rev-parse', '--short', 'HEAD'], cwd=ROOT, capture_output=True,
                               text=True).stdout.strip()
-        dirty = subprocess.run(['git', 'status', '--porcelain', '--', str(SOURCES)], cwd=ROOT,
+        dirty = subprocess.run(['git', 'status', '--porcelain', '--', str(SOURCES), str(TOOL_DIR)], cwd=ROOT,
                                capture_output=True, text=True).stdout.strip()
     except OSError:
         return ''
@@ -136,10 +128,6 @@ def _commit():
 
 def render(req, lay=None):
     """One corpus row as SVG, plain and atom-numbered: laid out by `lay`, or drawn from `req['plane']`."""
-    from ...core import ReactionContainer, smiles
-    from ..figure import molecule_scene                     # figure imports layout: resolved at call time
-    from ..overlay import ValueLabels
-
     if req.get('plane') is None:
         rec = score_row(req, lay or layout_fn('chython'))
     else:
@@ -174,9 +162,9 @@ def worker(engine='chython'):
 
 
 def source_stamp(root=SOURCES):
-    """Latest modification time over the depict sources and the core's, compiled and Python: `monomers` segments the
-    chains depict draws."""
+    """Latest modification time of the reviewer, depict sources and core modules."""
     paths = [p for p in Path(root).rglob('*.py') if 'test' not in p.parts]
+    paths.extend(TOOL_DIR.glob('*.py'))
     core = Path(root).parent / 'core'
     paths += [p for p in core.glob('*.py')] + list(core.glob('_core*.so'))
     return max((p.stat().st_mtime for p in paths), default=0.)
@@ -195,7 +183,7 @@ class Renderer:
     def _spawn(self):
         self.close()
         env = {**os.environ, 'PYTHONPATH': os.pathsep.join(filter(None, (str(ROOT), os.environ.get('PYTHONPATH'))))}
-        self.proc = subprocess.Popen([sys.executable, '-m', 'chython.depict.layout.review', 'worker', '--engine',
+        self.proc = subprocess.Popen([sys.executable, '-m', 'scripts.depict.review', 'worker', '--engine',
                                       self.engine], cwd=ROOT,
                                      env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, bufsize=1)
 
@@ -244,21 +232,16 @@ class Renderer:
 # --- server ---------------------------------------------------------------------------------------------------
 
 class Review:
-    def __init__(self, corpus=CORPUS, review=REVIEW, poses=POSES, baseline=None, stall_s=STALL_S, engine='chython',
+    def __init__(self, corpus=CORPUS, review=REVIEW, baseline=None, stall_s=STALL_S, engine='chython',
                  approved=None):
         self.rows = {r['id']: r for r in read_corpus(corpus)}
         self.engine = engine
-        self.review_path, self.poses_path = Path(review), Path(poses)
+        self.review_path = Path(review)
         if approved is None:                                # the library for the real review, a neighbour for any other
             approved = LIBRARY if Path(review).resolve() == REVIEW.resolve() else Path(review).with_name('approved.tsv')
         self.approved_path = Path(approved)
-        self.dislikes_path = self.poses_path.with_name(self.poses_path.name.replace('poses', 'dislikes'))
         self.review = read_review(review)
-        self.base = {}
-        if baseline is not None:
-            where, _, name = str(baseline).rpartition(':') if ':' in str(baseline) else (baseline, '', 'chython')
-            recs = _load(where).get(name or 'chython')
-            self.base = recs if isinstance(recs, dict) else {}
+        self.base = read_baseline(baseline) if baseline is not None else {}
         self.render = Renderer(stall_s, engine)
         self.lock = threading.Lock()
 
@@ -295,7 +278,6 @@ class Review:
                 v['hash'] = live.get('hash', '')
                 v['commit'] = _commit()
                 v['engine'] = self.engine
-                self._pose(row_id, verdict, live)
                 self._approve(row_id, verdict, live)
             if comment is not None:
                 v['comment'] = comment
@@ -312,28 +294,6 @@ class Review:
             approve(row_id, self.rows[row_id]['smiles'], plane[0], self.approved_path)
         else:
             withdraw(row_id, self.approved_path)
-
-    def _pose(self, row_id, verdict, live):
-        plane = live.get('plane')
-        if not plane or len(plane) != 1:                    # a reaction's sides are not posed
-            return
-        poses = _read_poses(self.poses_path)
-        if verdict == 'like':
-            poses[row_id] = plane[0]
-        elif row_id in poses and plane_hash([poses[row_id]]) == plane_hash(plane):
-            del poses[row_id]
-        else:
-            poses = None
-        if poses is not None:
-            write_poses(self.poses_path, poses)
-        if verdict == 'dislike':                            # a disliked drawing is a negative the judge learns from
-            kept = read_drawings(self.dislikes_path)
-            mine = kept.setdefault(row_id, [])
-            h = plane_hash(plane)
-            if all(r['hash'] != h for r in mine):
-                mine.append({'plane': plane[0], 'engine': self.engine, 'hash': h,
-                             'time': time.strftime('%Y-%m-%dT%H:%M:%S')})
-                write_drawings(self.dislikes_path, kept)
 
     def prefill(self, stop):
         """Draw every row in corpus order while the page is idle, so the defect filters see live counts."""
@@ -568,18 +528,17 @@ list().then(build);
 
 
 def main(argv=None):
-    ap = ArgumentParser(prog='python -m chython.depict.layout.review')
+    ap = ArgumentParser(prog='python -m scripts.depict.review')
     ap.add_argument('mode', nargs='?', default='serve', choices=('serve', 'worker'))
     ap.add_argument('--port', type=int, default=8765)
     ap.add_argument('--corpus', default=CORPUS)
     ap.add_argument('--review', default=REVIEW)
-    ap.add_argument('--poses', default=POSES)
-    ap.add_argument('--baseline', help='a scorecard --out DIR, `:E` naming the engine whose jsonl to draw')
-    ap.add_argument('--engine', default='chython', help='chython, greedy, or policy:DIR of a trained policy')
+    ap.add_argument('--baseline', help='DIR[:ENGINE] containing saved ENGINE.jsonl drawings')
+    ap.add_argument('--engine', choices=ENGINES, default='chython')
     a = ap.parse_args(argv)
     if a.mode == 'worker':
         return worker(a.engine)
-    app = Review(a.corpus, a.review, a.poses, a.baseline, engine=a.engine)
+    app = Review(a.corpus, a.review, baseline=a.baseline, engine=a.engine)
     server = serve(app, a.port)
     print(f'http://localhost:{server.server_address[1]}', flush=True)
     try:

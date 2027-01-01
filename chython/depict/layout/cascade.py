@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 #
-#  Copyright 2026 Ramil Nugmanov <nougmanoff@protonmail.com>
+#  Copyright 2026, 2027 Ramil Nugmanov <nougmanoff@protonmail.com>
 #  This file is part of chython.
 #
 #  chython is free software; you can redistribute it and/or modify
@@ -41,12 +41,6 @@ round it (see `_settle`) |
 whose largest system is a shape keeps the shape's orientation |
 | components | left to right by rank, `pose.GAP` apart |
 
-Covered and frozen: a molecule whose every ring system is a shape, one ring of up to `TEMPLATE` atoms, or rings of
-up to `TEMPLATE` atoms sharing edges only is `covered`; the drawing of each covered corpus row is held by its
-`drawing_hash` in `GOLDEN`, and a test fails on any change until `bless` writes the file again:
-
-    python -m chython.depict.layout.cascade bless
-
 The ring systems: each drawn once, by kind, its drawing and mirror image in plane coordinates.
 
 | kind | drawing |
@@ -70,11 +64,8 @@ cached;
 a molecule gets it through the skeleton mapping whose canonical ranks come first, so no drawing depends on atom
 order or on which molecule was drawn before.
 """
-from argparse import ArgumentParser
-from hashlib import sha1
 from itertools import islice
 from math import atan2, cos, hypot, pi, sin, tan
-from pathlib import Path
 
 from ...core import MoleculeContainer
 from .lattice import L, project
@@ -83,8 +74,7 @@ from .shapes import fused3d, shape
 from .tree import Grid
 
 
-__all__ = ['TEMPLATE', 'FIT', 'STRETCHED', 'GOLDEN', 'system_drawing', 'covered', 'fit', 'cascade_layout',
-           'drawing_hash', 'bless', 'in_ring_angle']
+__all__ = ['TEMPLATE', 'FIT', 'STRETCHED', 'system_drawing', 'covered', 'fit', 'cascade_layout', 'in_ring_angle']
 
 TEMPLATE = 9            # the largest ring a polygon or a system drawing covers
 MAPPINGS = 48           # skeleton symmetries tried when mapping a cached drawing onto a molecule
@@ -114,8 +104,6 @@ SETTLE = 8              # substituents a component's settle tries
 SMALL_SETTLE = 40       # the most atoms a settled substituent holds
 NUDGES = tuple((r * cos(k * pi / 6), r * sin(k * pi / 6)) for r in (L / 4, L / 2) for k in range(12))
 KIND = {'flip': 0, 'rotate': 1, 'stretch': 2}
-GOLDEN = Path(__file__).resolve().parents[3] / 'test' / 'layout_golden.tsv'
-DIGITS = 4              # decimals of `L` a drawing hash keeps: platform noise below them is not a change
 MEDIUM = (10, 12)       # a fused ring this size is a regular polygon, off the lattice
 WRAP = (10, 16)         # a ring this size sharing a path with fused smaller rings is drawn round them
 JOIN = tuple(1 + k / 10 for k in range(21))           # `_joined`: the stretches of the joining bond, least first
@@ -1443,48 +1431,3 @@ def covered(mol):
                 len(set(a) & set(b)) not in (0, 2) for i, a in enumerate(rings) for b in rings[:i])):
             return False
     return True
-
-
-def drawing_hash(mol, plane):
-    """A digest of `plane` by canonical rank, `DIGITS` decimals of `L`, centred: equal for the same drawing in any
-    atom order."""
-    rank = mol.canonical_order()
-    cx = sum(p[0] for p in plane.values()) / len(plane)
-    cy = sum(p[1] for p in plane.values()) / len(plane)
-    pts = sorted((rank[x], round((p[0] - cx) / L, DIGITS) + 0., round((p[1] - cy) / L, DIGITS) + 0.)
-                 for x, p in plane.items())
-    return sha1(repr(pts).encode()).hexdigest()[:16]
-
-
-def golden(corpus=None):
-    """`{id: hash}` of the cascade's drawing of every covered molecule of the corpus."""
-    from ...core import smiles
-    from .molecule import layout2d
-    from .scorecard import CORPUS, read_corpus
-    out = {}
-    for row in read_corpus(corpus or CORPUS):
-        if '>' in row['smiles']:
-            continue
-        mol = smiles(row['smiles'])
-        if covered(mol):
-            out[row['id']] = drawing_hash(mol, layout2d(mol, engine='chython', force=True, chain=False))
-    return out
-
-
-def bless(path=GOLDEN, corpus=None):
-    """Write `GOLDEN`: the cascade's drawings of the covered corpus, frozen."""
-    rows = golden(corpus)
-    Path(path).write_text('id\thash\n' + ''.join(f'{i}\t{h}\n' for i, h in sorted(rows.items())))
-    return len(rows)
-
-
-def main(argv=None):
-    ap = ArgumentParser(prog='python -m chython.depict.layout.cascade')
-    ap.add_argument('verb', choices=('bless',))
-    ap.add_argument('--out', default=str(GOLDEN))
-    a = ap.parse_args(argv)
-    print(f'{bless(a.out)} covered drawings frozen in {a.out}')
-
-
-if __name__ == '__main__':
-    main()

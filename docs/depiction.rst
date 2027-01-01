@@ -192,9 +192,9 @@ molecule out.  Whichever answers, the plane is rescaled to one bond length and d
 are shifted apart, so a picture does not change scale with the engine that placed it.  The native
 engine, ``engine='chython'``, hands a component of over 300 heavy atoms to ``smilesdrawer``: its fit
 scores every move over the whole drawing at each step, so its cost grows with the square of the size.
-Its float decisions, and so its drawings, differ across platforms and Python versions, which is why its
-frozen corpus (``test/layout_golden.tsv``) is blessed on one host and compared ``xfail``; a
-``smilesdrawer`` drawing does not move between releases.
+Its floating-point decisions can vary across platforms and Python versions. The frozen corpus
+(``test/layout_golden.tsv``) records one reference run and its regression comparison is marked ``xfail``.
+A ``smilesdrawer`` drawing does not move between releases.
 
 A molfile states double-bond geometry only by its coordinates, so ``clean2d()`` checks every stated
 cis/trans bond against the plane it stores and logs a ``clean2d:cis-trans-inverted`` record in ``mol.log``
@@ -268,6 +268,19 @@ Explicit hydrogens are placed by chython and not by the engine: an ``[H]`` of de
 atom is withheld from the tree the engine sees and afterwards put in the widest angular gap around its
 neighbour, one at a time, so a second hydrogen on one atom sees the first as occupied.  A component with
 no heavy atom at all (``[H][H]``, ``[H-]``) is a chain along +x.
+
+Interactive Layout Review
+~~~~~~~~~~~~~~~~~~~~~~~~~
+
+From a built checkout, start the local reviewer to browse the layout corpus and filter drawings by defect.
+
+.. code-block:: sh
+
+    python -m scripts.depict.review
+
+Votes and comments go to ``test/layout_review.tsv``. Liking a molecule drawn by the native engine saves
+its coordinates in ``test/layout_approved.tsv`` for regression tests. Use ``--engine`` to review another
+layout engine, or ``--baseline DIR[:ENGINE]`` to compare against saved JSONL drawings.
 
 Peptides
 ~~~~~~~~

@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 #
-#  Copyright 2026 Ramil Nugmanov <nougmanoff@protonmail.com>
+#  Copyright 2026, 2027 Ramil Nugmanov <nougmanoff@protonmail.com>
 #  This file is part of chython.
 #
 #  chython is free software; you can redistribute it and/or modify
@@ -16,8 +16,8 @@
 #  You should have received a copy of the GNU Lesser General Public License
 #  along with this program; if not, see <https://www.gnu.org/licenses/>.
 #
-"""The controller's environment: score terms, legal steps, arc moves, peptide pins, the greedy driver, features."""
-from math import cos, hypot, sin
+"""Score terms, legal steps, arc moves, peptide pins and the greedy driver."""
+from math import hypot
 
 import pytest
 
@@ -26,8 +26,6 @@ from chython.core.monomers import monomers
 from chython.core.test.peptides import molecule
 from chython.depict.layout.edits import _arc_carry, apply, arc_moves, candidates, masked
 from chython.depict.layout.env import Env, PeptideEnv
-from chython.depict.layout.features import (ATOM, GLOBAL, PAIR, SPARSE, STEP, atom_features, global_features,
-                                            pair_features, step_features)
 from chython.depict.layout.greedy import best_step, drive, peptide_greedy
 from chython.depict.layout.peptide import _Context, peptide_layout
 from chython.depict.layout.rings import ring_blocks
@@ -143,62 +141,6 @@ def test_a_peptide_environment_stops_within_its_budget():
     assert env.done and env.steps <= env.cap and env.moves[-1].kind == 'stop'
 
 
-def _stepped(mol):
-    env = Env(mol, set(mol), mol.canonical_order(), ring_blocks(mol))
-    for _ in range(3):                                  # a few steps in: ring systems drawn, a frontier perhaps
-        if env.done:
-            break
-        env.step(best_step(env, env.legal()))
-    return env
-
-
-def _turned(env, a=.7, dx=3., dy=-2.):
-    c, s = cos(a), sin(a)
-    env.plane = {x: (c * p[0] - s * p[1] + dx, s * p[0] + c * p[1] + dy) for x, p in env.plane.items()}
-    return env
-
-
-def _rounded(rows):
-    return [[round(v, 6) for v in r] for r in rows]
-
-
-@pytest.mark.parametrize('text', ['CC(C)CCCC(C)C1CCC2C1(CCC3C2CC=C4C3(CCC(C4)O)C)C', 'CC(=O)Oc1ccccc1C(=O)O'])
-def test_features_ignore_a_turn_and_a_shift(text):
-    env = _stepped(smiles(text))
-    a, (pairs, p), g = atom_features(env), pair_features(env), global_features(env)
-    _turned(env)
-    assert _rounded(atom_features(env)) == _rounded(a)
-    assert pairs == pair_features(env)[0] and _rounded(pair_features(env)[1]) == _rounded(p)
-    assert _rounded([global_features(env)]) == _rounded([g])
-
-
-@pytest.mark.parametrize('text', ['CC(C)CCCC(C)C1CCC2C1(CCC3C2CC=C4C3(CCC(C4)O)C)C', 'OC/C=C\\CCCN'])
-def test_features_ignore_atom_order(text):
-    mol = smiles(text)
-    a = _stepped(mol)
-    b = _stepped(smiles(format(mol, 'r')))
-    assert _rounded(atom_features(a)) == _rounded(atom_features(b))
-    assert _rounded(pair_features(a)[1]) == _rounded(pair_features(b)[1])
-    sa = sorted((k, t, tuple(round(v, 6) for v in vs)) for k, t, vs, _ in (step_features(a, s) for s in a.legal()))
-    sb = sorted((k, t, tuple(round(v, 6) for v in vs)) for k, t, vs, _ in (step_features(b, s) for s in b.legal()))
-    assert sa == sb
-
-
-def test_every_vector_has_its_width():
-    env = _stepped(smiles('CC(C)CCCC(C)C1CCC2C1(CCC3C2CC=C4C3(CCC(C4)O)C)C'))
-    assert {len(r) for r in atom_features(env)} == {ATOM}
-    assert {len(r) for r in pair_features(env)[1]} == {PAIR}
-    assert len(global_features(env)) == GLOBAL
-    assert all(len(step_features(env, s)[2]) == STEP for s in env.legal())
-
-
-def test_a_large_record_keeps_its_pairs_sparse():
-    mol = smiles('C' * (SPARSE + 20))
-    env = Env(mol, set(mol), mol.canonical_order(), [])
-    pairs, _ = pair_features(env)
-    assert len(pairs) < 40 * len(mol)
-
-
 def test_layout2d_passes_a_chooser_to_the_controller():
     from chython.depict.layout.molecule import layout2d
     mol = smiles('CC(=O)Oc1ccccc1C(=O)O')
@@ -251,14 +193,11 @@ def _peptide_env(name):
     return mol, PeptideEnv(_Context(mol, monomers(mol), _Tile(), None))
 
 
-def test_a_peptide_environment_has_features_like_any_other():
+def test_peptide_steps_map_atoms_to_points():
     mol, env = _peptide_env('oxytocin')
-    assert {len(r) for r in atom_features(env)} == {ATOM} and len(global_features(env)) == GLOBAL
-    assert pair_features(env)[1]
     for s in env.legal():
-        kind, target, values, atoms = step_features(env, s)
-        assert len(values) == STEP and all(0 <= a < len(mol) for a in atoms if a >= 0)
-        assert all(isinstance(p, tuple) for p in s.moved.values())       # atom -> point, nothing else
+        assert s.moved.keys() <= set(mol)
+        assert all(isinstance(p, tuple) for p in s.moved.values())
 
 
 def test_a_pin_never_breaks_a_cis_trans_and_reports_what_is_broken():
@@ -270,19 +209,6 @@ def test_a_pin_never_breaks_a_cis_trans_and_reports_what_is_broken():
             plane = s.state['plane']
             assert s.ct == _ct_broken(mol, plane, frames, set(mol)) and s.ct <= env.ct
     assert env.ct == _ct_broken(mol, env.plane, frames, set(mol))
-
-
-def test_every_legal_step_has_its_own_token():
-    for text in ('CC(C)CCCC(C)C1CCC2C1(CCC3C2CC=C4C3(CCC(C4)O)C)C', 'CC(=O)Oc1ccccc1C(=O)O'):
-        mol = smiles(text)
-        env = Env(mol, set(mol), mol.canonical_order(), ring_blocks(mol))
-        for _ in range(3):
-            if env.done:
-                break
-            tokens = [step_features(env, s) for s in env.legal()]
-            keys = [(k, t, tuple(round(v, 9) for v in vs), tuple(a)) for k, t, vs, a in tokens]
-            assert len(set(keys)) == len(keys)
-            env.step(best_step(env, env.legal()))
 
 
 def test_clean2d_takes_the_chooser_too():
