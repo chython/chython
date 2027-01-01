@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 #
-#  Copyright 2026 Ramil Nugmanov <nougmanoff@protonmail.com>
+#  Copyright 2026, 2027 Ramil Nugmanov <nougmanoff@protonmail.com>
 #  This file is part of chython.
 #
 #  chython is free software; you can redistribute it and/or modify
@@ -16,29 +16,27 @@
 #  You should have received a copy of the GNU Lesser General Public License
 #  along with this program; if not, see <https://www.gnu.org/licenses/>.
 #
-"""Scene -> SVG.
+"""Serialize a scene as SVG.
 
-The y-flip is per coordinate, not a document `scale(S, -S)`: a negative scale mirrors glyphs.  No masks,
-CSS or generated ids -- clip ids are sequential, so the output is deterministic and diffable.  The viewBox
-is in molecule units (one bond is 1.0) while `width`/`height` are physical.
+Coordinates are flipped individually to keep glyphs upright. Sequential clip IDs keep the output
+deterministic. The viewBox uses molecule units and the physical dimensions are in millimetres.
 """
 from gzip import compress
 from math import isfinite
 from xml.sax.saxutils import escape, quoteattr
 
-from ..metrics import SVG_FAMILY
-from ..scene import Group, Path, Scene, Text
-from ..style import DepictStyle, get_depict_style
+from .metrics import SVG_FAMILY
+from .scene import Group, Path, Scene, Text
+from .style import DepictStyle, get_depict_style
 
 
 __all__ = ['format_number', 'to_svg', 'to_svgz']
 
 
 def format_number(value: float) -> str:
-    """A coordinate as the shortest decimal that means it, with no exponent and no negative zero.
+    """Format a coordinate as a decimal rounded to four places.
 
-    Shared by all backends, so one number is written one way everywhere.  No exponent because not every
-    SVG path parser accepts one; no `-0`, so two renders of one picture cannot differ as strings.
+    Trim trailing zeros and write either sign of zero as `0`.
 
     :raises ValueError: `value` is not finite -- `inf`/`nan` are not valid SVG path data.
     """

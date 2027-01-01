@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 #
-#  Copyright 2026 Ramil Nugmanov <nougmanoff@protonmail.com>
+#  Copyright 2026, 2027 Ramil Nugmanov <nougmanoff@protonmail.com>
 #  This file is part of chython.
 #
 #  chython is free software; you can redistribute it and/or modify
@@ -47,7 +47,7 @@ importlib.import_module('chython.depict.style')
 importlib.import_module('chython.depict.metrics')
 importlib.import_module('chython.depict.label')
 importlib.import_module('chython.depict.bonds')
-importlib.import_module('chython.depict.render.svg')
+importlib.import_module('chython.depict._svg')
 
 print(' '.join(sorted(m for m in sys.modules if m.startswith('chython.'))))
 print(' '.join(sorted(vars(stub))))
@@ -173,15 +173,10 @@ def test_interop_is_named_only_inside_a_function():
 
 
 def test_the_scan_covers_the_modules_it_claims_to():
-    """a scan that silently found nothing would pass the test above
-
-    The failure mode is an empty loop: a broken `rglob`, a renamed directory, a `parts` slice off by one.
-    ASSERTED AS RELATIVE PATHS, NOT BARE FILENAMES, because `render/svg.py` and a deleted top-level
-    `svg.py` answer to the same bare name, and a ratchet can stay green while losing its subject.
-    """
+    """Check that discovery covers root modules and reaches into subpackages."""
     found = {p.relative_to(Path(__file__).resolve().parent.parent).as_posix()
              for p in _depict_modules()}
-    assert {'render/svg.py', 'wedge.py', 'bonds.py', '__init__.py'} <= found, found
+    assert {'_svg.py', 'layout/molecule.py', 'wedge.py', 'bonds.py', '__init__.py'} <= found, found
     assert 'svg.py' not in found, 'the V2 renderer is back at the top level of depict/'
     assert not any('test' in p.parts for p in _depict_modules()), 'test files are not production code'
     # and the resolver really does see relative imports, which is the spelling `depict/` uses

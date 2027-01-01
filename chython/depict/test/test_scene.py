@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 #
-#  Copyright 2026 Ramil Nugmanov <nougmanoff@protonmail.com>
+#  Copyright 2026, 2027 Ramil Nugmanov <nougmanoff@protonmail.com>
 #  This file is part of chython.
 #
 #  chython is free software; you can redistribute it and/or modify
@@ -16,11 +16,7 @@
 #  You should have received a copy of the GNU Lesser General Public License
 #  along with this program; if not, see <https://www.gnu.org/licenses/>.
 #
-"""The scene IR: three primitives, molecule coordinates, y-up.
-
-Three backends draw the same picture and two of them (PDF, PostScript) have no <mask>, no CSS and no
-reusable <defs>, so geometry is objects rather than SVG: a test asserts on a curve, not on a string.
-"""
+"""Scene primitives and bounds in molecule coordinates with y up."""
 from math import isclose
 from pytest import approx, mark, raises
 from chython.depict.scene import (BLACK, EMPTY_BOX, Box, Group, Path, Scene, Text, TextRun, circle,
@@ -278,27 +274,11 @@ def test_dashes_are_a_tuple_of_positive_lengths():
 
 
 def test_to_svg_is_reachable_from_the_scene():
-    """serialization hangs off the scene, and scene.py must not import render/ at module level or the two
-    would cycle.  All three doors, each being its own lazy import -- `_repr_svg_` is the one Jupyter calls
-    unasked, where a `NameError` surfaces only as a cell that prints nothing."""
+    """Verify SVG and SVGZ exports and the Jupyter display hook."""
     scene = Scene([Path([[move(0., 0.), line(1., 0.)]], stroke=BLACK, width=.1)])
     assert scene.to_svg().startswith('<svg')
     assert scene.to_svgz()[:2] == b'\x1f\x8b'
     assert scene._repr_svg_().startswith('<svg')
-
-
-def test_the_print_backends_say_so_until_they_exist():
-    """and each message names the release AND the thing to do instead
-
-    Matching on `PDF`/`EPS` alone is satisfied by "lands with the print formats", which leaves a caller
-    waiting; the redirect to `to_svg()` is therefore asserted too.
-    """
-    for call, fmt in ((Scene([]).to_pdf, 'PDF'), (Scene([]).to_eps, 'EPS')):
-        with raises(NotImplementedError) as e:
-            call()
-        assert fmt in str(e.value)
-        assert '3.1' in str(e.value), 'the message must name the release, not an unnamed future'
-        assert 'to_svg()' in str(e.value), 'and must name what to do instead'
 
 
 # Every construction this IR refuses, and the fragment of the message naming the reason.  An unreached

@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 #
-#  Copyright 2018-2026 Ramil Nugmanov <nougmanoff@protonmail.com>
+#  Copyright 2018-2027 Ramil Nugmanov <nougmanoff@protonmail.com>
 #  This file is part of chython.
 #
 #  chython is free software; you can redistribute it and/or modify
@@ -16,13 +16,11 @@
 #  You should have received a copy of the GNU Lesser General Public License
 #  along with this program; if not, see <https://www.gnu.org/licenses/>.
 #
-"""2D layout, vector rendering and the overlay system.
+"""2D layout, SVG rendering, overlays, and 3D conformer views.
 
-A structure becomes a `Scene` -- a resolution-free tree of boxes, paths and text runs -- which a
-backend turns into bytes; `render/svg.py` writes SVG and SVGZ, and `overlay.py` composes scalar data
-onto the same scene.  `x3dom.py` is the 3D side and shares none of it -- a stored conformer straight to
-X3DOM.  Importing this package runs `_hooks.register()`, which is what makes the eleven depiction
-methods (`mol.clean2d()`, `mol.depict()`, `rxn.scene()`, `mol.view3d()`, ...) exist on the containers.
+A structure becomes a `Scene` of paths, text, and groups. Overlays add scalar data to that scene,
+which can be exported as SVG or SVGZ. `x3dom.py` draws a stored conformer in X3DOM.
+Importing this package registers the depiction methods on the containers through `_hooks.register()`.
 """
 from ._config import Clean2DEngine, JSRuntime, cpk, get_chain_layout, get_clean2d_engine, get_js_runtime, \
     set_chain_layout, set_clean2d_engine, set_js_runtime

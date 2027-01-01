@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 #
-#  Copyright 2026 Ramil Nugmanov <nougmanoff@protonmail.com>
+#  Copyright 2026, 2027 Ramil Nugmanov <nougmanoff@protonmail.com>
 #  This file is part of chython.
 #
 #  chython is free software; you can redistribute it and/or modify
@@ -16,11 +16,9 @@
 #  You should have received a copy of the GNU Lesser General Public License
 #  along with this program; if not, see <https://www.gnu.org/licenses/>.
 #
-"""The scene IR -- three primitives every backend can draw, in MOLECULE coordinates, y-up.
+"""Paths, text, and groups in absolute molecule coordinates with y up.
 
-`Path`, `Text`, `Group`, and no chemistry: a `Path` does not know it is a bond.  The y-flip and the unit
-scale are device facts and happen once, in each backend's emitter.  Geometry is absolute (no transform
-stack) and everything is `frozen=True, slots=True`: a `Scene` is shared between backends and caches.
+The primitives are immutable. The SVG serializer flips y and writes the physical canvas size.
 """
 from collections.abc import Sequence
 from dataclasses import dataclass, replace
@@ -153,11 +151,7 @@ def line(x: float, y: float) -> Segment:
 
 
 def curve(x1: float, y1: float, x2: float, y2: float, x: float, y: float) -> Segment:
-    """A cubic: two control points then the end point.  The ONLY curve in the IR.
-
-    Quadratics and arcs are absent -- PostScript has neither, and one curve type means the bounds code
-    and every emitter have one case.
-    """
+    """A cubic Bézier segment with two control points followed by the endpoint."""
     return 'C', float(x1), float(y1), float(x2), float(y2), float(x), float(y)
 
 
@@ -363,12 +357,9 @@ class Path:
 class TextRun:
     """One span of a label: its own family, size, weight and offset from the label's anchor.
 
-    `dy` is in molecule units and y-UP, so a subscript has a NEGATIVE dy; the backends flip it with the
-    rest of the scene.  The two offsets compose differently, and the measurer (`metrics.text_box`) and
-    every backend must agree: `dy` is ABSOLUTE -- each run's own shift from the LABEL's baseline, so a
-    slot's height cannot depend on which other slots the label holds -- while `dx` is CUMULATIVE, extra
-    advance where the previous run left the pen.  SVG's `<tspan dy>` is cumulative, so `render/svg.py`
-    emits the difference between consecutive runs' `dy`.
+    Offsets use molecule units with y up. `dy` is relative to the label's baseline, so a subscript
+    has negative `dy`. `dx` advances the pen from the previous run. SVG accumulates `<tspan dy>`,
+    so the serializer emits the difference between consecutive runs' `dy`.
     """
     text: str
     family: str = 'helvetica'
@@ -495,32 +486,20 @@ class Scene:
         return Box(0., 0., 0., 0.) if box.min_x > box.max_x else box
 
     def frame(self, margin: float) -> Box:
-        """The box to render: the STATED bounds as given, or the computed union inflated by `margin`.
-
-        A caller states `bounds` to FIX the frame, so no margin is added to it; state the box with the
-        breathing room already in it.  Lives here so every backend answers identically.
-        """
+        """Return explicit bounds as given or add `margin` to the computed bounds."""
         if self._bounds is not None:
             return self._bounds
         return self.bounds.inflate(margin)
 
     def to_svg(self, **kwargs) -> str:
-        from .render.svg import to_svg
+        from ._svg import to_svg
 
         return to_svg(self, **kwargs)
 
     def to_svgz(self, **kwargs) -> bytes:
-        from .render.svg import to_svgz
+        from ._svg import to_svgz
 
         return to_svgz(self, **kwargs)
-
-    def to_pdf(self, **kwargs) -> bytes:
-        raise NotImplementedError('no PDF backend before chython 3.1; use to_svg() and convert, or '
-                                  'set page sizes in mm and let the SVG carry them')
-
-    def to_eps(self, **kwargs) -> bytes:
-        raise NotImplementedError('no EPS backend before chython 3.1; use to_svg() and convert, or '
-                                  'set page sizes in mm and let the SVG carry them')
 
     def _repr_svg_(self) -> str:
         return self.to_svg()

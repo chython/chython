@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 #
-#  Copyright 2026 Ramil Nugmanov <nougmanoff@protonmail.com>
+#  Copyright 2026, 2027 Ramil Nugmanov <nougmanoff@protonmail.com>
 #  This file is part of chython.
 #
 #  chython is free software; you can redistribute it and/or modify
@@ -28,8 +28,7 @@ from typing import NamedTuple
 from ..scene import Box, Text
 
 
-__all__ = ['FAMILIES', 'Glyph', 'METRICS_DIRECTORY', 'PDF_BASE_FONT', 'advance', 'font_metrics',
-           'text_box']
+__all__ = ['FAMILIES', 'Glyph', 'METRICS_DIRECTORY', 'advance', 'font_metrics', 'text_box']
 
 
 # The one way to locate a shipped table.  A `Traversable`, not a `Path`, because that is what works
@@ -38,26 +37,7 @@ METRICS_DIRECTORY = files(__package__)
 
 FAMILIES = frozenset(('helvetica', 'times'))
 
-# The PDF base-14 name for each family.  A base-14 font is NAMED in the PDF and not embedded, which is
-# why the family list is these two: one metric table is then exact in SVG, PDF and EPS alike.
-PDF_BASE_FONT = {'helvetica': 'Helvetica', 'times': 'Times-Roman'}
-
-# The PostScript name per family and (weight, style).  Consumed by the EPS backend; render/svg.py uses
-# SVG_FAMILY instead, since CSS matches family names and not PostScript font names.
-PS_NAME = {
-    ('helvetica', 'normal', 'normal'): 'Helvetica',
-    ('helvetica', 'bold', 'normal'): 'Helvetica-Bold',
-    ('helvetica', 'normal', 'italic'): 'Helvetica-Oblique',
-    ('helvetica', 'bold', 'italic'): 'Helvetica-BoldOblique',
-    ('times', 'normal', 'normal'): 'Times-Roman',
-    ('times', 'bold', 'normal'): 'Times-Bold',
-    ('times', 'normal', 'italic'): 'Times-Italic',
-    ('times', 'bold', 'italic'): 'Times-BoldItalic',
-}
-
-# The SVG/CSS `font-family` list for each family: real family names first, generic last.  NOT `PS_NAME`
-# -- CSS matches FAMILY names, so a viewer handed `Times-Roman` silently falls through to its generic
-# serif, whose widths are not `times.tsv`'s.
+# CSS matches font family names. Each list ends with a generic fallback.
 SVG_FAMILY = {'helvetica': 'Helvetica,Arial,sans-serif', 'times': '"Times New Roman",Times,serif'}
 
 

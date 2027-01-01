@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 #
-#  Copyright 2026 Ramil Nugmanov <nougmanoff@protonmail.com>
+#  Copyright 2026, 2027 Ramil Nugmanov <nougmanoff@protonmail.com>
 #  This file is part of chython.
 #
 #  chython is free software; you can redistribute it and/or modify
@@ -25,8 +25,8 @@ and the output is DETERMINISTIC, so two renders of one molecule are one string.
 from gzip import decompress
 from re import findall, search
 from pytest import approx, raises
+from chython.depict._svg import format_number, to_svg, to_svgz
 from chython.depict.metrics import text_box
-from chython.depict.render.svg import format_number, to_svg, to_svgz
 from chython.depict.scene import BLACK, Box, Group, Path, Scene, Text, TextRun, circle, close, curve, line, move
 from chython.depict.style import DepictStyle, PageStyle
 
@@ -205,8 +205,7 @@ def test_two_shifted_runs_emit_the_difference_because_svg_dy_is_cumulative():
 
 
 def test_the_font_family_names_a_family_svg_can_resolve():
-    """PS_NAME carries `Times-Roman` which is a PostScript font name; CSS matches family names, so
-    SVG_FAMILY carries the real names that viewers resolve"""
+    """SVG uses CSS font family names that viewers can resolve."""
     from xml.etree.ElementTree import fromstring
     svg = to_svg(Scene([Text([TextRun('C', size=.4, family='times')], x=0., y=0.)]),
                  style=DepictStyle(), standalone=True)

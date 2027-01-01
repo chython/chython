@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 #
-#  Copyright 2026 Ramil Nugmanov <nougmanoff@protonmail.com>
+#  Copyright 2026, 2027 Ramil Nugmanov <nougmanoff@protonmail.com>
 #  This file is part of chython.
 #
 #  chython is free software; you can redistribute it and/or modify
@@ -16,12 +16,9 @@
 #  You should have received a copy of the GNU Lesser General Public License
 #  along with this program; if not, see <https://www.gnu.org/licenses/>.
 #
-"""Bond geometry: trimmed analytically against the labels, chained into paths, one shape per order.
+"""Build bond paths trimmed at the label boxes, with one shape per bond order.
 
-Nothing here paints over anything -- a bond stops at the label's box, so no `<mask>` is needed and all
-three backends can express it.  Every length and colour comes from `DepictStyle`; the four module
-constants below are construction limits rather than taste.  Coordinates are y-up, in molecule units,
-unflipped: the flip belongs to the backend.
+`DepictStyle` supplies the lengths and colours. Bond coordinates use molecule units with y up.
 """
 from math import acos, fsum, hypot, tan
 

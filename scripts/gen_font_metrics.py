@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 #
-#  Copyright 2026 Ramil Nugmanov <nougmanoff@protonmail.com>
+#  Copyright 2026, 2027 Ramil Nugmanov <nougmanoff@protonmail.com>
 #  This file is part of chython.
 #
 #  chython is free software; you can redistribute it and/or modify
@@ -19,18 +19,11 @@
 #
 """Derive `chython/depict/metrics/*.tsv` from the AFM files matplotlib ships.
 
-WHY A SHIPPED TABLE.  The depictor must know a label's width before it places anything -- to centre a
-symbol, to trim a bond at the label's box, to size a page.  Asking the renderer at draw time is not an
-option: SVG has no measurement API a library can call, and the three backends would each measure
-differently.  So the metrics are DATA, generated once, checked in, and identical for all three.
+The depictor measures glyphs before arranging labels, trimming bonds and sizing the page. The
+Helvetica and Times-Roman AFMs supply metrics for the two supported SVG font families.
 
-WHY THESE TWO FAMILIES.  Helvetica and Times-Roman are PDF base-14: the PDF backend names them and
-embeds no font file, PostScript has them as standard fonts, and SVG resolves them through
-`font-family`.  One table is exact in all three outputs, which no shipped TTF would be.
-
-WHY MATPLOTLIB IS NOT A DEPENDENCY.  It is the source of the AFMs, so it is a dependency of THIS
-SCRIPT, run by a developer, and of one drift test that skips when it is absent -- the `needs_inchi`
-shape.  Nothing at runtime imports it.
+Matplotlib supplies the source AFMs for this script and the drift test. Depiction reads the
+generated tables at runtime.
 
 Adobe's AFM licence permits redistribution provided the copyright notices are retained, and each
 generated TSV carries the notice in its header for that reason.
@@ -59,8 +52,7 @@ ADOBE_DERIVATION = ('MODIFICATION NOTICE: this file is not an Adobe AFM. It is a
                     'scripts/gen_font_metrics.py. Only the glyphs chython labels need are kept, '
                     'and only the advance width and bounding box of each.')
 
-# family -> AFM basename.  The two PDF base-14 faces the depictor names; adding a third means adding it
-# here AND in `metrics.FAMILIES` AND in `PDF_BASE_FONT`, and the test below checks the three agree.
+# AFM files for the families listed in `metrics.FAMILIES`.
 FAMILIES = {'helvetica': 'Helvetica.afm', 'times': 'Times-Roman.afm'}
 
 HEADER = ('char', 'name', 'wx', 'llx', 'lly', 'urx', 'ury')

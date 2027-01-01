@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 #
-#  Copyright 2026 Ramil Nugmanov <nougmanoff@protonmail.com>
+#  Copyright 2026, 2027 Ramil Nugmanov <nougmanoff@protonmail.com>
 #  This file is part of chython.
 #
 #  chython is free software; you can redistribute it and/or modify
@@ -16,16 +16,12 @@
 #  You should have received a copy of the GNU Lesser General Public License
 #  along with this program; if not, see <https://www.gnu.org/licenses/>.
 #
-"""Shipped glyph metrics: the depictor measures before it places.
+"""Check the glyphs and dimensions used to lay out SVG labels.
 
-The table is DATA on purpose -- there is no measurement API a library can call in SVG, and three
-backends measuring separately would disagree.  These tests pin two different things: that the shipped
-tables are complete and sane (always run), and that they still match the AFMs they came from (skipped
-when matplotlib is absent, the `needs_inchi` shape).
+The drift test compares the shipped tables against their source AFMs when Matplotlib is available.
 """
 from pytest import approx, mark, raises, importorskip
-from chython.depict.metrics import (FAMILIES, METRICS_DIRECTORY, PDF_BASE_FONT, advance,
-                                    font_metrics, text_box)
+from chython.depict.metrics import FAMILIES, METRICS_DIRECTORY, SVG_FAMILY, advance, font_metrics, text_box
 from chython.depict.scene import Text, TextRun
 
 
@@ -65,9 +61,8 @@ def test_an_unknown_family_is_refused_by_name():
         font_metrics('comic')
 
 
-def test_the_family_list_agrees_with_the_pdf_font_names():
-    """a family the metrics know and PDF cannot name would be a runtime failure in the PDF backend"""
-    assert set(PDF_BASE_FONT) == set(FAMILIES)
+def test_each_metrics_family_has_an_svg_font_family():
+    assert set(SVG_FAMILY) == FAMILIES
 
 
 def test_advance_scales_with_size_and_sums_over_characters():
