@@ -138,6 +138,8 @@ def render(req, lay=None):
         return out
     obj = smiles(req['smiles'])
     mols = list(obj.molecules()) if isinstance(obj, ReactionContainer) else [obj]
+    if len(mols) != len(rec['plane']) or any(len(m) != len(p) for m, p in zip(mols, rec['plane'])):
+        return {**out, 'ok': False, 'error': 'saved drawing does not match the molecule and atom counts'}
     planes = [dict(zip(m, map(tuple, p))) for m, p in zip(mols, rec['plane'])]
     out['svg'] = [molecule_scene(m, plane=p).to_svg() for m, p in zip(mols, planes)]
     out['num'] = [molecule_scene(m, plane=p, overlays=[ValueLabels({n: n for n in m}, fmt='{:d}',
@@ -145,7 +147,6 @@ def render(req, lay=None):
                   for m, p in zip(mols, planes)]
     out['plane'] = rec['plane']
     out['hash'] = plane_hash(rec['plane'])
-    out['approved'] = all(held(m, p) for m, p in zip(mols, planes))
     return out
 
 
@@ -231,6 +232,10 @@ class Renderer:
 
 # --- server ---------------------------------------------------------------------------------------------------
 
+class DrawingChanged(Exception):
+    """The displayed drawing was replaced before its verdict arrived."""
+
+
 class Review:
     def __init__(self, corpus=CORPUS, review=REVIEW, baseline=None, stall_s=STALL_S, engine='chython',
                  approved=None):
@@ -244,6 +249,20 @@ class Review:
         self.base = read_baseline(baseline) if baseline is not None else {}
         self.render = Renderer(stall_s, engine)
         self.lock = threading.Lock()
+        self._approvals = {}
+
+    def _approved(self, row, drawing):
+        if not drawing or not drawing.get('ok'):
+            return False
+        with self.lock:
+            key = row['id'], drawing['hash']
+            if key not in self._approvals:
+                obj = smiles(row['smiles'])
+                mols = list(obj.molecules()) if isinstance(obj, ReactionContainer) else [obj]
+                planes = drawing['plane']
+                self._approvals[key] = len(mols) == len(planes) and all(
+                    held(m, dict(zip(m, points)), self.approved_path) for m, points in zip(mols, planes))
+            return self._approvals[key]
 
     def listing(self):
         out = []
@@ -252,7 +271,7 @@ class Review:
             rec = live or base
             v = self.review.get(i, {})
             out.append({'id': i, 'stratum': row['stratum'], 'live': live is not None,
-                        'approved': bool(live and live.get('approved')),
+                        'approved': self._approved(row, live),
                         'metrics': rec and rec.get('metrics'), 'error': rec and rec.get('error'),
                         'verdict': v.get('verdict', ''), 'comment': v.get('comment', ''), 'hash': v.get('hash', ''),
                         'changed': bool(v.get('hash') and live and live.get('hash') and v['hash'] != live['hash'])})
@@ -264,13 +283,17 @@ class Review:
             rec = self.base.get(row_id)
             if not rec or not rec['ok']:
                 return {'id': row_id, 'ok': False, 'error': rec['error'] if rec else 'not in the baseline'}
-            return self.render(row, rec['plane'], rec['metrics'])
-        return self.render(row)
+            drawing = self.render(row, rec['plane'], rec['metrics'])
+        else:
+            drawing = self.render(row)
+        return {**drawing, 'approved': self._approved(row, drawing)}
 
-    def vote(self, row_id, verdict=None, comment=None):
+    def vote(self, row_id, verdict=None, comment=None, expected_hash=None):
         if row_id not in self.rows:
             raise KeyError(row_id)
         live = self.render.cached(row_id) or self.draw(row_id)     # the drawing on screen: never queue behind prefill
+        if expected_hash is not None and expected_hash != live.get('hash', ''):
+            raise DrawingChanged
         with self.lock:
             v = self.review.setdefault(row_id, {'id': row_id, 'verdict': '', 'comment': ''})
             if verdict is not None:
@@ -290,10 +313,14 @@ class Review:
     def _approve(self, row_id, verdict, live):
         """A like on the `chython` engine approves the drawing on screen; any other verdict withdraws it."""
         plane = live.get('plane')
-        if verdict == 'like' and self.engine == 'chython' and plane and len(plane) == 1:
-            approve(row_id, self.rows[row_id]['smiles'], plane[0], self.approved_path)
-        else:
-            withdraw(row_id, self.approved_path)
+        text = self.rows[row_id]['smiles']
+        if (verdict == 'like' and self.engine == 'chython' and plane and len(plane) == 1
+                and not isinstance(smiles(text), ReactionContainer)):
+            approve(row_id, text, plane[0], self.approved_path)
+        elif not withdraw(row_id, self.approved_path):
+            return
+        # A vote can also change the status of other drawings of the same skeleton.
+        self._approvals.clear()
 
     def prefill(self, stop):
         """Draw every row in corpus order while the page is idle, so the defect filters see live counts."""
@@ -343,7 +370,9 @@ def handler(app):
             if req.get('verdict') not in (None, '', 'like', 'dislike'):
                 return self._send({'error': 'verdict is like, dislike or empty'}, code=400)
             try:
-                self._send(app.vote(req.get('id'), req.get('verdict'), req.get('comment')))
+                self._send(app.vote(req.get('id'), req.get('verdict'), req.get('comment'), req.get('hash')))
+            except DrawingChanged:
+                self._send({'error': 'Drawing changed. Check the refreshed drawing before voting.'}, code=409)
             except KeyError:
                 self._send({'error': 'no such row'}, code=404)
     return Handler
@@ -465,9 +494,11 @@ async function paint(el) {
   if (!r) {
     r = await (await fetch(`/draw?id=${encodeURIComponent(x.id)}${base ? '&base=1' : ''}`)).json();
     drawn.set(key, r);
-    if (!base) { x.metrics = r.metrics; x.error = r.error; x.live = true;
+    if (!base) { x.approved = r.approved; x.metrics = r.metrics; x.error = r.error; x.live = true;
                  x.changed = !!(x.hash && r.hash && x.hash !== r.hash); }
   }
+  if (base !== $('#base').checked) return;
+  el.dataset.hash = r.hash || '';
   const pic = el.querySelector('.pic');
   pic.classList.remove('muted');
   pic.innerHTML = r.ok ? ($('#num').checked ? r.num : r.svg).join('') : `<span class="bad">${r.error}</span>`;
@@ -497,9 +528,17 @@ async function post(body) {
   return (await fetch('/vote', {method: 'POST', body: JSON.stringify(body)})).json();
 }
 async function vote(x, v) {
-  const r = await post({id: x.id, verdict: v});
-  x.verdict = r.verdict || ''; x.hash = r.hash; x.changed = false;
   const el = document.querySelector(`.card[data-id="${CSS.escape(x.id)}"]`);
+  if (!el || !el.dataset.painted) return;
+  const r = await post({id: x.id, verdict: v, hash: el.dataset.hash});
+  if (r.error) {
+    drawn.delete(x.id);
+    $('#base').checked = false;
+    repaint();
+    $('#stat').textContent = r.error;
+    return;
+  }
+  x.verdict = r.verdict || ''; x.hash = r.hash; x.changed = false;
   el.className = 'card focus ' + x.verdict;
   el.querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.v === x.verdict));
   info(el, x);

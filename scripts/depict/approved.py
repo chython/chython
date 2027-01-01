@@ -94,10 +94,12 @@ def _index(path=LIBRARY):
     path = Path(path)
     stamp = (str(path), path.stat().st_mtime_ns if path.exists() else None)
     if stamp not in _INDEX:
-        from chython.core import smiles
+        from chython.core import ReactionContainer, smiles
         index = {}
         for text, points in read_library(path).values():
             mol = smiles(text)
+            if isinstance(mol, ReactionContainer):  # Older reviews could save one-participant reactions.
+                continue
             plane = dict(zip(mol, map(tuple, points)))
             for c in mol.connected_components:
                 atoms = set(c)

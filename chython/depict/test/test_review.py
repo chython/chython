@@ -19,9 +19,10 @@
 import json
 import sys
 import threading
+from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
-from pytest import mark
+from pytest import mark, raises
 
 from scripts.depict.approved import read_library
 from scripts.depict.review import Renderer, Review, read_review, render, serve, write_review
@@ -60,7 +61,12 @@ def test_likes_dislikes_and_comments_are_stored(tmp_path):
     try:
         drawn = json.load(urlopen(f'{url}/draw?id=hard:phenol'))
         assert drawn['ok'] and drawn['metrics']['ovl61'] == 0 and '<svg' in drawn['svg'][0]
-        assert post({'id': 'hard:phenol', 'verdict': 'like', 'comment': 'fine'})['hash'] == drawn['hash']
+        with raises(HTTPError) as conflict:
+            post({'id': 'hard:phenol', 'verdict': 'like', 'hash': 'stale'})
+        assert conflict.value.code == 409
+        assert not app.review and not read_library(app.approved_path)
+        vote = post({'id': 'hard:phenol', 'verdict': 'like', 'comment': 'fine', 'hash': drawn['hash']})
+        assert vote['hash'] == drawn['hash']
         assert post({'id': 'rxn:1', 'verdict': 'like'})['verdict'] == 'like'
         assert read_review(tmp_path / 'review.tsv')['hard:phenol']['comment'] == 'fine'
         listed = {r['id']: r for r in json.load(urlopen(f'{url}/list'))['rows']}
@@ -171,10 +177,35 @@ def test_a_like_approves_the_drawing_and_a_dislike_withdraws_it(tmp_path):
     app = Review(corpus, tmp_path / 'review.tsv')
     try:
         drawn = app.draw('hard:phenol')
+        assert not drawn['approved']
         app.vote('hard:phenol', 'like')
+        assert app.listing()['rows'][0]['approved']
+        assert app.draw('hard:phenol')['approved']
         assert read_library(tmp_path / 'approved.tsv') == {'hard:phenol': ('Oc1ccccc1', [[round(v, 6) for v in p]
                                                                                        for p in drawn['plane'][0]])}
         app.vote('hard:phenol', 'dislike')
+        assert not app.listing()['rows'][0]['approved']
         assert read_library(tmp_path / 'approved.tsv') == {}
     finally:
         app.render.close()
+
+
+@served
+def test_one_participant_reaction_cannot_enter_the_molecule_library(tmp_path):
+    corpus = tmp_path / 'corpus.tsv'
+    corpus.write_text('id\tstratum\tsmiles\nr\trxn\tCC>>\nm\tmol\tCC\n')
+    library = tmp_path / 'approved.tsv'
+    library.write_text('id\tsmiles\tplane\nold\tCC>>\t[[0,0],[1,0]]\n')
+    app = Review(corpus, tmp_path / 'review.tsv')
+    try:
+        assert app.vote('r', 'like')['verdict'] == 'like'
+        assert 'r' not in read_library(library)
+        assert not app.draw('m')['approved']
+    finally:
+        app.render.close()
+
+
+@mark.parametrize('plane', [[[[0, 0]]], [[[0, 0]], [[0, 0], [1, 1]]]])
+def test_review_rejects_baseline_with_wrong_participant_or_atom_count(plane):
+    result = render({'id': 'r', 'smiles': 'C>>O', 'plane': plane})
+    assert not result['ok'] and 'counts' in result['error']
