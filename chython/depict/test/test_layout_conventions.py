@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 #
-#  Copyright 2026 Ramil Nugmanov <nougmanoff@protonmail.com>
+#  Copyright 2026, 2027 Ramil Nugmanov <nougmanoff@protonmail.com>
 #  This file is part of chython.
 #
 #  chython is free software; you can redistribute it and/or modify
@@ -281,7 +281,8 @@ def test_a_cross_turns_a_crowding_branch_aside(s, centres):
     assert (d['ovl61'], d['crs'], d['aob']) == (0, 0, 0)
 
 
-@pytest.mark.xfail(strict=False, reason='a convention the cascade does not yet keep')
+@pytest.mark.xfail(raises=AssertionError,
+                   reason='unit bonds between labels pass the fit, including approved Al-O bonds')
 @pytest.mark.parametrize('s, pairs', [
     ('CC(C)O[Al](OC(=O)CS)OC(=O)CS', ((4, 5), (5, 6), (5, 11))),                  # PubChem 16697539
     ('CCC[C@H](C=C)O[Si](C)(C)C(C)(C)C', ((7, 8),)),                              # PubChem 10932826
@@ -306,8 +307,7 @@ def test_a_bond_between_two_labels_one_of_two_letters_is_stretched(s, pairs):
 
 @pytest.mark.parametrize('s, hubs', [
     ('CCCCCCCC/C(=C/S(=O)(=O)O)/S(=O)(=O)O', ((9, 15),)),                          # PubChem 20387168
-    pytest.param('CCCCCCCCCCCC(=O)OCCC(C)(O[Si](C)(C)C)P(=O)(OC)OC', ((17, 24),),  # PubChem 15666550
-                 marks=pytest.mark.xfail(raises=AssertionError, reason='the bond to the crowded hub stays short')),
+    ('CCCCCCCCCCCC(=O)OCCC(C)(O[Si](C)(C)C)P(=O)(OC)OC', ((17, 24),)),             # PubChem 15666550
 ])
 def test_a_crowded_labelled_hub_is_pushed_out(s, hubs):
     mol = smiles(s)
@@ -343,7 +343,7 @@ def test_a_mirror_through_a_spiro_atom_or_an_acyclic_bond_lies_horizontal(s, a, 
     assert abs(plane[a][1] - plane[b][1]) < 1e-6
 
 
-@pytest.mark.xfail(strict=False, reason='a convention the cascade does not yet keep')
+@pytest.mark.xfail(raises=AssertionError, reason='approved ser:benzene:0 has horizontal edges and a horizontal exit')
 def test_a_benzene_keeps_its_vertical_bonds():
     mol = smiles('Cc1ccccc1')
     plane = chython_layout(mol)
@@ -409,7 +409,7 @@ def test_a_crowded_ring_branch_turns_outward_on_a_stretched_bridge():
     assert all(abs(g - 120) < 5 for g in _gaps(mol, plane, 21))
 
 
-@pytest.mark.xfail(strict=False, reason='a convention the cascade does not yet keep')
+@pytest.mark.xfail(raises=AssertionError, reason='the ring exit already bisects its neighbours at unit length')
 def test_a_crowded_bulky_ring_branch_keeps_the_bisector_on_a_stretched_bond():
     # PubChem 13038664: the trichlorovinyl on C6, crowded by the one on C7, sits at 120 degrees one longer bond out
     mol = smiles('COC(=O)C1=C(C(=NC(=C1C(=O)OC)C(=P(C2=CC=CC=C2)(C3=CC=CC=C3)C4=CC=CC=C4)C5=CC=CC=C5)'
@@ -428,7 +428,7 @@ def test_a_cross_with_a_long_arm_moves_out_along_its_held_bond():
     assert all(abs(g - 90) < 5 for g in _gaps(mol, plane, 16))
 
 
-@pytest.mark.xfail(strict=False, reason='a convention the cascade does not yet keep')
+@pytest.mark.xfail(raises=AssertionError, reason='approved pubchem:11731938 keeps the stem at unit length')
 def test_a_bend_stretches_its_stem_bond_to_keep_120():
     # PubChem 11731938: C18 bends 120 between C17 and the carboxylate, the C17-C18 bond pushed out past the NMe3
     mol = smiles('CCCCCCCCCCCCS(=O)(=O)N[C@@H](CC(=O)[O-])C[N+](C)(C)C')
@@ -437,7 +437,7 @@ def test_a_bend_stretches_its_stem_bond_to_keep_120():
     assert min(_gaps(mol, plane, 18)) > 115
 
 
-@pytest.mark.xfail(strict=False, reason='a convention the cascade does not yet keep')
+@pytest.mark.xfail(raises=AssertionError, reason='approved pubchem:20387168 stretches C-S and keeps C=C at unit length')
 def test_a_cis_sulfonyl_keeps_120_on_a_stretched_double_bond():
     # PubChem 20387168: C10 stays at 120 degrees, the C9=C10 bond pushed out instead
     mol = smiles('CCCCCCCC/C(=C/S(=O)(=O)O)/S(=O)(=O)O')
@@ -462,7 +462,7 @@ def test_a_small_ring_exit_bisects_the_angle_outside_the_ring(text, x):
     assert abs(gaps[1] - gaps[2]) < 2
 
 
-@pytest.mark.xfail(strict=False, reason='a convention the cascade does not yet keep')
+@pytest.mark.xfail(raises=AssertionError, reason='the overload cutoff of 0.99 L leaves a heteroatom pair at 1 L')
 def test_crowded_heteroatoms_spread_by_a_mirror():
     # PubChem 42560872: the amide and the ester mirror across their bonds, so no two heteroatoms sit a bond apart;
     # the anilide N10 keeps 120, the ester stem C18-C19 stretching instead
@@ -504,7 +504,6 @@ def test_a_fused_pentagon_seeds_its_long_lattice_edge_off_the_fused_bond():
                    for a, b in zip(ring, ring[1:] + ring[:1]))
 
 
-@pytest.mark.xfail(strict=False, reason='a convention the cascade does not yet keep')
 def test_a_spiro_hub_of_five_stretches_its_ring_bonds_for_room():
     # PubChem 14953932: the spirophosphorane's four ring bonds at P reach 1.75 L, the gaps between its halves
     # over 60 degrees
@@ -522,7 +521,6 @@ def test_a_spiro_hub_of_five_stretches_its_ring_bonds_for_room():
     assert not sum(defects(mol, rescaled(mol, plane)).values())
 
 
-@pytest.mark.xfail(strict=False, reason='a convention the cascade does not yet keep')
 def test_two_bonded_crosses_crowding_each_other_stretch_their_bond():
     # PubChem 19087371: C7 and C11 each square, the bond between them pushed out to 2 L
     mol = smiles('C1CCC(CC1)C(C(=O)O)(C(C2CCCCC2)(C(=O)O)OC3CCCCC3)OC4CCCCC4')
@@ -531,7 +529,6 @@ def test_two_bonded_crosses_crowding_each_other_stretch_their_bond():
     assert all(abs(g - 90) < 5 for x in (7, 11) for g in _gaps(mol, plane, x))
 
 
-@pytest.mark.xfail(strict=False, reason='a convention the cascade does not yet keep')
 def test_two_pentagons_on_a_hexagon_atom_share_its_angle():
     # PubChem 25242259, a holostane: C47 holds ring C, the D ring and the lactone; neither pentagon squashed
     mol = smiles('C[C@@H]1[C@H]([C@@H]([C@H](O[C@H]1O[C@H]2[C@@H]([C@H](O[C@H]([C@@H]2O)O[C@@H]3[C@H](O[C@@H]'
@@ -542,7 +539,7 @@ def test_two_pentagons_on_a_hexagon_atom_share_its_angle():
         assert all(80 < t < 130 for t in _ring_angles(plane, ring)), ring
 
 
-@pytest.mark.xfail(strict=False, reason='a convention the cascade does not yet keep')
+@pytest.mark.xfail(raises=AssertionError, reason='approved pubchem:44348845 keeps the chain at unit length')
 def test_a_bend_stretches_the_chain_bond_not_the_ring_attachment():
     # PubChem 44348845: benzyl C18 bends 60 degrees with C17-C18 pushed out, C18-C19 into the aryl left at L
     mol = smiles('CN(C1=CC=CC=C1N2CCN(CC2)C(=O)[C@@H](CC3=CC=C(C=C3)Cl)NC(=O)[C@H]4CC5=CC=CC=C5CN4)S(=O)(=O)C')
@@ -551,7 +548,7 @@ def test_a_bend_stretches_the_chain_bond_not_the_ring_attachment():
     assert hypot(plane[17][0] - plane[18][0], plane[17][1] - plane[18][1]) > 1.2 * L
 
 
-@pytest.mark.xfail(strict=False, reason='a convention the cascade does not yet keep')
+@pytest.mark.xfail(raises=AssertionError, reason='approved pubchem:44348845 leaves these branches one bond apart')
 def test_ortho_branches_one_bond_apart_stretch_their_smaller_stem():
     # PubChem 44348845: C1 on N2 and C14 on N9 close a hexagon with no bond; C3-N2 stretches, N2 on its thirds
     mol = smiles('CN(C1=CC=CC=C1N2CCN(CC2)C(=O)[C@@H](CC3=CC=C(C=C3)Cl)NC(=O)[C@H]4CC5=CC=CC=C5CN4)S(=O)(=O)C')
@@ -701,10 +698,10 @@ def test_a_saturated_bridge_of_two_units_holds_120_degrees():
 
 @pytest.mark.parametrize('s', [
     'C1COCCOCCOCCOCCO1',                                    # PubChem 36336: 15-crown-5
-    pytest.param('C1CCCCCCCCCCCCCC1',                       # PubChem 9200: cyclopentadecane
-                 marks=pytest.mark.xfail(raises=AssertionError, reason='cyclopentadecane has a sharp corner')),
-    pytest.param('C1CCCCCCCCCCCC(C)CC1',                    # methylcyclopentadecane
-                 marks=pytest.mark.xfail(raises=AssertionError, reason='methylcyclopentadecane has an inward corner')),
+    'C1CCCCCCCCCCCCCC1',                                    # PubChem 9200: cyclopentadecane
+    'C1CCCCCCCCCCCC(C)CC1',                                 # methylcyclopentadecane
+    'C1CCCCCCCCCC1',                                        # cycloundecane
+    'C1CCCCCCCCCCCC1',                                      # cyclotridecane
 ])
 def test_an_odd_macrocycle_has_no_spike(s):
     mol = smiles(s)
@@ -734,10 +731,10 @@ def test_an_angular_methyl_stays_outside_its_rings(s):
         assert not [x for x in mol if x not in r and _inside(plane[x], poly)], r
 
 
-@pytest.mark.xfail(strict=False, reason='a convention the cascade does not yet keep')
 def test_a_five_ring_of_a_macrocycle_unit_is_regular():
     mol = smiles(RIFAMYCIN)
     plane = chython_layout(mol)
+    assert not sum(defects(mol, plane).values())
     ring = next(r for r in mol.sssr if len(r) == 5)
     assert _polygon_rmsd([plane[x] for x in ring]) < .01
 
@@ -752,11 +749,11 @@ def test_two_fused_five_rings_are_both_regular():
         assert _polygon_rmsd([plane[x] for x in ring]) < .01, ring
 
 
-@pytest.mark.xfail(strict=False, reason='a convention the cascade does not yet keep')
 def test_a_ring_fused_into_a_macrocycle_is_seated_on_unit_bonds():
     # PubChem 10424223: a dihydrofuran on a cembranoid ring; both macrocycle bonds into it L, their angles even
     mol = smiles('C/C/1=C/CC[C@@H]2[C@@H](O2)CC/C(=C/[C@H]3C(=C(CO3)C)CC1)/C')
     plane = chython_layout(mol)
+    assert shape(mol, plane)['ct'] == 0
     for b in mol.bonds():
         assert hypot(plane[b.n][0] - plane[b.m][0], plane[b.n][1] - plane[b.m][1]) == pytest.approx(L, abs=1e-6)
     for x in (12, 19):
@@ -767,13 +764,14 @@ def test_a_ring_fused_into_a_macrocycle_is_seated_on_unit_bonds():
     assert (d['ovl61'], d['crs'], d['aob']) == (0, 0, 0)
 
 
-@pytest.mark.xfail(strict=False, reason='a convention the cascade does not yet keep')
 @pytest.mark.parametrize('s', [
     # PubChem 36314, paclitaxel: the benzoate and the acetate on two neighbours of the oxetane
     'CC1=C2[C@H](C(=O)[C@@]3([C@H](C[C@@H]4[C@]([C@H]3[C@@H]([C@@](C2(C)C)(C[C@@H]1OC(=O)[C@@H]([C@H](C5=CC=CC=C5)'
     'NC(=O)C6=CC=CC=C6)O)O)OC(=O)C7=CC=CC=C7)(CO4)OC(=O)C)O)C)OC(=O)C',
     # PubChem 12635218: a sulfonate between two ortho nitro groups
-    'CCS(C)(CC(O)O)OS(=O)(=O)C1=C(C=C(C=C1[N+](=O)[O-])[N+](=O)[O-])[N+](=O)[O-]'])
+    pytest.param('CCS(C)(CC(O)O)OS(=O)(=O)C1=C(C=C(C=C1[N+](=O)[O-])[N+](=O)[O-])[N+](=O)[O-]',
+                 marks=pytest.mark.xfail(raises=AssertionError,
+                                         reason='approved pubchem:12635218 keeps the sulfonate near the nitros'))])
 def test_labelled_atoms_breathe_apart(s):
     mol = smiles(s)
     plane = chython_layout(mol)
@@ -785,12 +783,13 @@ def test_labelled_atoms_breathe_apart(s):
     assert (d['ovl61'], d['crs'], d['aob']) == (0, 0, 0)
 
 
-@pytest.mark.xfail(strict=False, reason='a convention the cascade does not yet keep')
 def test_a_ribbon_macrocycle_is_redrawn_round():
     # rapamycin's 29-ring walked from its pyran is one hexagon high; the redrawn ring is round and clean
     mol = smiles(RAPAMYCIN)
     plane = chython_layout(mol)
     macro = max(mol.sssr, key=len)
+    assert shape(mol, plane)['ct'] == 0
+    assert perm(mol, chython_layout, k=3) == 0
     assert roundness([plane[x] for x in macro]) > .5
     d = defects(mol, plane)
     assert not d['ovl61'] and not d['crs'] and not d['aob']
@@ -816,7 +815,7 @@ def test_a_small_cage_stays_planar():
     assert (d['ovl'], d['crs'], d['aob']) == (0, 0, 0)
 
 
-@pytest.mark.xfail(strict=False, reason='a convention the cascade does not yet keep')
+@pytest.mark.xfail(raises=AssertionError, reason='the approved cage projection has a bond length ratio near 2.95')
 def test_a_dense_cage_is_a_projected_model():
     mol = smiles('C1C2C3C4CC5C3C1C67C28C49C56C\\1C2C7C(=O)CC8C2C9C(=O)/C1=C/O')          # PubChem 13806692
     atoms, rings = max(ring_blocks(mol), key=lambda b: len(b[0]))
@@ -827,17 +826,17 @@ def test_a_dense_cage_is_a_projected_model():
     assert max(ls) < 2 * min(ls)                    # its planar drawing's bonds span 0.55 to 4.1
 
 
-@pytest.mark.xfail(strict=False, reason='a convention the cascade does not yet keep')
 def test_a_strained_cage_is_a_projected_model():
     mol = smiles('CC12CC3C4(C56C1C(=O)C(O5)(C7CC(C8(CC=CC(=O)C8(C7CCC6(C(=O)O4)O)C)O)O)OCC2C(=O)O3)C')  # PubChem 431071
     atoms, _ = max(ring_blocks(mol), key=lambda b: len(b[0]))
     plane = chython_layout(mol)
+    assert not sum(defects(mol, rescaled(mol, plane)).values())
+    assert not sum(defects(mol, plane).values())
     ls = [hypot(plane[x][0] - plane[y][0], plane[x][1] - plane[y][1])
           for x in atoms for y in mol.neighbors_of(x) if y in atoms and y > x]
     assert max(ls) < 2 * min(ls)                    # its lattice drawing stretches an ether bridge to 3 bonds
 
 
-@pytest.mark.xfail(strict=False, reason='a convention the cascade does not yet keep')
 def test_a_ring_fused_to_a_nonagon_takes_an_edge_with_room_outside():
     mol = smiles('C1CCCc2ccccc2CCC1')                                                 # PubChem 57720623
     plane = layout2d(mol, engine='chython', force=True)
@@ -1021,7 +1020,7 @@ def test_the_rings_of_a_spiro_atom_face_opposite_ways():
     assert abs(abs(sides[0] - sides[1]) - pi) < 1e-3
 
 
-@pytest.mark.xfail(strict=False, reason='a convention the cascade does not yet keep')
+@pytest.mark.xfail(raises=AssertionError, reason='the horizontal star axis matches the approved ReCl5 components')
 @pytest.mark.parametrize('s', ['Cl[Re](Cl)(Cl)(Cl)Cl', 'ClP(Cl)(Cl)(Cl)Cl'])
 def test_five_terminal_ligands_are_a_regular_star(s):
     # rhenium(V) chloride, phosphorus pentachloride: 72 degrees apart, one straight up
@@ -1052,7 +1051,7 @@ def test_a_peri_fused_pentagon_is_an_arc_of_unit_bonds_on_top(s):
 @pytest.mark.parametrize('s', [
     pytest.param('C[C@H](CCCC(C)C)[C@H]1CC[C@@H]2[C@@]1(CC[C@H]3[C@H]2CC=C4[C@@]3(CC[C@@H](C4)O)C)C',
                  marks=pytest.mark.xfail(raises=AssertionError,
-                                         reason='cholesterol tilts past the ring orientation tolerance')),
+                                         reason='approved cholesterol tilts past the ring orientation tolerance')),
     'C[C@]12CC[C@H]3[C@H]([C@@H]1CC[C@@H]2O)CCC4=CC(=O)CC[C@]34C',
     'C[C@]12CC[C@H]3[C@H]([C@@H]1CC[C@@H]2O)CCC4=C3C=CC(=C4)O',
 ])
@@ -1241,9 +1240,8 @@ def test_a_pentagon_atom_carrying_two_branches_is_regular_with_them_on_the_third
 
 
 @pytest.mark.parametrize('s', [
-    pytest.param('CCOC(=O)N(CC1=C(C=C(C=C1)OC)OC)C[C@@]2(CC[C@@H]3[C@@]2(CCC=C(CC[C@@H](CC4=CC(=C3C=C4)'
-                 'C(=O)C5=CC=CC=C5C6=CC=CC=C6)O)C)C)O',                                # PubChem 6728223
-                 marks=pytest.mark.xfail(raises=AssertionError, reason='one atom overlaps a bond')),
+    'CCOC(=O)N(CC1=C(C=C(C=C1)OC)OC)C[C@@]2(CC[C@@H]3[C@@]2(CCC=C(CC[C@@H](CC4=CC(=C3C=C4)'
+    'C(=O)C5=CC=CC=C5C6=CC=CC=C6)O)C)C)O',                                            # PubChem 6728223
     'CCN[C@@H](CC1=CC=C(C=C1)O)CN[C@@H](CC2=CC=C(C=C2)O)CN[C@@H](CC3=CC=CC=C3)CN4CCC[C@H]4CN[C@@H](CN5CCC[C@H]5CN)'
     '[C@@H](C)O',                                                                       # PubChem 44415029
     # PubChem 44373163

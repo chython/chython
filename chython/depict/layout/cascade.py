@@ -35,8 +35,10 @@ stated cis/trans or a linear atom, and no stretch leaves a bond past `STRETCHED`
 massive fragments, or a cheap one near the trouble, when the repair after it leaves a better scene (see `_unstick`) |
 | settle | a ring substituent inside a ring, bent onto it or off its bisector put on the bisector, the rest repaired \
 round it (see `_settle`) |
+| spacing | separate crowded ring labels with a flip, stretch or small turn, and stretch between crowded crosses |
 | unload | nothing wrong left: flips opening the most locally overloaded corners (see `_unload`) |
 | nudge | a defect left: an atom of it moved by one of `NUDGES` when that removes a defect |
+| macrocycles | retry unresolved overlaps or stereo with the controller's ring variants, accepting a clean drawing |
 | pose | `level`, `horizontal`, `lean` of the ortho-fused systems, `straight` when acyclic, `upright`; a component \
 whose largest system is a shape keeps the shape's orientation |
 | components | left to right by rank, `pose.GAP` apart |
@@ -49,10 +51,13 @@ The ring systems: each drawn once, by kind, its drawing and mirror image in plan
 | circle | a crown `cycles` calls a `Circle`: `templates.crown`, its edge-fused rings regular polygons outward; a ring \
 of `MEDIUM` atoms with smaller rings fused on its edges: the regular polygon, those outward (`_medium`); a ring of \
 `WRAP` atoms sharing a path with fused smaller rings: those regular, the ring an arc round them (`_wrap`) |
+| | sparse saturated odd rings through 15 atoms use a regular polygon. Larger fused rings with stated double-bond \
+stereo can use an arc with local reflections to keep the configuration |
 | ring | one ring of up to `TEMPLATE` atoms: its regular polygon |
 | system | rings of up to `TEMPLATE` atoms: the first clean `edits._block_drawings` drawing, else the first; an \
 ortho-fused system's the most regular of the first `REGULAR` clean ones, its rings evened by `relax.regularize` |
-| | an ortho-fused macrocycle's: its rings of up to `TEMPLATE` atoms evened by `relax.regularize` too, unless that \
+| | long lattice bridges in clean, untemplated systems are shortened when the rings become more regular |
+| | an ortho-fused macrocycle or one returning along a single fused unit: small rings evened too, unless that \
 adds a defect |
 | units | a macrocycle holding a ring of up to `TEMPLATE` atoms: the first clean drawing, if it has no defect of \
 its own |
@@ -64,12 +69,12 @@ cached;
 a molecule gets it through the skeleton mapping whose canonical ranks come first, so no drawing depends on atom
 order or on which molecule was drawn before.
 """
-from itertools import islice
-from math import atan2, cos, hypot, pi, sin, tan
+from itertools import combinations, islice
+from math import atan2, cos, dist, fsum, hypot, pi, sin, tan
 
 from ...core import MoleculeContainer
 from .lattice import L, project
-from .relax import count_defects
+from .relax import balance_lengths, count_defects
 from .shapes import fused3d, shape
 from .tree import Grid
 
@@ -82,6 +87,7 @@ CACHE = 4096
 REGULAR = 8             # clean system drawings compared for the most regular
 LONGEST_BOND = 2 * L    # the longest bond a nudge of a bridged system's drawing leaves
 SPACE = .7 * L          # two atoms nearer than this, neither bonded nor geminal, are spaced by a flip or stretch
+LABEL_SPACE = .85 * L   # clearance between labels around crowded ring exits
 FIT = 32                # fitting moves at most per component
 STRETCHED = 3 * L       # the longest a fitting stretch leaves a bond
 EXIT = pi / 2 - 1e-6    # the least angle a fitting move leaves between a substituent and its atom's ring bonds
@@ -104,7 +110,7 @@ SETTLE = 8              # substituents a component's settle tries
 SMALL_SETTLE = 40       # the most atoms a settled substituent holds
 NUDGES = tuple((r * cos(k * pi / 6), r * sin(k * pi / 6)) for r in (L / 4, L / 2) for k in range(12))
 KIND = {'flip': 0, 'rotate': 1, 'stretch': 2}
-MEDIUM = (10, 12)       # a fused ring this size is a regular polygon, off the lattice
+MEDIUM = (9, 12)        # a fused ring this size is a regular polygon, off the lattice
 WRAP = (10, 16)         # a ring this size sharing a path with fused smaller rings is drawn round them
 JOIN = tuple(1 + k / 10 for k in range(21))           # `_joined`: the stretches of the joining bond, least first
 TURNS = tuple(sorted(range(-90, 91, 5), key=abs))     # and its turns off the far atom's bisector, in degrees
@@ -136,8 +142,7 @@ def system_drawing(mol, atoms, rings, rank):
         ring = rings[0]
         if len(ring) > TEMPLATE:
             return None
-        r = L / (2 * sin(pi / len(ring)))
-        plane = {x: (r * cos(2 * pi * i / len(ring)), r * sin(2 * pi * i / len(ring))) for i, x in enumerate(ring)}
+        plane = _regular(ring)
         return 'ring', [plane, {x: (-p[0], p[1]) for x, p in plane.items()}]
     if min(map(len, rings)) > TEMPLATE:
         return None
@@ -222,13 +227,19 @@ def _medium(mol, atoms, rings):
     from .relax import _ct_broken, _frames
     from .shapes import _polygons
     big = max(rings, key=len)
-    if not MEDIUM[0] <= len(big) <= MEDIUM[1] or len(rings) < 2 or \
-            sum(len(r) >= MEDIUM[0] for r in rings) > 1:
+    if len(rings) == 1:
+        # A sparsely substituted odd cycle cannot close on the honeycomb without a sharp turn.
+        if not TEMPLATE < len(big) <= WRAP[1] or not len(big) % 2 or sum(mol.degree_of(x) - 2 for x in big) > 1:
+            return None
+        if any(mol.order_of(x, big[i - 1]) != 1 for i, x in enumerate(big)):
+            return None
+    elif not MEDIUM[0] <= len(big) <= MEDIUM[1] or sum(len(r) >= MEDIUM[0] for r in rings) > 1:
         return None
-    n = len(big)
-    r = L / (2 * sin(pi / n))
-    plane = {x: (r * cos(2 * pi * i / n), r * sin(2 * pi * i / n)) for i, x in enumerate(big)}
-    _dent(mol, plane, big, rings)
+    elif len(big) == TEMPLATE and any(mol.degree_of(x) > 3 for x in big):
+        # Keep the system template at a four-arm junction rather than forcing the nonagon's 140-degree angle.
+        return None
+    plane = _regular(big)
+    _dent(mol, plane, big, rings, _ring_frames(mol, big))
     plane = _polygons(mol, plane, [q for q in rings if q is not big])
     if plane is None or set(plane) != set(atoms):
         return None
@@ -244,19 +255,36 @@ def _medium(mol, atoms, rings):
     return None if _ct_broken(mol, probe, _frames(mol, probe), set(probe)) else plane
 
 
-def _dent(mol, plane, big, rings):
+def _ring_frames(mol, big):
+    """Express each stated ring double bond using its ring neighbours, even before branches are placed."""
+    from .relax import _frames
+    at = {x: i for i, x in enumerate(big)}
+    frames = []
+    n = len(big)
+    for unit, (a, u, v, b), ends in _frames(mol, mol):
+        if u not in at or v not in at or (at[u] - at[v]) % n not in (1, n - 1):
+            continue
+        if (at[u] - at[v]) % n == 1:
+            a, u, v, b = b, v, u, a
+        near, far = big[at[u] - 1], big[(at[v] + 1) % n]
+        if (near != a) != (far != b):
+            unit = dict(unit, parity=3 - unit['parity'])
+        frames.append((unit, (near, u, v, far), ends))
+    return sorted(frames, key=lambda f: at[f[1][1]])
+
+
+def _dent(mol, plane, big, rings, frames):
     """Each stated trans double bond of the polygon `big` that `plane` draws cis made trans, in place: one of its
     atoms reflected across the chord of its two ring neighbours, every bond kept; the atom in no other ring and with
     fewer substituents first.  A regular polygon draws every ring double bond cis."""
-    from .relax import _ct_broken, _frames
+    from .relax import _ct_broken
     n = len(big)
     at = {x: i for i, x in enumerate(big)}
-    for unit in _frames(mol, plane):
+    for unit in frames:
         _, (_, u, v, _), _ = unit
-        if u not in at or v not in at or (at[u] - at[v]) % n not in (1, n - 1) or not _ct_broken(mol, plane, [unit],
-                                                                                                  {u, v}):
+        if not _ct_broken(mol, plane, [unit], {u, v}):
             continue
-        for x in sorted((u, v), key=lambda x: (sum(x in q for q in rings), mol.degree_of(x))):
+        for x in sorted((u, v), key=lambda x: (sum(x in q for q in rings), mol.degree_of(x), -at[x])):
             if sum(x in q for q in rings) > 1:
                 continue
             a, b = big[(at[x] - 1) % n], big[(at[x] + 1) % n]
@@ -349,12 +377,18 @@ def _wrap(mol, atoms, rings):
     from .shapes import _polygons
     big = max(rings, key=len)
     small = [r for r in rings if r is not big]
-    if not WRAP[0] <= len(big) <= WRAP[1] or not small or any(len(r) > TEMPLATE for r in small):
+    if len(big) < WRAP[0] or not small or any(len(r) > TEMPLATE for r in small):
         return None
     on = set(big)
+    long = len(big) > WRAP[1]
+    if long:
+        from .relax import _ct_broken
+        frames = _ring_frames(mol, big)
+        if not frames:
+            return None
     seed = [r for r in small if len(on.intersection(r)) >= 3]
     if len(seed) != 1:
-        return _joined(mol, atoms, big, small)
+        return None if long else _joined(mol, atoms, big, small)
     core, shared = [seed[0]], on.intersection(seed[0])
     grown = True
     while grown:
@@ -371,8 +405,19 @@ def _wrap(mol, atoms, rings):
     if added is not None:
         got = _outward(mol, {**plane, **added}, [r for r in small if r not in core])
         if got is not None and set(got) == set(atoms) and _closest(got) >= L / 2:
+            if long:
+                # Dents in a conjugated chain can change the preceding double bond's frame.
+                wrong = _ct_broken(mol, got, frames, on)
+                while wrong:
+                    _dent(mol, got, big, rings, frames)
+                    remaining = _ct_broken(mol, got, frames, on)
+                    if remaining >= wrong:
+                        return None
+                    wrong = remaining
+                if _closest(got) < L / 2:
+                    return None
             return got
-    return _joined(mol, atoms, big, small)
+    return None if long else _joined(mol, atoms, big, small)
 
 
 def _joined(mol, atoms, big, small):
@@ -632,7 +677,11 @@ def _drawing(key):
             first = best[1]
         if first is not None and not ortho and max(map(len, rings)) <= TEMPLATE:
             _untangle(key, first, atoms)                # a bridged small-ring system's own defects, nudged out once
-        if first is not None and ortho:
+            if sum(len(r) == 5 for r in rings) >= 2:
+                from .relax import wheels
+                wheels(key.substructure(atoms), first, rings, rank)
+            _shorten_bridges(key, first, atoms, rings, rank)
+        if first is not None and (ortho or _single_return(rings)):
             from .relax import regularize                   # the key has no stated geometry to keep: even its rings
             ring = key.substructure(atoms)               # the drawing holds the ring atoms alone
             kept = dict(first)
@@ -646,6 +695,19 @@ def _drawing(key):
         _DRAWINGS.clear()
     _DRAWINGS[k] = out
     return out
+
+
+def _single_return(rings):
+    """One macrocycle returning along a single path of an otherwise ortho-fused unit.
+    Its free chain can stretch at the exit without disturbing another unit on the macrocycle.
+    """
+    big = max(rings, key=len)
+    if len(big) <= TEMPLATE:
+        return False
+    small = [r for r in rings if r is not big]
+    unit = set().union(*small)
+    return all(len(r) <= 8 for r in small) and all(sum(x in r for r in small) <= 2 for x in unit) and \
+        sum(x in unit and big[i - 1] not in unit for i, x in enumerate(big)) == 1
 
 
 def _defects(key, plane, atoms):
@@ -686,6 +748,24 @@ def _untangle(key, plane, atoms):
             return
         (now, _, _), x, q = best
         plane[x] = q
+
+
+def _shorten_bridges(key, plane, atoms, rings, rank):
+    """Redistribute the strain of a long lattice bridge in a clean, planar small-ring system."""
+    from .templates import template_block
+    bonds = sorted((x, y) for x in atoms for y in key.neighbors_of(x) if y in atoms and x < y)
+    if not any(dist(plane[x], plane[y]) > LONGEST_BOND + 1e-9 for x, y in bonds) or \
+            template_block(key, atoms, rings, rank) is not None or _defects(key, plane, atoms):
+        return
+    unbonded = [(x, y) for x, y in combinations(sorted(atoms), 2) if y not in key.neighbors_of(x)]
+    trial = plane.copy()
+    for _ in range(FIT):
+        balance_lengths(trial, bonds, unbonded)
+        lengths = [dist(trial[x], trial[y]) for x, y in bonds]
+        if max(lengths) < 4 / 3 * min(lengths):
+            if not _defects(key, trial, atoms) and _irregularity(trial, rings) < _irregularity(plane, rings):
+                plane.update(trial)
+            return
 
 
 def _irregularity(plane, rings):
@@ -785,6 +865,7 @@ def _fit(initial, even, stretch=True):
     if even and env.defects <= 0 and not env.ct:
         _space(env, scope, mol)
         _unload(env, scope, mol, rings)
+        _separate_hubs(env, scope)
     scope.orient = orient
     return dict(env.plane), (max(env.defects, 0), env.ct)
 
@@ -1104,19 +1185,51 @@ def _unload(env, scope, mol, rings):
         env._legal = None
 
 
+def _separate_hubs(env, scope):
+    """Move two heavily branched crosses apart by one stretch when their arms crowd each other."""
+    from .edits import STEP, Move, masked
+    from .score import delta_terms
+
+    adj, plane = scope.adj, env.plane
+    hubs = {x for x in scope.atoms if len(adj[x]) == 4 and sum(len(adj[y]) > 1 for y in adj[x]) >= 3
+            and all(frozenset((x, y)) not in scope.ring_bonds for y in adj[x])}
+    for a, b, part in env.initial.edges:
+        if a not in hubs or b not in hubs:
+            continue
+        rest = plane.keys() - part
+        if not any(dist(plane[x], plane[y]) <= L + 1e-9 for x in part for y in rest if y not in scope.within2[x]):
+            continue
+        moved = env._moved(Move('stretch', a, b, STEP, part))
+        if masked(scope, plane, moved, STRETCHED) or delta_terms(scope, plane, moved)[0] > 0:
+            continue
+        if all(dist(moved[x], plane[y]) > L + 1e-9 for x in part for y in rest if y not in scope.within2[x]):
+            plane.update(moved)
+            env._legal = None
+
+
 def _space(env, scope, mol):
     """While two atoms, neither bonded nor geminal, are nearer than `SPACE`, up to `FIT` times: the flip or stretch
-    parting most such pairs that adds no defect, breaks no stated cis/trans and leaves no atom off even."""
+    parting most such pairs that adds no defect, breaks no stated cis/trans and leaves no atom off even.
+    When labelled ring exits crowd each other, give labels extra room and allow a 15 degree turn at a cross."""
     from .edits import masked
     from .primitive import LONGEST
-    from .relax import _ct_broken
+    from .relax import _ct_broken, _moved
     from .score import delta_terms
+
+    rigid = frozenset().union(*env.initial.rigid) - env.initial.projected
+    labels = {x for x in scope.atoms if mol.atom(x).atomic_symbol != 'C'}
+    exits = {b for a, b, _ in env.initial.edges if b in labels and a in rigid and b not in rigid
+             and (a, b) not in env.initial.faced}
+    crowded_exits = any(y not in scope.within2[x] and dist(env.plane[x], env.plane[y]) < LABEL_SPACE
+                        for x in exits for y in exits if x < y)
+    radius = LABEL_SPACE if crowded_exits else SPACE
+
     def crowded(plane):
         g = Grid()
         for x in scope.atoms:
             g.add(x, plane[x])
-        return {(x, y) for x in scope.atoms for y in g.atoms(plane[x], SPACE) if x < y and y not in scope.within2[x]
-                and hypot(plane[x][0] - plane[y][0], plane[x][1] - plane[y][1]) < SPACE}
+        return {(x, y) for x in scope.atoms for y in g.atoms(plane[x], radius) if x < y and y not in scope.within2[x]
+                and dist(plane[x], plane[y]) < (radius if x in labels and y in labels else SPACE)}
     for _ in range(FIT):
         pairs = crowded(env.plane)
         if not pairs:
@@ -1141,6 +1254,20 @@ def _space(env, scope, mol):
             key = (n, KIND[m.kind], len(m.part), env.tie(m))
             if n < len(pairs) and (best is None or key < best[0]):
                 best = (key, moved)
+        if crowded_exits:
+            for a, b, part in env.initial.edges:
+                if b not in exits or b not in trouble or len(scope.adj[a]) != 4:
+                    continue
+                for angle in (-pi / 12, pi / 12):
+                    moved = _moved(env.plane, part, a, b, (angle, 1))
+                    new = {**env.plane, **moved}
+                    if masked(scope, env.plane, moved, LONGEST) or delta_terms(scope, env.plane, moved)[0] > 0 or \
+                            any(f(scope, new, {a}) > f(scope, env.plane, {a}) for f in (_cramped, _pinched, _uneven)):
+                        continue
+                    n = len(crowded(new))
+                    key = (n, KIND['rotate'], len(part), (scope.rank[b], angle))
+                    if n < len(pairs) and (best is None or key < best[0]):
+                        best = (key, moved)
         if best is None:
             return
         env.plane.update(best[1])
@@ -1369,7 +1496,12 @@ def cascade_layout(mol, log=None):
                 unbent = Initial(mol, c, rank, bend=False)
                 other, weighed = _fitted(unbent)
                 if weighed[:4] < judged[:4] and weighed[6] <= judged[6]:    # fewer atoms off even, no bond longer
-                    initial, pts = unbent, other
+                    initial, pts, judged = unbent, other, weighed
+            if not initial.shaped and any(len(r) > TEMPLATE and r[0] in c for r in initial.scope.rings):
+                if any(judged[0]):
+                    pts = _retry_macrocycle(initial, pts, blocks, rank)
+            if judged[6] and not initial.inherent and not any(judged[0]):
+                _clear_tips(initial.scope, pts)
         if not large and not initial.upright:
             rings = [r for b, rs in blocks if b <= c for r in rs]
             level(pts)
@@ -1389,6 +1521,63 @@ def cascade_layout(mol, log=None):
             plane[a] = (x + dx, y + dy)
         x0 = max(xs) + dx + GAP
     return plane
+
+
+def _clear_tips(scope, plane):
+    """Turn stretched terminal exits clear of their neighbours, including at the final mean bond scale."""
+    from .relax import _ct_broken
+    tips = []
+    for x in scope.atoms:
+        if len(scope.adj[x]) == 1:
+            a, = scope.adj[x]
+            if a not in scope.projected and scope.mol.in_ring_of(a):
+                dx, dy = plane[x][0] - plane[a][0], plane[x][1] - plane[a][1]
+                if (d := hypot(dx, dy)) >= 1.2 * L:
+                    tips.append((x, a, d, atan2(dy, dx)))
+    if not tips:
+        return
+    total = fsum(hypot(plane[x][0] - plane[y][0], plane[x][1] - plane[y][1]) for x, y in scope.bonds)
+
+    def clashes(points, length, x):
+        k = min(1., L * len(scope.bonds) / length)
+        scaled = {y: (u * k, v * k) for y, (u, v) in points.items()}
+        return any(count_defects(scaled, scope.atoms, scope.bonds, {x}))
+
+    for x, a, d, angle in tips:
+        if not clashes(plane, total, x) and not any(len(r) > WRAP[1] and a in r for r in scope.rings):
+            continue
+        px, py = plane[a]
+        for length in (L, d):
+            for turn in (0, EVEN, -EVEN, 2 * EVEN, -2 * EVEN):
+                q = px + length * cos(angle + turn), py + length * sin(angle + turn)
+                if any(hypot(q[0] - u, q[1] - v) < SPACE for y, (u, v) in plane.items() if y != x):
+                    continue
+                trial = {**plane, x: q}
+                if not clashes(trial, total + length - d, x) and not _ct_broken(scope.mol, trial, scope.frames, {x}):
+                    plane[x] = q
+                    total += length - d
+                    break
+            else:
+                continue
+            break
+
+
+def _retry_macrocycle(initial, plane, blocks, rank):
+    """Try the controller's stereo-aware ring variants when the fixed skeleton leaves a defect."""
+    from .env import Env
+    from .greedy import best_step, drive
+    from .relax import _ct_broken
+    from .search import relax_rings
+
+    mol, scope = initial.mol, initial.scope
+    atoms = set(scope.atoms)
+    own = [block for block in blocks if block[0] <= atoms]
+    env = drive(Env(mol, atoms, rank, own), best_step)
+    other = dict(env.plane)
+    relax_rings(mol, other, [r for _, rings in own for r in rings], rank)
+    if _ct_broken(mol, other, scope.frames, atoms) or any(count_defects(other, scope.atoms, scope.bonds)):
+        return plane
+    return other
 
 
 def _against(mol, atoms, pts):

@@ -18,7 +18,7 @@
 #
 """Scoring, tree embedding, edits and greedy layout."""
 from functools import partial
-from math import atan2, cos, degrees, hypot, isfinite, pi, radians, sin
+from math import atan2, cos, degrees, dist, hypot, isfinite, pi, radians, sin
 
 import pytest
 
@@ -145,14 +145,18 @@ def test_fused_hexagons_tile_the_honeycomb_closed(text):
     assert defects == 0 and closure == pytest.approx(0, abs=1e-6)
 
 
-@pytest.mark.parametrize('text', ['c1ccc2[nH]ccc2c1', 'C1CCC2C(C1)CCC1CCCC12', pytest.param(
-    'CC12CCC3C(CCC4=CC(=O)CCC34C)C1CCC2O', marks=pytest.mark.xfail(reason='one-level lookahead: a steroid starts with '
-                                                                       'defects the policy must repair')), pytest.param(
-    'CN1CCC23C4C1CC5=C2C(=C(C=C5)O)OC3C(C=C4)O', marks=pytest.mark.xfail(reason='one-level lookahead'))])
+@pytest.mark.parametrize('text', ['c1ccc2[nH]ccc2c1', 'C1CCC2C(C1)CCC1CCCC12',
+                                  'CC12CCC3C(CCC4=CC(=O)CCC34C)C1CCC2O',
+                                  'CN1CCC23C4C1CC5=C2C(=C(C=C5)O)OC3C(C=C4)O'])
 def test_a_fused_system_starts_without_a_defect(text):
     mol, t = _tree(text)
     scope = Scope(mol, set(mol), mol.canonical_order(), t.closures)
     assert full(scope, t.plane)[0] == 0
+    assert t.parent[t.root] is None
+    assert len(t.closures) == len(scope.bonds) - len(mol) + 1
+    assert {frozenset((x, y)) for x, y in t.parent.items() if x != t.root} == set(map(frozenset, scope.drawn_bonds))
+    for a, b in scope.drawn_bonds:
+        assert dist(t.plane[a], t.plane[b]) == pytest.approx(L)
 
 
 def test_a_long_chain_is_no_recursion():
@@ -521,8 +525,6 @@ def test_a_ring_seated_into_a_macrocycle_draws_the_same_from_any_atom_order():
     assert perm(mol, greedy_layout, k=3) == 0
 
 
-@pytest.mark.xfail(strict=False, reason='regularize, wheels and fair sum over neighbours in storage order; the noise '
-                   'flips a seat placement in some atom orders')
 def test_a_seat_after_noisy_ring_post_steps_draws_the_same_from_any_atom_order():
     # PubChem 25086875: a ring seated into a macrocycle after the ring post-steps
     mol = smiles(

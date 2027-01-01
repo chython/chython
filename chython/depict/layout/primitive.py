@@ -56,7 +56,7 @@ may pass through a defect, `stop` may not |
 A macrocycle no template covers stays on the tree: its ring bonds are tree bonds like any other, and rotating or
 stretching one moves its closure, which the score prices.
 """
-from math import atan2, cos, pi, radians, sin
+from math import asin, atan2, cos, hypot, pi, radians, sin
 
 from .cascade import PINCH, TEMPLATE, in_ring_angle, system_drawing
 from .edits import STEP, Move, broken, embed, masked, outside_angles
@@ -202,6 +202,9 @@ class Initial:
         for b, kind in sorted(zip(self.rigid, kinds), key=lambda t: self._depth(tree, min(t[0], key=lambda x:
                                                                                         self._depth(tree, x)))):
             self._enter(tree, children, below, b, kind)
+        for x in self.scope.atoms:
+            if len(self.scope.adj[x]) == 5 and x not in self.projected:
+                self._spread_spiro(x)
         for b, kind in zip(self.rigid, kinds):
             self._exits(tree, children, below, b, kind)
             if kind == 'shape':
@@ -313,6 +316,46 @@ class Initial:
         t = dirs[0] if dirs else self._away(e, block, kind == 'shape')
         if t is not None:
             self._turn_part(part, e, atan2(plane[q][1] - plane[e][1], plane[q][0] - plane[e][0]) - t)
+
+    def _spread_spiro(self, x):
+        """Space the two rings of a five-coordinate spiro centre around its remaining bond."""
+        plane, adj = self.plane, self.scope.adj
+        rings = [r for r in self.scope.rings if x in r]
+        if len(rings) != 2 or any(frozenset(r) not in self.rigid for r in rings) or \
+                set(rings[0]) & set(rings[1]) != {x}:
+            return
+        outside = set(adj[x]).difference(*rings)
+        if len(outside) != 1:
+            return
+        stem, = outside
+        px, py = plane[x]
+        # Leave the opposite edges rigid and give the fifth bond a full exterior gap.
+        length = 1.75 * L
+        parts = []
+        for r in rings:
+            i = r.index(x)
+            a, b = r[i - 1], r[(i + 1) % len(r)]
+            dx = (plane[a][0] + plane[b][0]) / 2 - px
+            dy = (plane[a][1] + plane[b][1]) / 2 - py
+            half = hypot(plane[a][0] - plane[b][0], plane[a][1] - plane[b][1]) / 2
+            part, todo = {a}, [a]
+            while todo:
+                for y in adj[todo.pop()]:
+                    if y != x and y not in part:
+                        part.add(y)
+                        todo.append(y)
+            if stem in part or half >= length or (parts and parts[0][0] & part):
+                return
+            parts.append((part, dx, dy, asin(half / length)))
+        gap = (2 * pi - 2 * sum(p[3] for p in parts)) / 3
+        t = atan2(plane[stem][1] - py, plane[stem][0] - px)
+        for part, dx, dy, arc in parts:
+            t += gap + arc
+            self._turn_part(part, x, t - atan2(dy, dx))
+            d = length * cos(arc) - hypot(dx, dy)
+            for y in part:
+                plane[y] = plane[y][0] + d * cos(t), plane[y][1] + d * sin(t)
+            t += arc
 
     def _exits(self, tree, children, below, block, kind):
         """Turn each substituent of a template atom, with its subtree, onto an exit: a polygon template's atoms

@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 #
-#  Copyright 2026 Ramil Nugmanov <nougmanoff@protonmail.com>
+#  Copyright 2026, 2027 Ramil Nugmanov <nougmanoff@protonmail.com>
 #  This file is part of chython.
 #
 #  chython is free software; you can redistribute it and/or modify
@@ -43,14 +43,16 @@ acyclic parent, the heaviest acyclic child trans to the grandparent (a root's he
 unbranched run is at most `ZIGZAG` atoms; \
 a ring path so curls round its ring and fused hexagons tile the honeycomb |
 
-A closure bond keeps whatever length the tree gives it.
+A closure bond keeps whatever length the tree gives it. A crowded fused core with only terminal substituents can
+restart from a block drawing, choosing a spanning tree whose bonds need the least correction.
 """
 from collections import deque
 from math import ceil, cos, floor, pi, sin
 from typing import NamedTuple
 
-from .lattice import L
-from .relax import _ct_broken
+from .lattice import L, project
+from .relax import _ct_broken, balance_lengths, count_defects
+from .rings import embed_block, planar_block, ring_blocks
 
 
 __all__ = ['Grid', 'Tree', 'tree_embedding']
@@ -218,7 +220,63 @@ def tree_embedding(scope):
             back[y] = a + pi
             turn[y] = (1, -1)[k] * turn[x] if chain else -turn[x] if k == 0 else turn[x]
             queue.append(y)
-    return Tree(plane, parent, root, closures)
+    result = Tree(plane, parent, root, closures)
+    if 3 <= len(closures) and len(atoms) <= 32 and not scope.linear and root in in_ring and \
+            all(x in in_ring or len(adj[x]) == 1 for x in atoms) and any(count_defects(plane, atoms, scope.bonds)):
+        return _fused_tree(scope, result) or result
+    return result
+
+
+def _fused_tree(scope, tree):
+    """Try a lattice then a planar drawing of a single small-ring block without worsening closure lengths."""
+    from .edits import embed
+
+    block, rings = next(b for b in ring_blocks(scope.mol) if tree.root in b[0])
+    if max(map(len, rings)) > 8 or any(x not in block and len(scope.adj[x]) > 1 for x in scope.atoms):
+        return None
+    error = sum(abs(_dist(tree.plane, a, b) - L) for a, b in tree.closures)
+    for draw in (embed_block, planar_block):
+        points = draw(scope.mol, block, rings, scope.rank)
+        if not points:
+            continue
+        if draw is embed_block:
+            points = points[0]
+        plane = embed(scope, tree.plane, block, {x: project(p) for x, p in points.items()}, tree.root)
+        for candidate in _unit_trees(scope, tree.root, plane):
+            p = candidate.plane
+            if sum(abs(_dist(p, a, b) - L) for a, b in candidate.closures) <= error and \
+                    not any(count_defects(p, scope.atoms, scope.bonds)) and \
+                    not _ct_broken(scope.mol, p, scope.frames, p.keys()):
+                return candidate
+    return None
+
+
+def _unit_trees(scope, root, plane):
+    """Prim's tree by absolute bond length error, breaking ties in canonical bond order."""
+    edges = sorted(scope.bonds, key=lambda e: round(abs(_dist(plane, *e) - L), 8))
+    parent = {root: None}
+    while len(parent) < len(scope.atoms):
+        a, b = next((x, y) for x, y in edges if (x in parent) != (y in parent))
+        edges.remove((a, b))
+        if a in parent:
+            parent[b] = a
+        else:
+            parent[a] = b
+    closures = [e for e in scope.bonds if e in edges]
+    for adjust in (False, True):
+        if adjust:                                      # share the strain once before fixing the directions
+            balance_lengths(plane, (e for e in scope.bonds if e not in closures))
+        out = {root: (0., 0.)}
+        for b, a in parent.items():                     # each parent precedes its children
+            if a is None:
+                continue
+            d = _dist(plane, a, b)
+            if not d:
+                return
+            x, y = plane[a]
+            u, v = plane[b]
+            out[b] = out[a][0] + (u - x) * L / d, out[a][1] + (v - y) * L / d
+        yield Tree(out, parent, root, closures)
 
 
 def _order(root, children):

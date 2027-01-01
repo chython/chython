@@ -351,6 +351,20 @@ def _length(plane, a, b):
     return hypot(plane[a][0] - plane[b][0], plane[a][1] - plane[b][1])
 
 
+def balance_lengths(plane, bonds, unbonded=()):
+    """Share each bond's length error equally between its ends, then separate close unbonded pairs."""
+    for pairs, repel in ((bonds, False), (unbonded, True)):
+        for a, b in pairs:
+            d = _length(plane, a, b)
+            if not d or repel and d >= L:
+                continue
+            x, y = plane[a]
+            u, v = plane[b]
+            f = .5 * (1 - L / d)
+            dx, dy = f * (u - x), f * (v - y)
+            plane[a], plane[b] = (x + dx, y + dy), (u - dx, v - dy)
+
+
 def _regular(plane, ring):
     """Whether `ring` is its regular polygon of side L."""
     n = len(ring)
@@ -632,14 +646,18 @@ def wheels(mol, plane, rings, rank):
                for u, v, _ in faces[1:]]
         cap = 3 * pi / 5
         wants = []
-        for g in (rest / 3, radians(70), *(w for w, (_, _, r) in zip(now, faces[1:]) if r is None)):
+        # Two pentagons sharing a spoke need more than an equal third to keep their far corners open.
+        gaps_to_try = (radians(70), rest / 3) if len(pent) == 2 else (rest / 3, radians(70))
+        for g in (*gaps_to_try, *(w for w, (_, _, r) in zip(now, faces[1:]) if r is None)):
             if not gaps:                                    # a gap narrows, down to its own, before a pentagon
                 p_ = rest / 3
             else:
                 p_ = min(cap, (rest - g * gaps) / len(pent))
                 g = (rest - p_ * len(pent)) / gaps
             want = [p_ if r else g for _, _, r in faces[1:]]
-            if want not in wants and any(abs(a - b) >= radians(5) for a, b in zip(want, now)):
+            if all(abs(a - b) < radians(5) for a, b in zip(want, now)):
+                break
+            if want not in wants:
                 wants.append(want)
         for want in wants:
             new = {}

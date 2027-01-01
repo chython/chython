@@ -32,6 +32,14 @@ BEAM = 4
 STEPS = 16
 
 
+def relax_rings(mol, pts, rings, rank):
+    """Apply the controller's ring repairs to a component in place."""
+    regularize(mol, pts, rings, rank)
+    wheels(mol, pts, rings, rank)
+    fair(mol, pts, rings, rank)
+    seat(mol, pts, rings, rank)
+
+
 def controller_layout(mol, log=None, stats=None, *, choose):
     """`{atom: (x, y)}` for every atom of `mol`, mean bond near `L`; `stats`, a list, gets one dict per component.
     The callback `choose(env, steps)` drives each component through an `Env`. Set `choose.everywhere` to offer edits
@@ -71,10 +79,7 @@ def controller_layout(mol, log=None, stats=None, *, choose):
         st.update(atoms=len(c), systems=len(own), moves=env.steps, budget=env.steps >= env.cap,
                   candidates=[], undrawn=sum(d == -2 for d in env.drawn))
         rings = [r for _, rs in own for r in rs]
-        regularize(mol, pts, rings, rank)
-        wheels(mol, pts, rings, rank)
-        fair(mol, pts, rings, rank)
-        seat(mol, pts, rings, rank)
+        relax_rings(mol, pts, rings, rank)
         level(pts)
         horizontal(pts, rings)
         if not own:
