@@ -29,6 +29,7 @@ analog is held to its approved twin |
 | writes | `approve` and `withdraw`, from the review page's likes and dislikes |
 """
 import json
+from functools import lru_cache
 from math import fsum, hypot
 from pathlib import Path
 
@@ -40,7 +41,6 @@ __all__ = ['LIBRARY', 'approve', 'withdraw', 'read_library', 'picture', 'same_pi
 
 LIBRARY = Path(__file__).resolve().parents[2] / 'test' / 'layout_approved.tsv'
 SAME = 1e-3             # `L`s two points of one picture may differ by
-_INDEX = {}             # (path, mtime) -> {skeleton bytes: [(molecule, component atoms, plane)]}
 
 
 def read_library(path=LIBRARY):
@@ -91,26 +91,34 @@ def _normal(mol, atoms, plane):
 
 
 def _index(path=LIBRARY):
-    path = Path(path)
-    stamp = (str(path), path.stat().st_mtime_ns if path.exists() else None)
-    if stamp not in _INDEX:
-        from chython.core import ReactionContainer, smiles
-        index = {}
-        for text, points in read_library(path).values():
-            mol = smiles(text)
-            if isinstance(mol, ReactionContainer):  # Older reviews could save one-participant reactions.
+    path = Path(path).absolute()
+    try:
+        stat = path.stat()
+    except FileNotFoundError:
+        return {}
+    # Atomic replacement can preserve the previous file's modification time.
+    return _index_for_stamp(path, (stat.st_dev, stat.st_ino, stat.st_mtime_ns, stat.st_size))
+
+
+@lru_cache(maxsize=1)
+def _index_for_stamp(path, _stamp):
+    """Index components by skeleton for the most recently accessed library snapshot."""
+    from chython.core import ReactionContainer, smiles
+
+    index = {}
+    for text, points in read_library(path).values():
+        mol = smiles(text)
+        if isinstance(mol, ReactionContainer):  # Older reviews could save one-participant reactions.
+            continue
+        plane = dict(zip(mol, map(tuple, points)))
+        for component in mol.connected_components:
+            atoms = set(component)
+            if len(atoms) < 2:
                 continue
-            plane = dict(zip(mol, map(tuple, points)))
-            for c in mol.connected_components:
-                atoms = set(c)
-                if len(atoms) < 2:
-                    continue
-                pts = _normal(mol, atoms, plane)
-                if pts is not None:
-                    index.setdefault(skeleton(mol, atoms)[0].canonical_bytes, []).append((mol, atoms, pts))
-        _INDEX.clear()
-        _INDEX[stamp] = index
-    return _INDEX[stamp]
+            pts = _normal(mol, atoms, plane)
+            if pts is not None:
+                index.setdefault(skeleton(mol, atoms)[0].canonical_bytes, []).append((mol, atoms, pts))
+    return index
 
 
 def picture(mol, plane):

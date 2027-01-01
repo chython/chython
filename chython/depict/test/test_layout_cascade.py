@@ -18,6 +18,7 @@
 #
 """The cascade: deterministic layout of the covered molecules, and its freeze."""
 from hashlib import sha1
+from os import utime
 
 import pytest
 
@@ -27,7 +28,7 @@ from chython.depict.layout.lattice import L
 from chython.depict.layout.primitive import Initial
 from chython.depict.layout.quality import shape
 from chython.depict.layout.score import terms
-from scripts.depict.approved import approve, held, read_library, same_picture
+from scripts.depict.approved import approve, held, read_library, same_picture, withdraw
 from scripts.depict.scoring import CORPUS, read_corpus
 
 
@@ -111,6 +112,18 @@ def test_every_approved_drawing_is_kept():
         if not same_picture(mol, dict(zip(mol, map(tuple, points))), plane):
             changed.append(i)
     assert not changed, f'{len(changed)} approved drawings changed: {changed[:8]}'
+
+
+def test_withdrawal_invalidates_index_even_with_same_timestamp(tmp_path):
+    path = tmp_path / 'approved.tsv'
+    mol = smiles('CC')
+    plane = cascade_layout(mol)
+    approve('x', 'CC', [plane[x] for x in mol], path)
+    stamp = path.stat().st_mtime_ns
+    assert held(mol, plane, path) is True
+    assert withdraw('x', path)
+    utime(path, ns=(stamp, stamp))
+    assert held(mol, plane, path) is None
 
 
 def test_a_full_analog_is_held_to_its_approved_twin(tmp_path):
