@@ -232,3 +232,25 @@ def test_ket_indigo_interchange(seed):
     assert read_ket(reference.json()) == original
     original.clean2d()
     assert load(write_ket(original)).canonicalSmiles() == reference.canonicalSmiles()
+
+
+@mark.parametrize('codec', [cxon, ket])
+@mark.parametrize('mapping', [-1, 10000, 10 ** 50])
+def test_bad_mapping_preserves_charge_and_isotope(codec, mapping):
+    fields = {'charge': 1, 'isotope': 15, 'mapping': mapping}
+    if codec is cxon:
+        source = {'molecules': [{'atoms': [{'id': 'a', 'symbol': 'N', **fields}]}]}
+    else:
+        source = {'root': {'nodes': [{'type': 'molecule', 'atoms': [{'label': 'N', **fields}]}]}}
+    log = []
+    mol = codec(source, log=log)
+    atom = mol.atom(mol.atom_numbers[0])
+    assert (atom.charge, atom.isotope, atom.map_number) == (1, 15, 0)
+    assert [r.rule for r in log] == ['ctab:atom-property-dropped']
+
+
+def test_cxon_valence_above_hydrogen_capacity_is_reported():
+    log = []
+    mol = read_cxon({'molecules': [{'atoms': [{'id': 'a', 'symbol': 'C', 'valence': 42}]}]}, log=log)
+    assert mol == smiles('C')
+    assert [r.rule for r in log] == ['mdl-h:valence-out-of-range']

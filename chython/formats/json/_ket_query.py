@@ -161,11 +161,9 @@ def _atom_expression(atom, degree, hydrogens, where, ignore_stereo):
     if not ignore_stereo and (atom.get('stereoLabel') or atom.get('stereoParity')):
         raise UnsupportedStructureJson(f'{where}: drawn query stereo cannot be matched natively')
 
-    if 'customQuery' in properties:
-        clauses = _parse_custom(properties['customQuery'], _ATOM_TOKEN, _custom_atom, where, bracketed=True)
-    else:
-        clauses = _structured_atom(atom, degree, where)
-        clauses.extend(_query_properties(properties, where, ignore_stereo))
+    clauses = _atom_identity(atom, properties, where)
+    clauses.extend(_atom_counts(atom, degree, where))
+    clauses.extend(_query_properties(properties, where, ignore_stereo))
 
     # H0 excludes hydrogens beyond those drawn. H1 and up set a minimum above the drawn count.
     h_count = integer_at(atom.get('hCount', 0), f'{where}.hCount')
@@ -179,13 +177,15 @@ def _atom_expression(atom, degree, hydrogens, where, ignore_stereo):
     return clauses
 
 
-def _structured_atom(atom, degree, where):
+def _atom_identity(atom, properties, where):
     atom_type = atom.get('type')
     charge = integer_at(atom.get('charge', 0), f'{where}.charge')
     radical = integer_at(atom.get('radical', 0), f'{where}.radical')
     isotope = integer_at(atom.get('isotope', 0), f'{where}.isotope')
     element = 0
-    if atom_type == 'atom-list':
+    if 'customQuery' in properties:
+        clauses = _parse_custom(properties['customQuery'], _ATOM_TOKEN, _custom_atom, where, bracketed=True)
+    elif atom_type == 'atom-list':
         elements = [string_at(symbol, f'{where} element')
                     for symbol in array_at(atom.get('elements'), f'{where}.elements')]
         if not elements:
@@ -220,7 +220,7 @@ def _structured_atom(atom, degree, where):
     if radical not in (0, 2):
         raise UnsupportedStructureJson(f'{where}: radical code {radical} cannot be matched natively')
     clauses.append(_all(('radical',)) if radical else _either((('radical',), ('radical', 0, True))))
-    return clauses + list(_atom_counts(atom, degree, where))
+    return clauses
 
 
 def _atom_counts(atom, degree, where):
@@ -243,6 +243,8 @@ def _atom_counts(atom, degree, where):
 
 def _query_properties(properties, where, ignore_stereo):
     for field, value in properties.items():
+        if field == 'customQuery':
+            continue
         if field == 'aromaticity' and value in ('aromatic', 'aliphatic'):
             yield _all(('hybridization', 4, value == 'aliphatic'))
         elif field == 'ringMembership' and integer_at(value, f'{where}.{field}') == 0:
@@ -272,16 +274,17 @@ def _bond_expression(bond, where, ignore_stereo):
     if bond.get('center'):
         raise UnsupportedStructureJson(f'{where}: reacting-centre constraints require reaction matching')
     if 'customQuery' in bond:
-        return _parse_custom(bond['customQuery'], _BOND_TOKEN, _custom_bond, where)
-    order = integer_at(bond.get('type'), f'{where}.type')
-    if order in _ALTERNATIVES:
-        clauses = [_either(_BOND_PRIMITIVES[code] for code in _ALTERNATIVES[order])]
-    elif order == 8:
-        clauses = [_all(('any',))]
-    elif order in _BOND_PRIMITIVES:
-        clauses = [_all(_BOND_PRIMITIVES[order])]
+        clauses = _parse_custom(bond['customQuery'], _BOND_TOKEN, _custom_bond, where)
     else:
-        raise UnsupportedStructureJson(f'{where}: bond type {order} cannot be matched natively')
+        order = integer_at(bond.get('type'), f'{where}.type')
+        if order in _ALTERNATIVES:
+            clauses = [_either(_BOND_PRIMITIVES[code] for code in _ALTERNATIVES[order])]
+        elif order == 8:
+            clauses = [_all(('any',))]
+        elif order in _BOND_PRIMITIVES:
+            clauses = [_all(_BOND_PRIMITIVES[order])]
+        else:
+            raise UnsupportedStructureJson(f'{where}: bond type {order} cannot be matched natively')
     topology = integer_at(bond.get('topology', 0), f'{where}.topology')
     if topology in (1, 2):
         clauses.append(_all(('bond_ring', 0, topology == 2)))
@@ -315,8 +318,6 @@ def _parse_custom(value, pattern, primitives, where, *, bracketed=False):
                 raise UnsupportedStructureJson(f'{where}: unsupported custom query {value!r}')
             alternatives.append(terms)
         clauses.append(alternatives)
-    if bracketed:
-        clauses.extend((_all(('any_charge',)), _either((('radical',), ('radical', 0, True)))))
     return clauses
 
 

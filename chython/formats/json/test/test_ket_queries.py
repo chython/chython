@@ -190,3 +190,32 @@ def test_ket_mapped_reaction_query_keeps_every_fragment_without_pluses():
     assert [p.map_numbers() for p in query.products] == [{1: 1}, {1: 2}]
     assert len(query.agents) == 1
     assert query.agents[0] <= smiles('O')
+
+
+def test_custom_queries_keep_structured_constraints():
+    atom = {'label': 'A', 'queryProperties': {'customQuery': '[C]', 'ringSize': 3}, 'substitutionCount': 3}
+    query = read_ket(_canvas([atom])).as_query()
+    assert query <= smiles('CC1CC1')
+    assert not query <= smiles('C1CC1')
+    assert not query <= smiles('CC1CCC1')
+
+    bond = {'customQuery': '-,=', 'topology': 1, 'atoms': [0, 1]}
+    query = read_ket(_canvas([{'label': 'C'}, {'label': 'C'}], [bond])).as_query()
+    assert query <= smiles('C1CC1')
+    assert not query <= smiles('CC')
+
+
+@mark.parametrize('atom', [{'implicitHCount': 2}, {'queryProperties': {'connectivity': 3}}])
+def test_custom_query_cannot_hide_an_unsupported_constraint(atom):
+    atom.setdefault('queryProperties', {})['customQuery'] = '[C]'
+    drawing = read_ket(_canvas([atom]))
+    with raises(UnsupportedStructureJson):
+        drawing.as_query()
+
+
+def test_custom_query_keeps_separate_charge_and_embedded_charge():
+    for atom in ({'charge': 1, 'queryProperties': {'customQuery': '[N]'}},
+                 {'queryProperties': {'customQuery': '[N+]'}}):
+        query = read_ket(_canvas([atom])).as_query()
+        assert query <= smiles('[NH4+]')
+        assert not query <= smiles('N')

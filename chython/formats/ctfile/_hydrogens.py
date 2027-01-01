@@ -403,8 +403,12 @@ def calc_implicit(mol, stated=None, valences=None, channels=MOLFILE_CHANNELS):
             if valence is not None:
                 drawn = _drawn_sum(mol, sid)
                 from_valence = implicit_from_valence(mol, sid, valence)
-                if from_valence is None:
-                    # Impossible stated valence (below drawn sum): a file defect, not an unmodelled construct.
+                if valence - drawn > H_MAX:
+                    log.append(LogRecord('mdl-h:valence-out-of-range', (sid,),
+                                         f'atom {sid}: stated valence {valence} implies {valence - drawn} '
+                                         f'implicit hydrogens, above the maximum of {H_MAX}. '
+                                         f'Using the derived count of {h}', LOST))
+                elif from_valence is None:
                     log.append(LogRecord('mdl-h:valence-below-drawn', (sid,),
                                          f'atom {sid}: stated valence {valence} is below the {drawn} drawn, '
                                          f'which cannot be a total valence; ignored, {h} implicit hydrogens '

@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 #
-#  Copyright 2026 Ramil Nugmanov <nougmanoff@protonmail.com>
+#  Copyright 2026, 2027 Ramil Nugmanov <nougmanoff@protonmail.com>
 #  This file is part of chython.
 #
 #  chython is free software; you can redistribute it and/or modify
@@ -336,27 +336,22 @@ class Ctab:
         aromatic = []
         with mol.edit():
             for i, a in enumerate(self.atoms):
-                # A property outside the core's domain -- a charge past +8, a mass number past 65535 --
-                # must not cost the atom: dropping it renumbers every atom after it and invalidates
-                # every bond, collection and S-group reference in the record.  So the atom goes in
-                # either way and the properties are surrendered one at a time, least useful first.
-                full = {'charge': a.charge, 'isotope': a.isotope, 'radical': a.radical,
-                        'map_number': a.map_number}
-                for drop in ((), ('charge',), ('charge', 'isotope'),
-                             ('charge', 'isotope', 'map_number')):
-                    kwargs = {k: v for k, v in full.items() if k not in drop}
+                try:
+                    sid = mol.add_atom(a.element, charge=a.charge, isotope=a.isotope, radical=a.radical,
+                                       map_number=a.map_number)
+                except (ValueError, OverflowError):
+                    # Keep the atom in file order and recover each representable property independently.
                     try:
-                        sid = mol.add_atom(a.element, **kwargs)
-                    except ValueError as e:
-                        reason = e
-                        continue
-                    if drop:
-                        log.append(LogRecord('ctab:atom-property-dropped', (),
-                                             f'atom {i + 1} {a.element}: {reason}; '
-                                             f'dropped {", ".join(drop)}', LOST))
-                    break
-                else:
-                    raise MalformedCtfile(f'atom {i + 1} {a.element} cannot be stored: {reason}')
+                        sid = mol.add_atom(a.element, radical=a.radical)
+                    except (ValueError, OverflowError) as exc:
+                        raise MalformedCtfile(f'atom {i + 1} {a.element} cannot be stored: {exc}') from exc
+                    for field, setter in (('charge', mol.set_charge), ('isotope', mol.set_isotope),
+                                          ('map_number', mol.set_map_number)):
+                        try:
+                            setter(sid, getattr(a, field))
+                        except (ValueError, OverflowError) as exc:
+                            log.append(LogRecord('ctab:atom-property-dropped', (),
+                                                 f'atom {i + 1} {a.element}: {exc}; dropped {field}', LOST))
                 sids.append(sid)
                 if a.element == 'R' and a.r_index:
                     mol.set_r_index(sid, a.r_index)

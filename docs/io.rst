@@ -703,7 +703,9 @@ Use ``document.as_query()`` to compile a supported drawing into a ``QueryContain
 included and excluded atom lists, the A/Q/M/X labels and their hydrogen-inclusive forms, bond
 alternatives, ring and chain bonds, substitution counts including “as drawn,” and KET
 ``hCount`` constraints. It also accepts simple custom atom and bond SMARTS, including
-``[N;!H0]`` and ``-,=;!@``. The query preserves the drawn bond orders, and an atom constraint
+``[N;!H0]`` and ``-,=;!@``. A custom expression replaces the atom label or bond type.
+Additional constraints such as substitution count and bond topology still apply.
+The query preserves the drawn bond orders, and an atom constraint
 that allows hydrogen can match a hydrogen atom present in the target graph. For a single-arrow
 reaction, ``as_query()`` returns a ``KetReactionQuery`` with ``reactants``, ``agents``, and
 ``products`` tuples of queries. Atom maps and fragments drawn without plus signs are retained.
